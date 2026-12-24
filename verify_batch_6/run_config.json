@@ -1,0 +1,15 @@
+{
+ "seed": 20261224,
+ "resolution": [
+  1280,
+  720
+ ],
+ "camera": "摄像头_右货柜",
+ "engine": "EEVEE",
+ "cycles_backend": null,
+ "samples": 16,
+ "rig": "MPFB_default",
+ "grip_version": 5,
+ "ik_trajectory": true,
+ "empty_hand_ratio": 0.17
+}

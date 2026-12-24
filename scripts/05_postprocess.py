@@ -1,0 +1,287 @@
+﻿"""Post-process Workbench object-ID masks into clean instance masks, visible + amodal bboxes,
+visibility ratios, YOLO labels, COCO annotations, empty-hand negatives, and optional camera ISP degradation.
+
+Run with system Python (numpy + Pillow):
+  python 05_postprocess.py <out_dir> [--min-vis 0.15] [--isp]
+"""
+import os
+import sys
+import json
+import shutil
+import colorsys
+import argparse
+import io
+import random
+import numpy as np
+from PIL import Image, ImageEnhance, ImageFilter
+
+DEFAULT_OUT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "output_dataset"))
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description="Post-process MPFB2 v5 synthetic dataset")
+    ap.add_argument("out_dir", nargs="?", default=DEFAULT_OUT, help="Dataset output directory")
+    ap.add_argument("--min-vis", type=float, default=0.15, help="Visibility ratio threshold below which held item is flagged heavily occluded")
+    ap.add_argument("--isp", action="store_true", help="Also generate realistic camera-ISP degraded images in images_isp/ (exposure/noise/blur/JPEG)")
+    ap.add_argument("--keep-raw", action="store_true", help="Keep raw Workbench mask folders for debugging")
+    return ap.parse_args()
+
+
+def apply_camera_isp(pil_im, rng):
+    """Simulate realistic vending-camera optics: mild exposure/color shift, slight blur, sensor noise & JPEG compression."""
+    im = pil_im.copy()
+    # Mild exposure & color balance drift
+    im = ImageEnhance.Brightness(im).enhance(rng.uniform(0.90, 1.12))
+    im = ImageEnhance.Contrast(im).enhance(rng.uniform(0.92, 1.10))
+    im = ImageEnhance.Color(im).enhance(rng.uniform(0.90, 1.12))
+    # Occasional slight defocus/motion softness
+    if rng.random() < 0.45:
+        im = im.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 0.85)))
+    # Subtle CMOS sensor noise
+    arr = np.asarray(im, dtype=np.float32)
+    sigma = rng.uniform(1.5, 4.5)
+    noise = np.random.default_rng(rng.randint(0, 1 << 30)).normal(0.0, sigma, arr.shape)
+    arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
+    im = Image.fromarray(arr, mode="RGB")
+    # Mild H.264/JPEG stream compression artifact
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=rng.randint(75, 93))
+    buf.seek(0)
+    return Image.open(buf).convert("RGB")
+
+
+def main():
+    args = parse_args()
+    OUT = args.out_dir
+    raw = json.load(open(os.path.join(OUT, "samples_raw.json"), encoding="utf-8"))
+    meta = raw["meta"]
+    palette = raw["palette"]
+    sku_catalog = raw["sku_catalog"]
+    classes = raw["classes"]
+    W, H = meta["resolution"]
+
+    os.makedirs(os.path.join(OUT, "masks"), exist_ok=True)
+    os.makedirs(os.path.join(OUT, "labels"), exist_ok=True)
+    os.makedirs(os.path.join(OUT, "annotations"), exist_ok=True)
+    if args.isp:
+        os.makedirs(os.path.join(OUT, "images_isp"), exist_ok=True)
+
+    def id_to_color(pid):
+        if str(pid) not in palette:
+            return (255, 0, 255)
+        if palette[str(pid)]["type"] == "person":
+            return (0, 200, 255)
+        h = (pid * 0.61803398875) % 1.0
+        r, g, b = colorsys.hsv_to_rgb(h, 0.72, 0.95)
+        return (int(r * 255), int(g * 255), int(b * 255))
+
+    COLOR_LUT = np.zeros((256, 3), dtype=np.uint8)
+    for pid in range(1, 256):
+        COLOR_LUT[pid] = id_to_color(pid)
+
+    coco = {
+        "info": {"description": "MPFB2 v5 Vending Synthetic Dataset (multi-mode grasps + IK trajectory + negatives)", "version": "5.0"},
+        "images": [],
+        "annotations": [],
+        "categories": [],
+    }
+    for s in sku_catalog:
+        coco["categories"].append({"id": s["id"] + 1, "name": s["name"], "supercategory": "product"})
+    coco["categories"].append({"id": len(sku_catalog) + 1, "name": "person", "supercategory": "person"})
+    cat_id_by_class_idx = {i: i + 1 for i in range(len(classes))}
+
+    ann_id = 1
+    merged_samples = []
+    heavily_occluded_count = 0
+    empty_count = 0
+
+    for s in raw["samples"]:
+        i = s["sample_id"]
+        is_empty = bool(s.get("is_empty_hand", False)) or (s.get("selected") is None)
+        if is_empty:
+            empty_count += 1
+
+        raw_path = os.path.join(OUT, s["mask_raw"])
+        im = np.array(Image.open(raw_path).convert("RGBA"))
+        assert im.shape[0] == H and im.shape[1] == W, im.shape
+        opaque = im[:, :, 3] > 128
+        ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
+
+        Image.fromarray(ids, mode="L").save(os.path.join(OUT, "masks", f"instance_{i:04d}.png"))
+        Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
+
+        # Decode amodal held-only mask if available (for exact visibility ratio & amodal bbox!)
+        held_amodal_area = None
+        held_amodal_bbox = None
+        if (not is_empty) and s.get("mask_amodal_raw"):
+            am_path = os.path.join(OUT, s["mask_amodal_raw"])
+            if os.path.exists(am_path):
+                am_im = np.array(Image.open(am_path).convert("RGBA"))
+                am_mask = (am_im[:, :, 3] > 128) & (am_im[:, :, 0] == s["selected"]["palette_id"])
+                if am_mask.any():
+                    arows, acols = np.where(am_mask)
+                    ax0, ax1 = int(acols.min()), int(acols.max())
+                    ay0, ay1 = int(arows.min()), int(arows.max())
+                    held_amodal_area = int(len(arows))
+                    held_amodal_bbox = [ax0, ay0, ax1 - ax0 + 1, ay1 - ay0 + 1]
+
+        held_pid = None if is_empty else s["selected"]["palette_id"]
+        bbox_list = []
+        held_vis_ratio = None
+        held_heavily_occluded = False
+
+        for pid in np.unique(ids):
+            pid = int(pid)
+            if pid == 0 or str(pid) not in palette:
+                continue
+            rows, cols = np.where(ids == pid)
+            x0, x1 = int(cols.min()), int(cols.max())
+            y0, y1 = int(rows.min()), int(rows.max())
+            w = x1 - x0 + 1
+            h = y1 - y0 + 1
+            area = int(len(rows))
+            p = palette[str(pid)]
+            cls_name = "person" if p["type"] == "person" else p["sku"]
+            cls_idx = classes.index(cls_name)
+            is_held = (held_pid is not None and p["type"] == "product" and pid == held_pid)
+
+            entry = {
+                "palette_id": pid,
+                "name": p["name"],
+                "sku": p["sku"],
+                "type": p["type"],
+                "class_index": cls_idx,
+                "category_id": cat_id_by_class_idx[cls_idx],
+                "bbox_xywh": [x0, y0, w, h],
+                "area": area,
+                "is_held": bool(is_held),
+            }
+            attrs = {
+                "instance_name": p["name"],
+                "palette_id": pid,
+                "is_held": bool(is_held),
+            }
+            if is_held and held_amodal_area:
+                vis_ratio = min(1.0, area / float(held_amodal_area))
+                held_vis_ratio = round(vis_ratio, 4)
+                held_heavily_occluded = (vis_ratio < args.min_vis)
+                if held_heavily_occluded:
+                    heavily_occluded_count += 1
+                entry["amodal_area"] = held_amodal_area
+                entry["amodal_bbox_xywh"] = held_amodal_bbox
+                entry["visibility_ratio"] = held_vis_ratio
+                entry["is_heavily_occluded"] = held_heavily_occluded
+                attrs["visibility_ratio"] = held_vis_ratio
+                attrs["amodal_bbox"] = held_amodal_bbox
+                attrs["is_heavily_occluded"] = held_heavily_occluded
+
+            bbox_list.append(entry)
+            coco["annotations"].append({
+                "id": ann_id,
+                "image_id": i + 1,
+                "category_id": cat_id_by_class_idx[cls_idx],
+                "bbox": [x0, y0, w, h],
+                "area": area,
+                "iscrowd": 0,
+                "attributes": attrs,
+            })
+            ann_id += 1
+
+        # Handle case where held item was 100% occluded (0 visible pixels!)
+        if (not is_empty) and held_amodal_area and held_vis_ratio is None:
+            held_vis_ratio = 0.0
+            held_heavily_occluded = True
+            heavily_occluded_count += 1
+
+        bbox_list.sort(key=lambda b: b["palette_id"])
+        yolo_lines = []
+        for b in bbox_list:
+            x0, y0, w, h = b["bbox_xywh"]
+            yolo_lines.append(f"{b['class_index']} {(x0 + w / 2) / W:.6f} {(y0 + h / 2) / H:.6f} {w / W:.6f} {h / H:.6f}")
+        with open(os.path.join(OUT, "labels", f"yolo_{i:04d}.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(yolo_lines) + "\n")
+
+        if args.isp:
+            rgb_im = Image.open(os.path.join(OUT, s["rgb"])).convert("RGB")
+            isp_im = apply_camera_isp(rgb_im, random.Random(s["seed"] + 9999))
+            isp_im.save(os.path.join(OUT, "images_isp", f"rgb_{i:04d}.png"))
+
+        coco["images"].append({
+            "id": i + 1,
+            "file_name": s["rgb"],
+            "width": W,
+            "height": H,
+            "sample_id": i,
+            "seed": s["seed"],
+            "is_empty_hand": is_empty,
+            "held_visibility_ratio": held_vis_ratio,
+        })
+
+        s2 = dict(s)
+        s2.pop("mask_raw", None)
+        s2.pop("mask_amodal_raw", None)
+        s2["mask_instance"] = f"masks/instance_{i:04d}.png"
+        s2["mask_color"] = f"masks/color_{i:04d}.png"
+        s2["label_yolo"] = f"labels/yolo_{i:04d}.txt"
+        s2["held_visibility_ratio"] = held_vis_ratio
+        s2["held_heavily_occluded"] = held_heavily_occluded
+        s2["bboxes"] = bbox_list
+        merged_samples.append(s2)
+
+    with open(os.path.join(OUT, "annotations", "coco.json"), "w", encoding="utf-8") as f:
+        json.dump(coco, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(OUT, "classes.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(classes) + "\n")
+    merged = {
+        "meta": meta,
+        "summary": {
+            "total_samples": len(merged_samples),
+            "empty_hand_negatives": empty_count,
+            "heavily_occluded_held": heavily_occluded_count,
+            "min_vis_threshold": args.min_vis,
+        },
+        "classes": classes,
+        "palette": palette,
+        "sku_catalog": sku_catalog,
+        "samples": merged_samples,
+    }
+    with open(os.path.join(OUT, "samples.json"), "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=1)
+
+    # Contact sheet
+    cols_n = 3
+    cell = (640, 360)
+    rows_n = max(1, (len(merged_samples) + cols_n - 1) // cols_n)
+    sheet = Image.new("RGB", (cell[0] * cols_n, cell[1] * rows_n), (20, 20, 20))
+    for k, s in enumerate(merged_samples):
+        im = Image.open(os.path.join(OUT, s["rgb"])).convert("RGB").resize(cell, Image.LANCZOS)
+        sheet.paste(im, ((k % cols_n) * cell[0], (k // cols_n) * cell[1]))
+    sheet.save(os.path.join(OUT, "preview_grid.png"))
+
+    if not args.keep_raw:
+        for p in [os.path.join(OUT, "samples_raw.json")]:
+            if os.path.exists(p):
+                os.remove(p)
+        for d in [os.path.join(OUT, "_raw_masks"), os.path.join(OUT, "_raw_amodal")]:
+            if os.path.isdir(d):
+                shutil.rmtree(d)
+
+    print(
+        f"POST DONE: samples={len(merged_samples)} (empty_neg={empty_count}, heavily_occluded={heavily_occluded_count}), "
+        f"annotations={len(coco['annotations'])}, categories={len(coco['categories'])}"
+    )
+    for s in merged_samples:
+        if s["is_empty_hand"]:
+            print(f"  sample {s['sample_id']:02d}: EMPTY_HAND (negative)  shelf_hidden={s.get('shelf_hidden_count', 0)}")
+        else:
+            sel = s["selected"]
+            hb = next((b for b in s["bboxes"] if b["is_held"]), None)
+            area_s = hb["area"] if hb else 0
+            print(
+                f"  sample {s['sample_id']:02d}: {sel['sku']} [{s['grip']['mode']}] "
+                f"vis={s['held_visibility_ratio']} area={area_s}px occ={s['held_heavily_occluded']}"
+            )
+
+
+if __name__ == "__main__":
+    main()

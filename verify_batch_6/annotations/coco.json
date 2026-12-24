@@ -1,0 +1,5841 @@
+{
+ "info": {
+  "description": "MPFB2 v5 Vending Synthetic Dataset (multi-mode grasps + IK trajectory + negatives)",
+  "version": "5.0"
+ },
+ "images": [
+  {
+   "id": 1,
+   "file_name": "images/rgb_0000.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 0,
+   "seed": 20261224,
+   "is_empty_hand": true,
+   "held_visibility_ratio": null
+  },
+  {
+   "id": 2,
+   "file_name": "images/rgb_0001.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 1,
+   "seed": 20261225,
+   "is_empty_hand": false,
+   "held_visibility_ratio": 0.5164
+  },
+  {
+   "id": 3,
+   "file_name": "images/rgb_0002.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 2,
+   "seed": 20261226,
+   "is_empty_hand": false,
+   "held_visibility_ratio": 0.2209
+  },
+  {
+   "id": 4,
+   "file_name": "images/rgb_0003.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 3,
+   "seed": 20261227,
+   "is_empty_hand": false,
+   "held_visibility_ratio": 0.4723
+  },
+  {
+   "id": 5,
+   "file_name": "images/rgb_0004.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 4,
+   "seed": 20261228,
+   "is_empty_hand": false,
+   "held_visibility_ratio": 0.7728
+  },
+  {
+   "id": 6,
+   "file_name": "images/rgb_0005.png",
+   "width": 1280,
+   "height": 720,
+   "sample_id": 5,
+   "seed": 20261229,
+   "is_empty_hand": false,
+   "held_visibility_ratio": 0.1525
+  }
+ ],
+ "annotations": [
+  {
+   "id": 1,
+   "image_id": 1,
+   "category_id": 1,
+   "bbox": [
+    638,
+    359,
+    30,
+    26
+   ],
+   "area": 538,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 2,
+   "image_id": 1,
+   "category_id": 1,
+   "bbox": [
+    641,
+    416,
+    24,
+    28
+   ],
+   "area": 223,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_04",
+    "palette_id": 4,
+    "is_held": false
+   }
+  },
+  {
+   "id": 3,
+   "image_id": 1,
+   "category_id": 1,
+   "bbox": [
+    595,
+    416,
+    25,
+    34
+   ],
+   "area": 538,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_05",
+    "palette_id": 5,
+    "is_held": false
+   }
+  },
+  {
+   "id": 4,
+   "image_id": 1,
+   "category_id": 10,
+   "bbox": [
+    804,
+    335,
+    60,
+    23
+   ],
+   "area": 760,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_01",
+    "palette_id": 7,
+    "is_held": false
+   }
+  },
+  {
+   "id": 5,
+   "image_id": 1,
+   "category_id": 10,
+   "bbox": [
+    764,
+    339,
+    57,
+    26
+   ],
+   "area": 874,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_02",
+    "palette_id": 8,
+    "is_held": false
+   }
+  },
+  {
+   "id": 6,
+   "image_id": 1,
+   "category_id": 10,
+   "bbox": [
+    718,
+    345,
+    55,
+    36
+   ],
+   "area": 1330,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_03",
+    "palette_id": 9,
+    "is_held": false
+   }
+  },
+  {
+   "id": 7,
+   "image_id": 1,
+   "category_id": 10,
+   "bbox": [
+    805,
+    382,
+    13,
+    24
+   ],
+   "area": 132,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_04",
+    "palette_id": 10,
+    "is_held": false
+   }
+  },
+  {
+   "id": 8,
+   "image_id": 1,
+   "category_id": 10,
+   "bbox": [
+    742,
+    390,
+    34,
+    42
+   ],
+   "area": 199,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_06",
+    "palette_id": 12,
+    "is_held": false
+   }
+  },
+  {
+   "id": 9,
+   "image_id": 1,
+   "category_id": 2,
+   "bbox": [
+    565,
+    382,
+    40,
+    49
+   ],
+   "area": 1533,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_01",
+    "palette_id": 13,
+    "is_held": false
+   }
+  },
+  {
+   "id": 10,
+   "image_id": 1,
+   "category_id": 3,
+   "bbox": [
+    505,
+    391,
+    39,
+    40
+   ],
+   "area": 1157,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_01",
+    "palette_id": 15,
+    "is_held": false
+   }
+  },
+  {
+   "id": 11,
+   "image_id": 1,
+   "category_id": 3,
+   "bbox": [
+    514,
+    456,
+    37,
+    51
+   ],
+   "area": 1210,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_02",
+    "palette_id": 16,
+    "is_held": false
+   }
+  },
+  {
+   "id": 12,
+   "image_id": 1,
+   "category_id": 4,
+   "bbox": [
+    625,
+    379,
+    39,
+    39
+   ],
+   "area": 917,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "is_held": false
+   }
+  },
+  {
+   "id": 13,
+   "image_id": 1,
+   "category_id": 4,
+   "bbox": [
+    626,
+    431,
+    42,
+    51
+   ],
+   "area": 1284,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_02",
+    "palette_id": 18,
+    "is_held": false
+   }
+  },
+  {
+   "id": 14,
+   "image_id": 1,
+   "category_id": 5,
+   "bbox": [
+    676,
+    373,
+    52,
+    43
+   ],
+   "area": 1139,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_01",
+    "palette_id": 19,
+    "is_held": false
+   }
+  },
+  {
+   "id": 15,
+   "image_id": 1,
+   "category_id": 5,
+   "bbox": [
+    681,
+    433,
+    52,
+    44
+   ],
+   "area": 1193,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_02",
+    "palette_id": 20,
+    "is_held": false
+   }
+  },
+  {
+   "id": 16,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    875,
+    345,
+    68,
+    17
+   ],
+   "area": 673,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_01",
+    "palette_id": 21,
+    "is_held": false
+   }
+  },
+  {
+   "id": 17,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    834,
+    347,
+    69,
+    25
+   ],
+   "area": 973,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_02",
+    "palette_id": 22,
+    "is_held": false
+   }
+  },
+  {
+   "id": 18,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    797,
+    354,
+    62,
+    29
+   ],
+   "area": 911,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_03",
+    "palette_id": 23,
+    "is_held": false
+   }
+  },
+  {
+   "id": 19,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    753,
+    359,
+    61,
+    36
+   ],
+   "area": 1562,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_04",
+    "palette_id": 24,
+    "is_held": false
+   }
+  },
+  {
+   "id": 20,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    798,
+    405,
+    63,
+    41
+   ],
+   "area": 1018,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_07",
+    "palette_id": 27,
+    "is_held": false
+   }
+  },
+  {
+   "id": 21,
+   "image_id": 1,
+   "category_id": 6,
+   "bbox": [
+    762,
+    411,
+    60,
+    43
+   ],
+   "area": 1492,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_08",
+    "palette_id": 28,
+    "is_held": false
+   }
+  },
+  {
+   "id": 22,
+   "image_id": 1,
+   "category_id": 14,
+   "bbox": [
+    713,
+    390,
+    59,
+    45
+   ],
+   "area": 1742,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 23,
+   "image_id": 1,
+   "category_id": 14,
+   "bbox": [
+    727,
+    467,
+    51,
+    46
+   ],
+   "area": 1239,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 24,
+   "image_id": 1,
+   "category_id": 15,
+   "bbox": [
+    649,
+    401,
+    56,
+    46
+   ],
+   "area": 1854,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 25,
+   "image_id": 1,
+   "category_id": 15,
+   "bbox": [
+    654,
+    477,
+    53,
+    51
+   ],
+   "area": 2108,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 26,
+   "image_id": 1,
+   "category_id": 16,
+   "bbox": [
+    590,
+    492,
+    50,
+    61
+   ],
+   "area": 1764,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_03",
+    "palette_id": 34,
+    "is_held": false
+   }
+  },
+  {
+   "id": 27,
+   "image_id": 1,
+   "category_id": 17,
+   "bbox": [
+    495,
+    424,
+    50,
+    54
+   ],
+   "area": 2032,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 28,
+   "image_id": 1,
+   "category_id": 17,
+   "bbox": [
+    514,
+    499,
+    42,
+    23
+   ],
+   "area": 626,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "is_held": false
+   }
+  },
+  {
+   "id": 29,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    962,
+    335,
+    87,
+    25
+   ],
+   "area": 1058,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 30,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    892,
+    352,
+    73,
+    20
+   ],
+   "area": 517,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_02",
+    "palette_id": 38,
+    "is_held": false
+   }
+  },
+  {
+   "id": 31,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    814,
+    363,
+    73,
+    80
+   ],
+   "area": 2763,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_03",
+    "palette_id": 39,
+    "is_held": false
+   }
+  },
+  {
+   "id": 32,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    888,
+    444,
+    72,
+    64
+   ],
+   "area": 962,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 33,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    824,
+    451,
+    79,
+    21
+   ],
+   "area": 630,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_06",
+    "palette_id": 42,
+    "is_held": false
+   }
+  },
+  {
+   "id": 34,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    1019,
+    338,
+    105,
+    84
+   ],
+   "area": 5184,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 35,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    939,
+    352,
+    104,
+    66
+   ],
+   "area": 4898,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_08",
+    "palette_id": 44,
+    "is_held": false
+   }
+  },
+  {
+   "id": 36,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    854,
+    366,
+    107,
+    88
+   ],
+   "area": 5872,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_09",
+    "palette_id": 45,
+    "is_held": false
+   }
+  },
+  {
+   "id": 37,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    1040,
+    483,
+    47,
+    27
+   ],
+   "area": 995,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_10",
+    "palette_id": 46,
+    "is_held": false
+   }
+  },
+  {
+   "id": 38,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    934,
+    458,
+    108,
+    52
+   ],
+   "area": 2925,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_11",
+    "palette_id": 47,
+    "is_held": false
+   }
+  },
+  {
+   "id": 39,
+   "image_id": 1,
+   "category_id": 13,
+   "bbox": [
+    869,
+    466,
+    86,
+    91
+   ],
+   "area": 1609,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_12",
+    "palette_id": 48,
+    "is_held": false
+   }
+  },
+  {
+   "id": 40,
+   "image_id": 1,
+   "category_id": 18,
+   "bbox": [
+    749,
+    459,
+    222,
+    103
+   ],
+   "area": 12662,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 41,
+   "image_id": 1,
+   "category_id": 18,
+   "bbox": [
+    440,
+    509,
+    184,
+    142
+   ],
+   "area": 17063,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_03",
+    "palette_id": 51,
+    "is_held": false
+   }
+  },
+  {
+   "id": 42,
+   "image_id": 1,
+   "category_id": 18,
+   "bbox": [
+    757,
+    588,
+    204,
+    132
+   ],
+   "area": 14453,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 43,
+   "image_id": 1,
+   "category_id": 18,
+   "bbox": [
+    631,
+    594,
+    128,
+    126
+   ],
+   "area": 7825,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_05",
+    "palette_id": 53,
+    "is_held": false
+   }
+  },
+  {
+   "id": 44,
+   "image_id": 1,
+   "category_id": 18,
+   "bbox": [
+    498,
+    628,
+    129,
+    92
+   ],
+   "area": 7631,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_06",
+    "palette_id": 54,
+    "is_held": false
+   }
+  },
+  {
+   "id": 45,
+   "image_id": 1,
+   "category_id": 11,
+   "bbox": [
+    1088,
+    368,
+    157,
+    81
+   ],
+   "area": 7856,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R1H1",
+    "palette_id": 55,
+    "is_held": false
+   }
+  },
+  {
+   "id": 46,
+   "image_id": 1,
+   "category_id": 11,
+   "bbox": [
+    1083,
+    475,
+    153,
+    55
+   ],
+   "area": 6228,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 47,
+   "image_id": 1,
+   "category_id": 11,
+   "bbox": [
+    951,
+    421,
+    186,
+    62
+   ],
+   "area": 10098,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 48,
+   "image_id": 1,
+   "category_id": 12,
+   "bbox": [
+    921,
+    409,
+    148,
+    54
+   ],
+   "area": 2166,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R1H1",
+    "palette_id": 60,
+    "is_held": false
+   }
+  },
+  {
+   "id": 49,
+   "image_id": 1,
+   "category_id": 12,
+   "bbox": [
+    919,
+    507,
+    129,
+    61
+   ],
+   "area": 2349,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H1",
+    "palette_id": 61,
+    "is_held": false
+   }
+  },
+  {
+   "id": 50,
+   "image_id": 1,
+   "category_id": 12,
+   "bbox": [
+    959,
+    502,
+    176,
+    103
+   ],
+   "area": 11901,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H2",
+    "palette_id": 62,
+    "is_held": false
+   }
+  },
+  {
+   "id": 51,
+   "image_id": 1,
+   "category_id": 7,
+   "bbox": [
+    921,
+    593,
+    246,
+    127
+   ],
+   "area": 18178,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 52,
+   "image_id": 1,
+   "category_id": 8,
+   "bbox": [
+    688,
+    644,
+    145,
+    76
+   ],
+   "area": 7956,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_01",
+    "palette_id": 67,
+    "is_held": false
+   }
+  },
+  {
+   "id": 53,
+   "image_id": 1,
+   "category_id": 8,
+   "bbox": [
+    481,
+    710,
+    75,
+    10
+   ],
+   "area": 524,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_02",
+    "palette_id": 68,
+    "is_held": false
+   }
+  },
+  {
+   "id": 54,
+   "image_id": 1,
+   "category_id": 19,
+   "bbox": [
+    590,
+    0,
+    411,
+    229
+   ],
+   "area": 42414,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  },
+  {
+   "id": 55,
+   "image_id": 2,
+   "category_id": 1,
+   "bbox": [
+    641,
+    354,
+    29,
+    26
+   ],
+   "area": 526,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 56,
+   "image_id": 2,
+   "category_id": 1,
+   "bbox": [
+    597,
+    362,
+    25,
+    27
+   ],
+   "area": 488,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_02",
+    "palette_id": 2,
+    "is_held": false
+   }
+  },
+  {
+   "id": 57,
+   "image_id": 2,
+   "category_id": 1,
+   "bbox": [
+    650,
+    404,
+    16,
+    17
+   ],
+   "area": 86,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_04",
+    "palette_id": 4,
+    "is_held": false
+   }
+  },
+  {
+   "id": 58,
+   "image_id": 2,
+   "category_id": 1,
+   "bbox": [
+    605,
+    410,
+    26,
+    33
+   ],
+   "area": 573,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_05",
+    "palette_id": 5,
+    "is_held": false
+   }
+  },
+  {
+   "id": 59,
+   "image_id": 2,
+   "category_id": 1,
+   "bbox": [
+    556,
+    420,
+    21,
+    36
+   ],
+   "area": 599,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_06",
+    "palette_id": 6,
+    "is_held": false
+   }
+  },
+  {
+   "id": 60,
+   "image_id": 2,
+   "category_id": 10,
+   "bbox": [
+    809,
+    320,
+    66,
+    30
+   ],
+   "area": 1267,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_01",
+    "palette_id": 7,
+    "is_held": false
+   }
+  },
+  {
+   "id": 61,
+   "image_id": 2,
+   "category_id": 10,
+   "bbox": [
+    723,
+    338,
+    54,
+    34
+   ],
+   "area": 1307,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_03",
+    "palette_id": 9,
+    "is_held": false
+   }
+  },
+  {
+   "id": 62,
+   "image_id": 2,
+   "category_id": 10,
+   "bbox": [
+    820,
+    366,
+    44,
+    35
+   ],
+   "area": 896,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_04",
+    "palette_id": 10,
+    "is_held": false
+   }
+  },
+  {
+   "id": 63,
+   "image_id": 2,
+   "category_id": 10,
+   "bbox": [
+    772,
+    377,
+    61,
+    35
+   ],
+   "area": 1315,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_05",
+    "palette_id": 11,
+    "is_held": false
+   }
+  },
+  {
+   "id": 64,
+   "image_id": 2,
+   "category_id": 10,
+   "bbox": [
+    737,
+    383,
+    44,
+    20
+   ],
+   "area": 365,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_06",
+    "palette_id": 12,
+    "is_held": false
+   }
+  },
+  {
+   "id": 65,
+   "image_id": 2,
+   "category_id": 2,
+   "bbox": [
+    586,
+    437,
+    41,
+    61
+   ],
+   "area": 1773,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_02",
+    "palette_id": 14,
+    "is_held": false
+   }
+  },
+  {
+   "id": 66,
+   "image_id": 2,
+   "category_id": 3,
+   "bbox": [
+    519,
+    389,
+    37,
+    47
+   ],
+   "area": 1160,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_01",
+    "palette_id": 15,
+    "is_held": false
+   }
+  },
+  {
+   "id": 67,
+   "image_id": 2,
+   "category_id": 3,
+   "bbox": [
+    527,
+    450,
+    37,
+    58
+   ],
+   "area": 1543,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_02",
+    "palette_id": 16,
+    "is_held": false
+   }
+  },
+  {
+   "id": 68,
+   "image_id": 2,
+   "category_id": 4,
+   "bbox": [
+    861,
+    82,
+    258,
+    110
+   ],
+   "area": 7590,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "is_held": true,
+    "visibility_ratio": 0.5164,
+    "amodal_bbox": [
+     861,
+     82,
+     258,
+     110
+    ],
+    "is_heavily_occluded": false
+   }
+  },
+  {
+   "id": 69,
+   "image_id": 2,
+   "category_id": 4,
+   "bbox": [
+    637,
+    426,
+    42,
+    51
+   ],
+   "area": 1246,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_02",
+    "palette_id": 18,
+    "is_held": false
+   }
+  },
+  {
+   "id": 70,
+   "image_id": 2,
+   "category_id": 5,
+   "bbox": [
+    685,
+    363,
+    54,
+    41
+   ],
+   "area": 1274,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_01",
+    "palette_id": 19,
+    "is_held": false
+   }
+  },
+  {
+   "id": 71,
+   "image_id": 2,
+   "category_id": 5,
+   "bbox": [
+    697,
+    420,
+    48,
+    46
+   ],
+   "area": 1043,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_02",
+    "palette_id": 20,
+    "is_held": false
+   }
+  },
+  {
+   "id": 72,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    881,
+    328,
+    64,
+    20
+   ],
+   "area": 690,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_01",
+    "palette_id": 21,
+    "is_held": false
+   }
+  },
+  {
+   "id": 73,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    839,
+    336,
+    64,
+    31
+   ],
+   "area": 1411,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_02",
+    "palette_id": 22,
+    "is_held": false
+   }
+  },
+  {
+   "id": 74,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    761,
+    349,
+    60,
+    33
+   ],
+   "area": 1513,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_04",
+    "palette_id": 24,
+    "is_held": false
+   }
+  },
+  {
+   "id": 75,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    845,
+    387,
+    43,
+    37
+   ],
+   "area": 401,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_06",
+    "palette_id": 26,
+    "is_held": false
+   }
+  },
+  {
+   "id": 76,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    806,
+    399,
+    66,
+    41
+   ],
+   "area": 1599,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_07",
+    "palette_id": 27,
+    "is_held": false
+   }
+  },
+  {
+   "id": 77,
+   "image_id": 2,
+   "category_id": 6,
+   "bbox": [
+    773,
+    406,
+    58,
+    42
+   ],
+   "area": 1432,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_08",
+    "palette_id": 28,
+    "is_held": false
+   }
+  },
+  {
+   "id": 78,
+   "image_id": 2,
+   "category_id": 14,
+   "bbox": [
+    726,
+    390,
+    57,
+    42
+   ],
+   "area": 1706,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 79,
+   "image_id": 2,
+   "category_id": 14,
+   "bbox": [
+    740,
+    458,
+    35,
+    22
+   ],
+   "area": 361,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 80,
+   "image_id": 2,
+   "category_id": 15,
+   "bbox": [
+    652,
+    401,
+    57,
+    50
+   ],
+   "area": 1837,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 81,
+   "image_id": 2,
+   "category_id": 15,
+   "bbox": [
+    661,
+    472,
+    33,
+    14
+   ],
+   "area": 111,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 82,
+   "image_id": 2,
+   "category_id": 17,
+   "bbox": [
+    499,
+    420,
+    51,
+    57
+   ],
+   "area": 1994,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 83,
+   "image_id": 2,
+   "category_id": 17,
+   "bbox": [
+    523,
+    504,
+    45,
+    60
+   ],
+   "area": 2236,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "is_held": false
+   }
+  },
+  {
+   "id": 84,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    978,
+    323,
+    76,
+    28
+   ],
+   "area": 909,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 85,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    898,
+    331,
+    91,
+    29
+   ],
+   "area": 1522,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_02",
+    "palette_id": 38,
+    "is_held": false
+   }
+  },
+  {
+   "id": 86,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    902,
+    434,
+    50,
+    30
+   ],
+   "area": 846,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 87,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    841,
+    439,
+    75,
+    21
+   ],
+   "area": 779,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_06",
+    "palette_id": 42,
+    "is_held": false
+   }
+  },
+  {
+   "id": 88,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    1020,
+    327,
+    110,
+    65
+   ],
+   "area": 4525,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 89,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    949,
+    346,
+    104,
+    47
+   ],
+   "area": 3553,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_08",
+    "palette_id": 44,
+    "is_held": false
+   }
+  },
+  {
+   "id": 90,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    859,
+    352,
+    108,
+    90
+   ],
+   "area": 5981,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_09",
+    "palette_id": 45,
+    "is_held": false
+   }
+  },
+  {
+   "id": 91,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    1049,
+    449,
+    82,
+    46
+   ],
+   "area": 1535,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_10",
+    "palette_id": 46,
+    "is_held": false
+   }
+  },
+  {
+   "id": 92,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    943,
+    446,
+    109,
+    51
+   ],
+   "area": 2772,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_11",
+    "palette_id": 47,
+    "is_held": false
+   }
+  },
+  {
+   "id": 93,
+   "image_id": 2,
+   "category_id": 13,
+   "bbox": [
+    874,
+    455,
+    92,
+    89
+   ],
+   "area": 1875,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_12",
+    "palette_id": 48,
+    "is_held": false
+   }
+  },
+  {
+   "id": 94,
+   "image_id": 2,
+   "category_id": 18,
+   "bbox": [
+    759,
+    445,
+    207,
+    122
+   ],
+   "area": 12797,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 95,
+   "image_id": 2,
+   "category_id": 18,
+   "bbox": [
+    635,
+    461,
+    187,
+    128
+   ],
+   "area": 13662,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_02",
+    "palette_id": 50,
+    "is_held": false
+   }
+  },
+  {
+   "id": 96,
+   "image_id": 2,
+   "category_id": 18,
+   "bbox": [
+    760,
+    569,
+    177,
+    151
+   ],
+   "area": 15040,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 97,
+   "image_id": 2,
+   "category_id": 18,
+   "bbox": [
+    643,
+    602,
+    123,
+    118
+   ],
+   "area": 6690,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_05",
+    "palette_id": 53,
+    "is_held": false
+   }
+  },
+  {
+   "id": 98,
+   "image_id": 2,
+   "category_id": 18,
+   "bbox": [
+    524,
+    631,
+    133,
+    89
+   ],
+   "area": 8818,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_06",
+    "palette_id": 54,
+    "is_held": false
+   }
+  },
+  {
+   "id": 99,
+   "image_id": 2,
+   "category_id": 11,
+   "bbox": [
+    1096,
+    344,
+    163,
+    90
+   ],
+   "area": 7623,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R1H1",
+    "palette_id": 55,
+    "is_held": false
+   }
+  },
+  {
+   "id": 100,
+   "image_id": 2,
+   "category_id": 11,
+   "bbox": [
+    1094,
+    443,
+    157,
+    74
+   ],
+   "area": 4059,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 101,
+   "image_id": 2,
+   "category_id": 11,
+   "bbox": [
+    1146,
+    461,
+    134,
+    61
+   ],
+   "area": 7127,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H2",
+    "palette_id": 57,
+    "is_held": false
+   }
+  },
+  {
+   "id": 102,
+   "image_id": 2,
+   "category_id": 11,
+   "bbox": [
+    959,
+    392,
+    186,
+    83
+   ],
+   "area": 11306,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 103,
+   "image_id": 2,
+   "category_id": 12,
+   "bbox": [
+    932,
+    385,
+    169,
+    63
+   ],
+   "area": 3050,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R1H1",
+    "palette_id": 60,
+    "is_held": false
+   }
+  },
+  {
+   "id": 104,
+   "image_id": 2,
+   "category_id": 12,
+   "bbox": [
+    926,
+    496,
+    142,
+    60
+   ],
+   "area": 2697,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H1",
+    "palette_id": 61,
+    "is_held": false
+   }
+  },
+  {
+   "id": 105,
+   "image_id": 2,
+   "category_id": 12,
+   "bbox": [
+    967,
+    499,
+    180,
+    85
+   ],
+   "area": 10842,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H2",
+    "palette_id": 62,
+    "is_held": false
+   }
+  },
+  {
+   "id": 106,
+   "image_id": 2,
+   "category_id": 7,
+   "bbox": [
+    1049,
+    557,
+    231,
+    163
+   ],
+   "area": 24172,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_01",
+    "palette_id": 63,
+    "is_held": false
+   }
+  },
+  {
+   "id": 107,
+   "image_id": 2,
+   "category_id": 7,
+   "bbox": [
+    914,
+    597,
+    234,
+    123
+   ],
+   "area": 16834,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 108,
+   "image_id": 2,
+   "category_id": 8,
+   "bbox": [
+    693,
+    639,
+    146,
+    81
+   ],
+   "area": 8569,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_01",
+    "palette_id": 67,
+    "is_held": false
+   }
+  },
+  {
+   "id": 109,
+   "image_id": 2,
+   "category_id": 8,
+   "bbox": [
+    500,
+    707,
+    82,
+    13
+   ],
+   "area": 759,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_02",
+    "palette_id": 68,
+    "is_held": false
+   }
+  },
+  {
+   "id": 110,
+   "image_id": 2,
+   "category_id": 19,
+   "bbox": [
+    588,
+    0,
+    497,
+    220
+   ],
+   "area": 52100,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  },
+  {
+   "id": 111,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    632,
+    369,
+    30,
+    26
+   ],
+   "area": 529,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 112,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    585,
+    377,
+    25,
+    27
+   ],
+   "area": 489,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_02",
+    "palette_id": 2,
+    "is_held": false
+   }
+  },
+  {
+   "id": 113,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    640,
+    421,
+    19,
+    29
+   ],
+   "area": 105,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_04",
+    "palette_id": 4,
+    "is_held": false
+   }
+  },
+  {
+   "id": 114,
+   "image_id": 3,
+   "category_id": 10,
+   "bbox": [
+    758,
+    344,
+    57,
+    24
+   ],
+   "area": 892,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_02",
+    "palette_id": 8,
+    "is_held": false
+   }
+  },
+  {
+   "id": 115,
+   "image_id": 3,
+   "category_id": 10,
+   "bbox": [
+    713,
+    347,
+    55,
+    39
+   ],
+   "area": 1434,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_03",
+    "palette_id": 9,
+    "is_held": false
+   }
+  },
+  {
+   "id": 116,
+   "image_id": 3,
+   "category_id": 10,
+   "bbox": [
+    799,
+    388,
+    63,
+    27
+   ],
+   "area": 990,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_04",
+    "palette_id": 10,
+    "is_held": false
+   }
+  },
+  {
+   "id": 117,
+   "image_id": 3,
+   "category_id": 2,
+   "bbox": [
+    563,
+    394,
+    40,
+    48
+   ],
+   "area": 1201,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_01",
+    "palette_id": 13,
+    "is_held": false
+   }
+  },
+  {
+   "id": 118,
+   "image_id": 3,
+   "category_id": 2,
+   "bbox": [
+    577,
+    458,
+    42,
+    49
+   ],
+   "area": 1234,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_02",
+    "palette_id": 14,
+    "is_held": false
+   }
+  },
+  {
+   "id": 119,
+   "image_id": 3,
+   "category_id": 3,
+   "bbox": [
+    506,
+    399,
+    38,
+    46
+   ],
+   "area": 1301,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_01",
+    "palette_id": 15,
+    "is_held": false
+   }
+  },
+  {
+   "id": 120,
+   "image_id": 3,
+   "category_id": 3,
+   "bbox": [
+    521,
+    457,
+    37,
+    58
+   ],
+   "area": 1391,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_02",
+    "palette_id": 16,
+    "is_held": false
+   }
+  },
+  {
+   "id": 121,
+   "image_id": 3,
+   "category_id": 5,
+   "bbox": [
+    673,
+    375,
+    54,
+    41
+   ],
+   "area": 1184,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_01",
+    "palette_id": 19,
+    "is_held": false
+   }
+  },
+  {
+   "id": 122,
+   "image_id": 3,
+   "category_id": 5,
+   "bbox": [
+    681,
+    436,
+    53,
+    47
+   ],
+   "area": 1265,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_02",
+    "palette_id": 20,
+    "is_held": false
+   }
+  },
+  {
+   "id": 123,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    866,
+    343,
+    75,
+    30
+   ],
+   "area": 1337,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_01",
+    "palette_id": 21,
+    "is_held": false
+   }
+  },
+  {
+   "id": 124,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    829,
+    349,
+    70,
+    32
+   ],
+   "area": 1527,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_02",
+    "palette_id": 22,
+    "is_held": false
+   }
+  },
+  {
+   "id": 125,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    789,
+    359,
+    65,
+    33
+   ],
+   "area": 1341,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_03",
+    "palette_id": 23,
+    "is_held": false
+   }
+  },
+  {
+   "id": 126,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    751,
+    364,
+    61,
+    34
+   ],
+   "area": 1503,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_04",
+    "palette_id": 24,
+    "is_held": false
+   }
+  },
+  {
+   "id": 127,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    830,
+    403,
+    70,
+    37
+   ],
+   "area": 1465,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_06",
+    "palette_id": 26,
+    "is_held": false
+   }
+  },
+  {
+   "id": 128,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    798,
+    410,
+    65,
+    39
+   ],
+   "area": 1627,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_07",
+    "palette_id": 27,
+    "is_held": false
+   }
+  },
+  {
+   "id": 129,
+   "image_id": 3,
+   "category_id": 6,
+   "bbox": [
+    758,
+    419,
+    60,
+    42
+   ],
+   "area": 1489,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_08",
+    "palette_id": 28,
+    "is_held": false
+   }
+  },
+  {
+   "id": 130,
+   "image_id": 3,
+   "category_id": 14,
+   "bbox": [
+    710,
+    399,
+    56,
+    41
+   ],
+   "area": 1658,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 131,
+   "image_id": 3,
+   "category_id": 14,
+   "bbox": [
+    722,
+    471,
+    44,
+    44
+   ],
+   "area": 392,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 132,
+   "image_id": 3,
+   "category_id": 15,
+   "bbox": [
+    644,
+    409,
+    54,
+    43
+   ],
+   "area": 1792,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 133,
+   "image_id": 3,
+   "category_id": 15,
+   "bbox": [
+    655,
+    486,
+    37,
+    12
+   ],
+   "area": 298,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 134,
+   "image_id": 3,
+   "category_id": 16,
+   "bbox": [
+    574,
+    424,
+    50,
+    51
+   ],
+   "area": 1745,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_01",
+    "palette_id": 33,
+    "is_held": false
+   }
+  },
+  {
+   "id": 135,
+   "image_id": 3,
+   "category_id": 16,
+   "bbox": [
+    602,
+    502,
+    37,
+    54
+   ],
+   "area": 1143,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_03",
+    "palette_id": 34,
+    "is_held": false
+   }
+  },
+  {
+   "id": 136,
+   "image_id": 3,
+   "category_id": 17,
+   "bbox": [
+    493,
+    439,
+    48,
+    50
+   ],
+   "area": 1987,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 137,
+   "image_id": 3,
+   "category_id": 17,
+   "bbox": [
+    747,
+    186,
+    102,
+    78
+   ],
+   "area": 1112,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "is_held": true,
+    "visibility_ratio": 0.2209,
+    "amodal_bbox": [
+     747,
+     186,
+     102,
+     80
+    ],
+    "is_heavily_occluded": false
+   }
+  },
+  {
+   "id": 138,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    946,
+    333,
+    88,
+    30
+   ],
+   "area": 1361,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 139,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    890,
+    434,
+    42,
+    40
+   ],
+   "area": 894,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 140,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    819,
+    450,
+    81,
+    24
+   ],
+   "area": 984,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_06",
+    "palette_id": 42,
+    "is_held": false
+   }
+  },
+  {
+   "id": 141,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    1005,
+    337,
+    104,
+    54
+   ],
+   "area": 3385,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 142,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    923,
+    353,
+    106,
+    62
+   ],
+   "area": 3854,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_08",
+    "palette_id": 44,
+    "is_held": false
+   }
+  },
+  {
+   "id": 143,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    931,
+    470,
+    105,
+    27
+   ],
+   "area": 272,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_11",
+    "palette_id": 47,
+    "is_held": false
+   }
+  },
+  {
+   "id": 144,
+   "image_id": 3,
+   "category_id": 13,
+   "bbox": [
+    862,
+    466,
+    93,
+    88
+   ],
+   "area": 2098,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_12",
+    "palette_id": 48,
+    "is_held": false
+   }
+  },
+  {
+   "id": 145,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    738,
+    460,
+    216,
+    100
+   ],
+   "area": 11997,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 146,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    627,
+    487,
+    191,
+    106
+   ],
+   "area": 12865,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_02",
+    "palette_id": 50,
+    "is_held": false
+   }
+  },
+  {
+   "id": 147,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    455,
+    506,
+    182,
+    124
+   ],
+   "area": 15760,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_03",
+    "palette_id": 51,
+    "is_held": false
+   }
+  },
+  {
+   "id": 148,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    757,
+    561,
+    175,
+    159
+   ],
+   "area": 14026,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 149,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    637,
+    617,
+    114,
+    103
+   ],
+   "area": 6255,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_05",
+    "palette_id": 53,
+    "is_held": false
+   }
+  },
+  {
+   "id": 150,
+   "image_id": 3,
+   "category_id": 18,
+   "bbox": [
+    512,
+    633,
+    128,
+    87
+   ],
+   "area": 6881,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_06",
+    "palette_id": 54,
+    "is_held": false
+   }
+  },
+  {
+   "id": 151,
+   "image_id": 3,
+   "category_id": 11,
+   "bbox": [
+    1077,
+    361,
+    149,
+    72
+   ],
+   "area": 1768,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R1H1",
+    "palette_id": 55,
+    "is_held": false
+   }
+  },
+  {
+   "id": 152,
+   "image_id": 3,
+   "category_id": 11,
+   "bbox": [
+    1075,
+    448,
+    146,
+    88
+   ],
+   "area": 3312,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 153,
+   "image_id": 3,
+   "category_id": 11,
+   "bbox": [
+    1121,
+    472,
+    159,
+    65
+   ],
+   "area": 8250,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H2",
+    "palette_id": 57,
+    "is_held": false
+   }
+  },
+  {
+   "id": 154,
+   "image_id": 3,
+   "category_id": 11,
+   "bbox": [
+    946,
+    390,
+    179,
+    119
+   ],
+   "area": 11905,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 155,
+   "image_id": 3,
+   "category_id": 12,
+   "bbox": [
+    1125,
+    369,
+    155,
+    56
+   ],
+   "area": 7538,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C1R1H2",
+    "palette_id": 59,
+    "is_held": false
+   }
+  },
+  {
+   "id": 156,
+   "image_id": 3,
+   "category_id": 12,
+   "bbox": [
+    912,
+    379,
+    158,
+    98
+   ],
+   "area": 5199,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R1H1",
+    "palette_id": 60,
+    "is_held": false
+   }
+  },
+  {
+   "id": 157,
+   "image_id": 3,
+   "category_id": 12,
+   "bbox": [
+    922,
+    495,
+    127,
+    59
+   ],
+   "area": 2925,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H1",
+    "palette_id": 61,
+    "is_held": false
+   }
+  },
+  {
+   "id": 158,
+   "image_id": 3,
+   "category_id": 12,
+   "bbox": [
+    953,
+    493,
+    172,
+    109
+   ],
+   "area": 10228,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H2",
+    "palette_id": 62,
+    "is_held": false
+   }
+  },
+  {
+   "id": 159,
+   "image_id": 3,
+   "category_id": 7,
+   "bbox": [
+    1044,
+    541,
+    236,
+    179
+   ],
+   "area": 25932,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_01",
+    "palette_id": 63,
+    "is_held": false
+   }
+  },
+  {
+   "id": 160,
+   "image_id": 3,
+   "category_id": 7,
+   "bbox": [
+    908,
+    583,
+    261,
+    137
+   ],
+   "area": 20276,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 161,
+   "image_id": 3,
+   "category_id": 8,
+   "bbox": [
+    702,
+    630,
+    158,
+    90
+   ],
+   "area": 9977,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_01",
+    "palette_id": 67,
+    "is_held": false
+   }
+  },
+  {
+   "id": 162,
+   "image_id": 3,
+   "category_id": 8,
+   "bbox": [
+    485,
+    708,
+    78,
+    12
+   ],
+   "area": 643,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_02",
+    "palette_id": 68,
+    "is_held": false
+   }
+  },
+  {
+   "id": 163,
+   "image_id": 3,
+   "category_id": 19,
+   "bbox": [
+    578,
+    0,
+    402,
+    277
+   ],
+   "area": 47151,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  },
+  {
+   "id": 164,
+   "image_id": 4,
+   "category_id": 1,
+   "bbox": [
+    645,
+    370,
+    31,
+    26
+   ],
+   "area": 535,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 165,
+   "image_id": 4,
+   "category_id": 1,
+   "bbox": [
+    597,
+    378,
+    25,
+    27
+   ],
+   "area": 490,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_02",
+    "palette_id": 2,
+    "is_held": false
+   }
+  },
+  {
+   "id": 166,
+   "image_id": 4,
+   "category_id": 1,
+   "bbox": [
+    623,
+    434,
+    10,
+    23
+   ],
+   "area": 37,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_05",
+    "palette_id": 5,
+    "is_held": false
+   }
+  },
+  {
+   "id": 167,
+   "image_id": 4,
+   "category_id": 10,
+   "bbox": [
+    769,
+    344,
+    59,
+    31
+   ],
+   "area": 1080,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_02",
+    "palette_id": 8,
+    "is_held": false
+   }
+  },
+  {
+   "id": 168,
+   "image_id": 4,
+   "category_id": 10,
+   "bbox": [
+    822,
+    387,
+    17,
+    29
+   ],
+   "area": 112,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_04",
+    "palette_id": 10,
+    "is_held": false
+   }
+  },
+  {
+   "id": 169,
+   "image_id": 4,
+   "category_id": 10,
+   "bbox": [
+    771,
+    395,
+    59,
+    33
+   ],
+   "area": 1006,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_05",
+    "palette_id": 11,
+    "is_held": false
+   }
+  },
+  {
+   "id": 170,
+   "image_id": 4,
+   "category_id": 2,
+   "bbox": [
+    584,
+    459,
+    42,
+    54
+   ],
+   "area": 1182,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_02",
+    "palette_id": 14,
+    "is_held": false
+   }
+  },
+  {
+   "id": 171,
+   "image_id": 4,
+   "category_id": 4,
+   "bbox": [
+    631,
+    385,
+    42,
+    39
+   ],
+   "area": 1030,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "is_held": false
+   }
+  },
+  {
+   "id": 172,
+   "image_id": 4,
+   "category_id": 4,
+   "bbox": [
+    641,
+    445,
+    43,
+    48
+   ],
+   "area": 1288,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_02",
+    "palette_id": 18,
+    "is_held": false
+   }
+  },
+  {
+   "id": 173,
+   "image_id": 4,
+   "category_id": 5,
+   "bbox": [
+    776,
+    147,
+    164,
+    112
+   ],
+   "area": 3923,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_01",
+    "palette_id": 19,
+    "is_held": true,
+    "visibility_ratio": 0.4723,
+    "amodal_bbox": [
+     776,
+     147,
+     164,
+     112
+    ],
+    "is_heavily_occluded": false
+   }
+  },
+  {
+   "id": 174,
+   "image_id": 4,
+   "category_id": 6,
+   "bbox": [
+    803,
+    358,
+    56,
+    31
+   ],
+   "area": 938,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_03",
+    "palette_id": 23,
+    "is_held": false
+   }
+  },
+  {
+   "id": 175,
+   "image_id": 4,
+   "category_id": 6,
+   "bbox": [
+    763,
+    369,
+    61,
+    34
+   ],
+   "area": 1529,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_04",
+    "palette_id": 24,
+    "is_held": false
+   }
+  },
+  {
+   "id": 176,
+   "image_id": 4,
+   "category_id": 6,
+   "bbox": [
+    809,
+    411,
+    67,
+    40
+   ],
+   "area": 1630,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_07",
+    "palette_id": 27,
+    "is_held": false
+   }
+  },
+  {
+   "id": 177,
+   "image_id": 4,
+   "category_id": 14,
+   "bbox": [
+    730,
+    402,
+    56,
+    38
+   ],
+   "area": 1636,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 178,
+   "image_id": 4,
+   "category_id": 14,
+   "bbox": [
+    731,
+    476,
+    59,
+    47
+   ],
+   "area": 1159,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 179,
+   "image_id": 4,
+   "category_id": 15,
+   "bbox": [
+    657,
+    417,
+    54,
+    42
+   ],
+   "area": 1839,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 180,
+   "image_id": 4,
+   "category_id": 15,
+   "bbox": [
+    664,
+    488,
+    40,
+    15
+   ],
+   "area": 349,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 181,
+   "image_id": 4,
+   "category_id": 16,
+   "bbox": [
+    584,
+    428,
+    49,
+    51
+   ],
+   "area": 1780,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_01",
+    "palette_id": 33,
+    "is_held": false
+   }
+  },
+  {
+   "id": 182,
+   "image_id": 4,
+   "category_id": 16,
+   "bbox": [
+    604,
+    505,
+    47,
+    52
+   ],
+   "area": 1416,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_03",
+    "palette_id": 34,
+    "is_held": false
+   }
+  },
+  {
+   "id": 183,
+   "image_id": 4,
+   "category_id": 17,
+   "bbox": [
+    509,
+    441,
+    48,
+    53
+   ],
+   "area": 1993,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 184,
+   "image_id": 4,
+   "category_id": 17,
+   "bbox": [
+    523,
+    518,
+    40,
+    24
+   ],
+   "area": 394,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "is_held": false
+   }
+  },
+  {
+   "id": 185,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    969,
+    332,
+    94,
+    74
+   ],
+   "area": 3118,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 186,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    829,
+    364,
+    86,
+    76
+   ],
+   "area": 2585,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_03",
+    "palette_id": 39,
+    "is_held": false
+   }
+  },
+  {
+   "id": 187,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    907,
+    442,
+    71,
+    70
+   ],
+   "area": 1030,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 188,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    1016,
+    344,
+    118,
+    69
+   ],
+   "area": 6394,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 189,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    864,
+    375,
+    110,
+    86
+   ],
+   "area": 7184,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_09",
+    "palette_id": 45,
+    "is_held": false
+   }
+  },
+  {
+   "id": 190,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    1062,
+    463,
+    76,
+    52
+   ],
+   "area": 1620,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_10",
+    "palette_id": 46,
+    "is_held": false
+   }
+  },
+  {
+   "id": 191,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    950,
+    451,
+    112,
+    60
+   ],
+   "area": 1664,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_11",
+    "palette_id": 47,
+    "is_held": false
+   }
+  },
+  {
+   "id": 192,
+   "image_id": 4,
+   "category_id": 13,
+   "bbox": [
+    884,
+    473,
+    92,
+    92
+   ],
+   "area": 2192,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_12",
+    "palette_id": 48,
+    "is_held": false
+   }
+  },
+  {
+   "id": 193,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    757,
+    464,
+    227,
+    82
+   ],
+   "area": 10924,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 194,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    634,
+    489,
+    194,
+    118
+   ],
+   "area": 14042,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_02",
+    "palette_id": 50,
+    "is_held": false
+   }
+  },
+  {
+   "id": 195,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    465,
+    514,
+    179,
+    163
+   ],
+   "area": 16842,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_03",
+    "palette_id": 51,
+    "is_held": false
+   }
+  },
+  {
+   "id": 196,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    766,
+    581,
+    201,
+    139
+   ],
+   "area": 15424,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 197,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    649,
+    606,
+    133,
+    114
+   ],
+   "area": 7750,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_05",
+    "palette_id": 53,
+    "is_held": false
+   }
+  },
+  {
+   "id": 198,
+   "image_id": 4,
+   "category_id": 18,
+   "bbox": [
+    526,
+    641,
+    133,
+    79
+   ],
+   "area": 7418,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_06",
+    "palette_id": 54,
+    "is_held": false
+   }
+  },
+  {
+   "id": 199,
+   "image_id": 4,
+   "category_id": 11,
+   "bbox": [
+    1111,
+    453,
+    153,
+    83
+   ],
+   "area": 4640,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 200,
+   "image_id": 4,
+   "category_id": 11,
+   "bbox": [
+    1150,
+    462,
+    130,
+    104
+   ],
+   "area": 9091,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H2",
+    "palette_id": 57,
+    "is_held": false
+   }
+  },
+  {
+   "id": 201,
+   "image_id": 4,
+   "category_id": 11,
+   "bbox": [
+    970,
+    402,
+    187,
+    96
+   ],
+   "area": 12008,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 202,
+   "image_id": 4,
+   "category_id": 12,
+   "bbox": [
+    939,
+    492,
+    163,
+    90
+   ],
+   "area": 5074,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H1",
+    "palette_id": 61,
+    "is_held": false
+   }
+  },
+  {
+   "id": 203,
+   "image_id": 4,
+   "category_id": 12,
+   "bbox": [
+    976,
+    521,
+    182,
+    88
+   ],
+   "area": 10202,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H2",
+    "palette_id": 62,
+    "is_held": false
+   }
+  },
+  {
+   "id": 204,
+   "image_id": 4,
+   "category_id": 7,
+   "bbox": [
+    1066,
+    564,
+    214,
+    156
+   ],
+   "area": 21934,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_01",
+    "palette_id": 63,
+    "is_held": false
+   }
+  },
+  {
+   "id": 205,
+   "image_id": 4,
+   "category_id": 7,
+   "bbox": [
+    932,
+    594,
+    256,
+    126
+   ],
+   "area": 18841,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 206,
+   "image_id": 4,
+   "category_id": 8,
+   "bbox": [
+    711,
+    655,
+    140,
+    65
+   ],
+   "area": 6467,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_01",
+    "palette_id": 67,
+    "is_held": false
+   }
+  },
+  {
+   "id": 207,
+   "image_id": 4,
+   "category_id": 8,
+   "bbox": [
+    523,
+    719,
+    20,
+    1
+   ],
+   "area": 20,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_02",
+    "palette_id": 68,
+    "is_held": false
+   }
+  },
+  {
+   "id": 208,
+   "image_id": 4,
+   "category_id": 19,
+   "bbox": [
+    589,
+    0,
+    403,
+    267
+   ],
+   "area": 49781,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  },
+  {
+   "id": 209,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    635,
+    366,
+    30,
+    26
+   ],
+   "area": 535,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 210,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    590,
+    374,
+    26,
+    27
+   ],
+   "area": 495,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_02",
+    "palette_id": 2,
+    "is_held": false
+   }
+  },
+  {
+   "id": 211,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    537,
+    380,
+    22,
+    29
+   ],
+   "area": 494,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_03",
+    "palette_id": 3,
+    "is_held": false
+   }
+  },
+  {
+   "id": 212,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    640,
+    421,
+    18,
+    25
+   ],
+   "area": 95,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_04",
+    "palette_id": 4,
+    "is_held": false
+   }
+  },
+  {
+   "id": 213,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    608,
+    426,
+    5,
+    3
+   ],
+   "area": 10,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_05",
+    "palette_id": 5,
+    "is_held": false
+   }
+  },
+  {
+   "id": 214,
+   "image_id": 5,
+   "category_id": 1,
+   "bbox": [
+    549,
+    431,
+    21,
+    35
+   ],
+   "area": 599,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_06",
+    "palette_id": 6,
+    "is_held": false
+   }
+  },
+  {
+   "id": 215,
+   "image_id": 5,
+   "category_id": 10,
+   "bbox": [
+    802,
+    337,
+    59,
+    31
+   ],
+   "area": 1124,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_01",
+    "palette_id": 7,
+    "is_held": false
+   }
+  },
+  {
+   "id": 216,
+   "image_id": 5,
+   "category_id": 10,
+   "bbox": [
+    759,
+    341,
+    58,
+    29
+   ],
+   "area": 1073,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_02",
+    "palette_id": 8,
+    "is_held": false
+   }
+  },
+  {
+   "id": 217,
+   "image_id": 5,
+   "category_id": 10,
+   "bbox": [
+    713,
+    348,
+    55,
+    40
+   ],
+   "area": 1484,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_03",
+    "palette_id": 9,
+    "is_held": false
+   }
+  },
+  {
+   "id": 218,
+   "image_id": 5,
+   "category_id": 10,
+   "bbox": [
+    768,
+    161,
+    101,
+    128
+   ],
+   "area": 6934,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_05",
+    "palette_id": 11,
+    "is_held": true,
+    "visibility_ratio": 0.7728,
+    "amodal_bbox": [
+     759,
+     142,
+     110,
+     147
+    ],
+    "is_heavily_occluded": false
+   }
+  },
+  {
+   "id": 219,
+   "image_id": 5,
+   "category_id": 2,
+   "bbox": [
+    570,
+    390,
+    41,
+    46
+   ],
+   "area": 1296,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_01",
+    "palette_id": 13,
+    "is_held": false
+   }
+  },
+  {
+   "id": 220,
+   "image_id": 5,
+   "category_id": 3,
+   "bbox": [
+    505,
+    398,
+    38,
+    44
+   ],
+   "area": 1186,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_01",
+    "palette_id": 15,
+    "is_held": false
+   }
+  },
+  {
+   "id": 221,
+   "image_id": 5,
+   "category_id": 3,
+   "bbox": [
+    521,
+    455,
+    37,
+    59
+   ],
+   "area": 1450,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_02",
+    "palette_id": 16,
+    "is_held": false
+   }
+  },
+  {
+   "id": 222,
+   "image_id": 5,
+   "category_id": 4,
+   "bbox": [
+    620,
+    383,
+    41,
+    39
+   ],
+   "area": 934,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "is_held": false
+   }
+  },
+  {
+   "id": 223,
+   "image_id": 5,
+   "category_id": 5,
+   "bbox": [
+    675,
+    378,
+    53,
+    42
+   ],
+   "area": 1245,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_01",
+    "palette_id": 19,
+    "is_held": false
+   }
+  },
+  {
+   "id": 224,
+   "image_id": 5,
+   "category_id": 5,
+   "bbox": [
+    680,
+    434,
+    52,
+    46
+   ],
+   "area": 1166,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_02",
+    "palette_id": 20,
+    "is_held": false
+   }
+  },
+  {
+   "id": 225,
+   "image_id": 5,
+   "category_id": 6,
+   "bbox": [
+    871,
+    348,
+    76,
+    27
+   ],
+   "area": 1449,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_01",
+    "palette_id": 21,
+    "is_held": false
+   }
+  },
+  {
+   "id": 226,
+   "image_id": 5,
+   "category_id": 6,
+   "bbox": [
+    794,
+    359,
+    67,
+    34
+   ],
+   "area": 1434,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_03",
+    "palette_id": 23,
+    "is_held": false
+   }
+  },
+  {
+   "id": 227,
+   "image_id": 5,
+   "category_id": 6,
+   "bbox": [
+    754,
+    365,
+    61,
+    33
+   ],
+   "area": 1500,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_04",
+    "palette_id": 24,
+    "is_held": false
+   }
+  },
+  {
+   "id": 228,
+   "image_id": 5,
+   "category_id": 6,
+   "bbox": [
+    834,
+    401,
+    45,
+    36
+   ],
+   "area": 535,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_06",
+    "palette_id": 26,
+    "is_held": false
+   }
+  },
+  {
+   "id": 229,
+   "image_id": 5,
+   "category_id": 6,
+   "bbox": [
+    761,
+    417,
+    60,
+    43
+   ],
+   "area": 1412,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_08",
+    "palette_id": 28,
+    "is_held": false
+   }
+  },
+  {
+   "id": 230,
+   "image_id": 5,
+   "category_id": 14,
+   "bbox": [
+    719,
+    396,
+    57,
+    42
+   ],
+   "area": 1721,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 231,
+   "image_id": 5,
+   "category_id": 14,
+   "bbox": [
+    724,
+    473,
+    46,
+    45
+   ],
+   "area": 492,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 232,
+   "image_id": 5,
+   "category_id": 15,
+   "bbox": [
+    645,
+    408,
+    54,
+    43
+   ],
+   "area": 1817,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 233,
+   "image_id": 5,
+   "category_id": 15,
+   "bbox": [
+    657,
+    487,
+    35,
+    15
+   ],
+   "area": 251,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 234,
+   "image_id": 5,
+   "category_id": 16,
+   "bbox": [
+    579,
+    428,
+    48,
+    44
+   ],
+   "area": 1842,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_01",
+    "palette_id": 33,
+    "is_held": false
+   }
+  },
+  {
+   "id": 235,
+   "image_id": 5,
+   "category_id": 16,
+   "bbox": [
+    591,
+    500,
+    46,
+    57
+   ],
+   "area": 1263,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_03",
+    "palette_id": 34,
+    "is_held": false
+   }
+  },
+  {
+   "id": 236,
+   "image_id": 5,
+   "category_id": 17,
+   "bbox": [
+    490,
+    433,
+    50,
+    52
+   ],
+   "area": 2028,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 237,
+   "image_id": 5,
+   "category_id": 17,
+   "bbox": [
+    510,
+    506,
+    42,
+    24
+   ],
+   "area": 466,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "is_held": false
+   }
+  },
+  {
+   "id": 238,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    955,
+    339,
+    86,
+    64
+   ],
+   "area": 2868,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 239,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    1011,
+    481,
+    33,
+    13
+   ],
+   "area": 168,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_04",
+    "palette_id": 40,
+    "is_held": false
+   }
+  },
+  {
+   "id": 240,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    893,
+    449,
+    88,
+    61
+   ],
+   "area": 697,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 241,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    849,
+    452,
+    53,
+    19
+   ],
+   "area": 383,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_06",
+    "palette_id": 42,
+    "is_held": false
+   }
+  },
+  {
+   "id": 242,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    1005,
+    337,
+    113,
+    65
+   ],
+   "area": 5436,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 243,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    850,
+    366,
+    107,
+    89
+   ],
+   "area": 6579,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_09",
+    "palette_id": 45,
+    "is_held": false
+   }
+  },
+  {
+   "id": 244,
+   "image_id": 5,
+   "category_id": 13,
+   "bbox": [
+    877,
+    466,
+    79,
+    90
+   ],
+   "area": 1717,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_12",
+    "palette_id": 48,
+    "is_held": false
+   }
+  },
+  {
+   "id": 245,
+   "image_id": 5,
+   "category_id": 18,
+   "bbox": [
+    743,
+    449,
+    216,
+    124
+   ],
+   "area": 14142,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 246,
+   "image_id": 5,
+   "category_id": 18,
+   "bbox": [
+    621,
+    479,
+    189,
+    136
+   ],
+   "area": 14463,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_02",
+    "palette_id": 50,
+    "is_held": false
+   }
+  },
+  {
+   "id": 247,
+   "image_id": 5,
+   "category_id": 18,
+   "bbox": [
+    447,
+    507,
+    182,
+    155
+   ],
+   "area": 16793,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_03",
+    "palette_id": 51,
+    "is_held": false
+   }
+  },
+  {
+   "id": 248,
+   "image_id": 5,
+   "category_id": 18,
+   "bbox": [
+    756,
+    566,
+    195,
+    154
+   ],
+   "area": 16923,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 249,
+   "image_id": 5,
+   "category_id": 11,
+   "bbox": [
+    1101,
+    360,
+    126,
+    92
+   ],
+   "area": 2050,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R1H1",
+    "palette_id": 55,
+    "is_held": false
+   }
+  },
+  {
+   "id": 250,
+   "image_id": 5,
+   "category_id": 11,
+   "bbox": [
+    1088,
+    453,
+    148,
+    81
+   ],
+   "area": 3923,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 251,
+   "image_id": 5,
+   "category_id": 11,
+   "bbox": [
+    1129,
+    467,
+    151,
+    77
+   ],
+   "area": 8755,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H2",
+    "palette_id": 57,
+    "is_held": false
+   }
+  },
+  {
+   "id": 252,
+   "image_id": 5,
+   "category_id": 11,
+   "bbox": [
+    959,
+    399,
+    179,
+    94
+   ],
+   "area": 11273,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 253,
+   "image_id": 5,
+   "category_id": 12,
+   "bbox": [
+    1137,
+    360,
+    143,
+    102
+   ],
+   "area": 9605,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C1R1H2",
+    "palette_id": 59,
+    "is_held": false
+   }
+  },
+  {
+   "id": 254,
+   "image_id": 5,
+   "category_id": 12,
+   "bbox": [
+    915,
+    390,
+    160,
+    109
+   ],
+   "area": 4315,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R1H1",
+    "palette_id": 60,
+    "is_held": false
+   }
+  },
+  {
+   "id": 255,
+   "image_id": 5,
+   "category_id": 7,
+   "bbox": [
+    1054,
+    556,
+    226,
+    164
+   ],
+   "area": 23232,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_01",
+    "palette_id": 63,
+    "is_held": false
+   }
+  },
+  {
+   "id": 256,
+   "image_id": 5,
+   "category_id": 7,
+   "bbox": [
+    931,
+    588,
+    259,
+    132
+   ],
+   "area": 19656,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 257,
+   "image_id": 5,
+   "category_id": 19,
+   "bbox": [
+    583,
+    0,
+    408,
+    245
+   ],
+   "area": 42892,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  },
+  {
+   "id": 258,
+   "image_id": 6,
+   "category_id": 1,
+   "bbox": [
+    639,
+    357,
+    30,
+    26
+   ],
+   "area": 484,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_01",
+    "palette_id": 1,
+    "is_held": false
+   }
+  },
+  {
+   "id": 259,
+   "image_id": 6,
+   "category_id": 1,
+   "bbox": [
+    596,
+    365,
+    25,
+    27
+   ],
+   "area": 465,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_02",
+    "palette_id": 2,
+    "is_held": false
+   }
+  },
+  {
+   "id": 260,
+   "image_id": 6,
+   "category_id": 1,
+   "bbox": [
+    545,
+    372,
+    22,
+    29
+   ],
+   "area": 456,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_03",
+    "palette_id": 3,
+    "is_held": false
+   }
+  },
+  {
+   "id": 261,
+   "image_id": 6,
+   "category_id": 1,
+   "bbox": [
+    604,
+    412,
+    23,
+    31
+   ],
+   "area": 415,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_05",
+    "palette_id": 5,
+    "is_held": false
+   }
+  },
+  {
+   "id": 262,
+   "image_id": 6,
+   "category_id": 1,
+   "bbox": [
+    552,
+    417,
+    21,
+    35
+   ],
+   "area": 573,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1右_可口可乐_06",
+    "palette_id": 6,
+    "is_held": false
+   }
+  },
+  {
+   "id": 263,
+   "image_id": 6,
+   "category_id": 10,
+   "bbox": [
+    804,
+    325,
+    63,
+    26
+   ],
+   "area": 1106,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_01",
+    "palette_id": 7,
+    "is_held": false
+   }
+  },
+  {
+   "id": 264,
+   "image_id": 6,
+   "category_id": 10,
+   "bbox": [
+    719,
+    338,
+    55,
+    35
+   ],
+   "area": 1619,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_03",
+    "palette_id": 9,
+    "is_held": false
+   }
+  },
+  {
+   "id": 265,
+   "image_id": 6,
+   "category_id": 10,
+   "bbox": [
+    806,
+    374,
+    16,
+    24
+   ],
+   "area": 264,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L1左_冰红茶_04",
+    "palette_id": 10,
+    "is_held": false
+   }
+  },
+  {
+   "id": 266,
+   "image_id": 6,
+   "category_id": 2,
+   "bbox": [
+    576,
+    378,
+    41,
+    49
+   ],
+   "area": 1500,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_01",
+    "palette_id": 13,
+    "is_held": false
+   }
+  },
+  {
+   "id": 267,
+   "image_id": 6,
+   "category_id": 2,
+   "bbox": [
+    580,
+    438,
+    40,
+    55
+   ],
+   "area": 1603,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_中沃体质能量_02",
+    "palette_id": 14,
+    "is_held": false
+   }
+  },
+  {
+   "id": 268,
+   "image_id": 6,
+   "category_id": 3,
+   "bbox": [
+    518,
+    388,
+    37,
+    48
+   ],
+   "area": 1275,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_01",
+    "palette_id": 15,
+    "is_held": false
+   }
+  },
+  {
+   "id": 269,
+   "image_id": 6,
+   "category_id": 3,
+   "bbox": [
+    525,
+    446,
+    37,
+    63
+   ],
+   "area": 1376,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_外星人电解质_02",
+    "palette_id": 16,
+    "is_held": false
+   }
+  },
+  {
+   "id": 270,
+   "image_id": 6,
+   "category_id": 4,
+   "bbox": [
+    625,
+    370,
+    41,
+    41
+   ],
+   "area": 1071,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "is_held": false
+   }
+  },
+  {
+   "id": 271,
+   "image_id": 6,
+   "category_id": 4,
+   "bbox": [
+    633,
+    427,
+    42,
+    51
+   ],
+   "area": 1248,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_水溶C100_02",
+    "palette_id": 18,
+    "is_held": false
+   }
+  },
+  {
+   "id": 272,
+   "image_id": 6,
+   "category_id": 5,
+   "bbox": [
+    689,
+    429,
+    51,
+    41
+   ],
+   "area": 1068,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2右_百岁山_02",
+    "palette_id": 20,
+    "is_held": false
+   }
+  },
+  {
+   "id": 273,
+   "image_id": 6,
+   "category_id": 6,
+   "bbox": [
+    874,
+    336,
+    60,
+    16
+   ],
+   "area": 479,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_01",
+    "palette_id": 21,
+    "is_held": false
+   }
+  },
+  {
+   "id": 274,
+   "image_id": 6,
+   "category_id": 6,
+   "bbox": [
+    837,
+    340,
+    64,
+    23
+   ],
+   "area": 847,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_02",
+    "palette_id": 22,
+    "is_held": false
+   }
+  },
+  {
+   "id": 275,
+   "image_id": 6,
+   "category_id": 6,
+   "bbox": [
+    800,
+    347,
+    61,
+    30
+   ],
+   "area": 995,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_03",
+    "palette_id": 23,
+    "is_held": false
+   }
+  },
+  {
+   "id": 276,
+   "image_id": 6,
+   "category_id": 6,
+   "bbox": [
+    805,
+    397,
+    63,
+    39
+   ],
+   "area": 1049,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_07",
+    "palette_id": 27,
+    "is_held": false
+   }
+  },
+  {
+   "id": 277,
+   "image_id": 6,
+   "category_id": 6,
+   "bbox": [
+    769,
+    405,
+    52,
+    41
+   ],
+   "area": 1326,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L2左_茶π_08",
+    "palette_id": 28,
+    "is_held": false
+   }
+  },
+  {
+   "id": 278,
+   "image_id": 6,
+   "category_id": 14,
+   "bbox": [
+    718,
+    393,
+    55,
+    41
+   ],
+   "area": 1667,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_01",
+    "palette_id": 29,
+    "is_held": false
+   }
+  },
+  {
+   "id": 279,
+   "image_id": 6,
+   "category_id": 14,
+   "bbox": [
+    729,
+    463,
+    52,
+    45
+   ],
+   "area": 891,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_王老吉_03",
+    "palette_id": 30,
+    "is_held": false
+   }
+  },
+  {
+   "id": 280,
+   "image_id": 6,
+   "category_id": 15,
+   "bbox": [
+    658,
+    398,
+    55,
+    45
+   ],
+   "area": 1809,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_01",
+    "palette_id": 31,
+    "is_held": false
+   }
+  },
+  {
+   "id": 281,
+   "image_id": 6,
+   "category_id": 15,
+   "bbox": [
+    666,
+    470,
+    34,
+    9
+   ],
+   "area": 199,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳原味_03",
+    "palette_id": 32,
+    "is_held": false
+   }
+  },
+  {
+   "id": 282,
+   "image_id": 6,
+   "category_id": 16,
+   "bbox": [
+    603,
+    483,
+    36,
+    56
+   ],
+   "area": 1002,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳草莓_03",
+    "palette_id": 34,
+    "is_held": false
+   }
+  },
+  {
+   "id": 283,
+   "image_id": 6,
+   "category_id": 17,
+   "bbox": [
+    499,
+    424,
+    51,
+    58
+   ],
+   "area": 1999,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3右_酸酸乳蓝莓_01",
+    "palette_id": 35,
+    "is_held": false
+   }
+  },
+  {
+   "id": 284,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    971,
+    328,
+    79,
+    20
+   ],
+   "area": 660,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_01",
+    "palette_id": 37,
+    "is_held": false
+   }
+  },
+  {
+   "id": 285,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    894,
+    337,
+    83,
+    34
+   ],
+   "area": 1317,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_02",
+    "palette_id": 38,
+    "is_held": false
+   }
+  },
+  {
+   "id": 286,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    819,
+    355,
+    82,
+    78
+   ],
+   "area": 2491,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_03",
+    "palette_id": 39,
+    "is_held": false
+   }
+  },
+  {
+   "id": 287,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    893,
+    441,
+    59,
+    55
+   ],
+   "area": 1019,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_05",
+    "palette_id": 41,
+    "is_held": false
+   }
+  },
+  {
+   "id": 288,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    828,
+    441,
+    85,
+    49
+   ],
+   "area": 1950,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_06",
+    "palette_id": 42,
+    "is_held": false
+   }
+  },
+  {
+   "id": 289,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    1024,
+    332,
+    97,
+    77
+   ],
+   "area": 4425,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_07",
+    "palette_id": 43,
+    "is_held": false
+   }
+  },
+  {
+   "id": 290,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    937,
+    340,
+    109,
+    66
+   ],
+   "area": 5416,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_08",
+    "palette_id": 44,
+    "is_held": false
+   }
+  },
+  {
+   "id": 291,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    854,
+    366,
+    105,
+    86
+   ],
+   "area": 5738,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_09",
+    "palette_id": 45,
+    "is_held": false
+   }
+  },
+  {
+   "id": 292,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    1041,
+    470,
+    45,
+    30
+   ],
+   "area": 741,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_10",
+    "palette_id": 46,
+    "is_held": false
+   }
+  },
+  {
+   "id": 293,
+   "image_id": 6,
+   "category_id": 13,
+   "bbox": [
+    935,
+    455,
+    107,
+    50
+   ],
+   "area": 2253,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L3左_康师傅桶面_11",
+    "palette_id": 47,
+    "is_held": false
+   }
+  },
+  {
+   "id": 294,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    747,
+    455,
+    214,
+    81
+   ],
+   "area": 10157,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_01",
+    "palette_id": 49,
+    "is_held": false
+   }
+  },
+  {
+   "id": 295,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    622,
+    469,
+    184,
+    110
+   ],
+   "area": 12725,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_02",
+    "palette_id": 50,
+    "is_held": false
+   }
+  },
+  {
+   "id": 296,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    463,
+    490,
+    171,
+    151
+   ],
+   "area": 15175,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_03",
+    "palette_id": 51,
+    "is_held": false
+   }
+  },
+  {
+   "id": 297,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    758,
+    579,
+    205,
+    123
+   ],
+   "area": 13109,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_04",
+    "palette_id": 52,
+    "is_held": false
+   }
+  },
+  {
+   "id": 298,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    651,
+    600,
+    118,
+    120
+   ],
+   "area": 6859,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_05",
+    "palette_id": 53,
+    "is_held": false
+   }
+  },
+  {
+   "id": 299,
+   "image_id": 6,
+   "category_id": 18,
+   "bbox": [
+    517,
+    617,
+    136,
+    103
+   ],
+   "area": 10069,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4右_魔法士_06",
+    "palette_id": 54,
+    "is_held": false
+   }
+  },
+  {
+   "id": 300,
+   "image_id": 6,
+   "category_id": 11,
+   "bbox": [
+    1090,
+    357,
+    152,
+    71
+   ],
+   "area": 3011,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R1H1",
+    "palette_id": 55,
+    "is_held": false
+   }
+  },
+  {
+   "id": 301,
+   "image_id": 6,
+   "category_id": 11,
+   "bbox": [
+    1083,
+    450,
+    136,
+    65
+   ],
+   "area": 3843,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H1",
+    "palette_id": 56,
+    "is_held": false
+   }
+  },
+  {
+   "id": 302,
+   "image_id": 6,
+   "category_id": 11,
+   "bbox": [
+    1127,
+    452,
+    153,
+    100
+   ],
+   "area": 9811,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C1R2H2",
+    "palette_id": 57,
+    "is_held": false
+   }
+  },
+  {
+   "id": 303,
+   "image_id": 6,
+   "category_id": 11,
+   "bbox": [
+    958,
+    408,
+    181,
+    74
+   ],
+   "area": 10323,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥原味_C2R1H2",
+    "palette_id": 58,
+    "is_held": false
+   }
+  },
+  {
+   "id": 304,
+   "image_id": 6,
+   "category_id": 12,
+   "bbox": [
+    1138,
+    360,
+    142,
+    78
+   ],
+   "area": 8135,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C1R1H2",
+    "palette_id": 59,
+    "is_held": false
+   }
+  },
+  {
+   "id": 305,
+   "image_id": 6,
+   "category_id": 12,
+   "bbox": [
+    925,
+    403,
+    151,
+    59
+   ],
+   "area": 2875,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R1H1",
+    "palette_id": 60,
+    "is_held": false
+   }
+  },
+  {
+   "id": 306,
+   "image_id": 6,
+   "category_id": 12,
+   "bbox": [
+    926,
+    482,
+    155,
+    94
+   ],
+   "area": 3946,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H1",
+    "palette_id": 61,
+    "is_held": false
+   }
+  },
+  {
+   "id": 307,
+   "image_id": 6,
+   "category_id": 12,
+   "bbox": [
+    955,
+    503,
+    172,
+    91
+   ],
+   "area": 9724,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L4左_奥利奥草莓_C2R2H2",
+    "palette_id": 62,
+    "is_held": false
+   }
+  },
+  {
+   "id": 308,
+   "image_id": 6,
+   "category_id": 7,
+   "bbox": [
+    1048,
+    549,
+    232,
+    171
+   ],
+   "area": 24393,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_01",
+    "palette_id": 63,
+    "is_held": false
+   }
+  },
+  {
+   "id": 309,
+   "image_id": 6,
+   "category_id": 7,
+   "bbox": [
+    920,
+    579,
+    260,
+    141
+   ],
+   "area": 20522,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_02",
+    "palette_id": 64,
+    "is_held": false
+   }
+  },
+  {
+   "id": 310,
+   "image_id": 6,
+   "category_id": 7,
+   "bbox": [
+    761,
+    134,
+    22,
+    45
+   ],
+   "area": 399,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_东鹏特饮_03",
+    "palette_id": 65,
+    "is_held": true,
+    "visibility_ratio": 0.1525,
+    "amodal_bbox": [
+     761,
+     134,
+     72,
+     61
+    ],
+    "is_heavily_occluded": false
+   }
+  },
+  {
+   "id": 311,
+   "image_id": 6,
+   "category_id": 8,
+   "bbox": [
+    709,
+    631,
+    153,
+    89
+   ],
+   "area": 9586,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_01",
+    "palette_id": 67,
+    "is_held": false
+   }
+  },
+  {
+   "id": 312,
+   "image_id": 6,
+   "category_id": 8,
+   "bbox": [
+    482,
+    700,
+    96,
+    20
+   ],
+   "area": 1326,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "L5右_银鹭八宝粥_02",
+    "palette_id": 68,
+    "is_held": false
+   }
+  },
+  {
+   "id": 313,
+   "image_id": 6,
+   "category_id": 19,
+   "bbox": [
+    589,
+    0,
+    399,
+    222
+   ],
+   "area": 39084,
+   "iscrowd": 0,
+   "attributes": {
+    "instance_name": "MPFB_Human",
+    "palette_id": 100,
+    "is_held": false
+   }
+  }
+ ],
+ "categories": [
+  {
+   "id": 1,
+   "name": "可口可乐",
+   "supercategory": "product"
+  },
+  {
+   "id": 2,
+   "name": "中沃体质能量",
+   "supercategory": "product"
+  },
+  {
+   "id": 3,
+   "name": "外星人电解质",
+   "supercategory": "product"
+  },
+  {
+   "id": 4,
+   "name": "水溶C100",
+   "supercategory": "product"
+  },
+  {
+   "id": 5,
+   "name": "百岁山",
+   "supercategory": "product"
+  },
+  {
+   "id": 6,
+   "name": "茶π",
+   "supercategory": "product"
+  },
+  {
+   "id": 7,
+   "name": "东鹏特饮",
+   "supercategory": "product"
+  },
+  {
+   "id": 8,
+   "name": "银鹭八宝粥",
+   "supercategory": "product"
+  },
+  {
+   "id": 9,
+   "name": "CoCo罐",
+   "supercategory": "product"
+  },
+  {
+   "id": 10,
+   "name": "冰红茶",
+   "supercategory": "product"
+  },
+  {
+   "id": 11,
+   "name": "奥利奥原味",
+   "supercategory": "product"
+  },
+  {
+   "id": 12,
+   "name": "奥利奥草莓",
+   "supercategory": "product"
+  },
+  {
+   "id": 13,
+   "name": "康师傅桶面",
+   "supercategory": "product"
+  },
+  {
+   "id": 14,
+   "name": "王老吉",
+   "supercategory": "product"
+  },
+  {
+   "id": 15,
+   "name": "酸酸乳原味",
+   "supercategory": "product"
+  },
+  {
+   "id": 16,
+   "name": "酸酸乳草莓",
+   "supercategory": "product"
+  },
+  {
+   "id": 17,
+   "name": "酸酸乳蓝莓",
+   "supercategory": "product"
+  },
+  {
+   "id": 18,
+   "name": "魔法士",
+   "supercategory": "product"
+  },
+  {
+   "id": 19,
+   "name": "person",
+   "supercategory": "person"
+  }
+ ]
+}

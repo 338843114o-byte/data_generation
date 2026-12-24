@@ -1,0 +1,6384 @@
+{
+ "meta": {
+  "seed": 20261224,
+  "resolution": [
+   1280,
+   720
+  ],
+  "camera": "摄像头_右货柜",
+  "engine": "EEVEE",
+  "cycles_backend": null,
+  "samples": 16,
+  "rig": "MPFB_default",
+  "grip_version": 5,
+  "ik_trajectory": true,
+  "empty_hand_ratio": 0.17
+ },
+ "summary": {
+  "total_samples": 6,
+  "empty_hand_negatives": 1,
+  "heavily_occluded_held": 0,
+  "min_vis_threshold": 0.15
+ },
+ "classes": [
+  "可口可乐",
+  "中沃体质能量",
+  "外星人电解质",
+  "水溶C100",
+  "百岁山",
+  "茶π",
+  "东鹏特饮",
+  "银鹭八宝粥",
+  "CoCo罐",
+  "冰红茶",
+  "奥利奥原味",
+  "奥利奥草莓",
+  "康师傅桶面",
+  "王老吉",
+  "酸酸乳原味",
+  "酸酸乳草莓",
+  "酸酸乳蓝莓",
+  "魔法士",
+  "person"
+ ],
+ "palette": {
+  "1": {
+   "name": "L1右_可口可乐_01",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "2": {
+   "name": "L1右_可口可乐_02",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "3": {
+   "name": "L1右_可口可乐_03",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "4": {
+   "name": "L1右_可口可乐_04",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "5": {
+   "name": "L1右_可口可乐_05",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "6": {
+   "name": "L1右_可口可乐_06",
+   "type": "product",
+   "sku_id": 0,
+   "sku": "可口可乐",
+   "is_cylindrical": true
+  },
+  "7": {
+   "name": "L1左_冰红茶_01",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "8": {
+   "name": "L1左_冰红茶_02",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "9": {
+   "name": "L1左_冰红茶_03",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "10": {
+   "name": "L1左_冰红茶_04",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "11": {
+   "name": "L1左_冰红茶_05",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "12": {
+   "name": "L1左_冰红茶_06",
+   "type": "product",
+   "sku_id": 9,
+   "sku": "冰红茶",
+   "is_cylindrical": false
+  },
+  "13": {
+   "name": "L2右_中沃体质能量_01",
+   "type": "product",
+   "sku_id": 1,
+   "sku": "中沃体质能量",
+   "is_cylindrical": true
+  },
+  "14": {
+   "name": "L2右_中沃体质能量_02",
+   "type": "product",
+   "sku_id": 1,
+   "sku": "中沃体质能量",
+   "is_cylindrical": true
+  },
+  "15": {
+   "name": "L2右_外星人电解质_01",
+   "type": "product",
+   "sku_id": 2,
+   "sku": "外星人电解质",
+   "is_cylindrical": true
+  },
+  "16": {
+   "name": "L2右_外星人电解质_02",
+   "type": "product",
+   "sku_id": 2,
+   "sku": "外星人电解质",
+   "is_cylindrical": true
+  },
+  "17": {
+   "name": "L2右_水溶C100_01",
+   "type": "product",
+   "sku_id": 3,
+   "sku": "水溶C100",
+   "is_cylindrical": true
+  },
+  "18": {
+   "name": "L2右_水溶C100_02",
+   "type": "product",
+   "sku_id": 3,
+   "sku": "水溶C100",
+   "is_cylindrical": true
+  },
+  "19": {
+   "name": "L2右_百岁山_01",
+   "type": "product",
+   "sku_id": 4,
+   "sku": "百岁山",
+   "is_cylindrical": true
+  },
+  "20": {
+   "name": "L2右_百岁山_02",
+   "type": "product",
+   "sku_id": 4,
+   "sku": "百岁山",
+   "is_cylindrical": true
+  },
+  "21": {
+   "name": "L2左_茶π_01",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "22": {
+   "name": "L2左_茶π_02",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "23": {
+   "name": "L2左_茶π_03",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "24": {
+   "name": "L2左_茶π_04",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "25": {
+   "name": "L2左_茶π_05",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "26": {
+   "name": "L2左_茶π_06",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "27": {
+   "name": "L2左_茶π_07",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "28": {
+   "name": "L2左_茶π_08",
+   "type": "product",
+   "sku_id": 5,
+   "sku": "茶π",
+   "is_cylindrical": true
+  },
+  "29": {
+   "name": "L3右_王老吉_01",
+   "type": "product",
+   "sku_id": 13,
+   "sku": "王老吉",
+   "is_cylindrical": false
+  },
+  "30": {
+   "name": "L3右_王老吉_03",
+   "type": "product",
+   "sku_id": 13,
+   "sku": "王老吉",
+   "is_cylindrical": false
+  },
+  "31": {
+   "name": "L3右_酸酸乳原味_01",
+   "type": "product",
+   "sku_id": 14,
+   "sku": "酸酸乳原味",
+   "is_cylindrical": false
+  },
+  "32": {
+   "name": "L3右_酸酸乳原味_03",
+   "type": "product",
+   "sku_id": 14,
+   "sku": "酸酸乳原味",
+   "is_cylindrical": false
+  },
+  "33": {
+   "name": "L3右_酸酸乳草莓_01",
+   "type": "product",
+   "sku_id": 15,
+   "sku": "酸酸乳草莓",
+   "is_cylindrical": false
+  },
+  "34": {
+   "name": "L3右_酸酸乳草莓_03",
+   "type": "product",
+   "sku_id": 15,
+   "sku": "酸酸乳草莓",
+   "is_cylindrical": false
+  },
+  "35": {
+   "name": "L3右_酸酸乳蓝莓_01",
+   "type": "product",
+   "sku_id": 16,
+   "sku": "酸酸乳蓝莓",
+   "is_cylindrical": false
+  },
+  "36": {
+   "name": "L3右_酸酸乳蓝莓_03",
+   "type": "product",
+   "sku_id": 16,
+   "sku": "酸酸乳蓝莓",
+   "is_cylindrical": false
+  },
+  "37": {
+   "name": "L3左_康师傅桶面_01",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "38": {
+   "name": "L3左_康师傅桶面_02",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "39": {
+   "name": "L3左_康师傅桶面_03",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "40": {
+   "name": "L3左_康师傅桶面_04",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "41": {
+   "name": "L3左_康师傅桶面_05",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "42": {
+   "name": "L3左_康师傅桶面_06",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "43": {
+   "name": "L3左_康师傅桶面_07",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "44": {
+   "name": "L3左_康师傅桶面_08",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "45": {
+   "name": "L3左_康师傅桶面_09",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "46": {
+   "name": "L3左_康师傅桶面_10",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "47": {
+   "name": "L3左_康师傅桶面_11",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "48": {
+   "name": "L3左_康师傅桶面_12",
+   "type": "product",
+   "sku_id": 12,
+   "sku": "康师傅桶面",
+   "is_cylindrical": false
+  },
+  "49": {
+   "name": "L4右_魔法士_01",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "50": {
+   "name": "L4右_魔法士_02",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "51": {
+   "name": "L4右_魔法士_03",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "52": {
+   "name": "L4右_魔法士_04",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "53": {
+   "name": "L4右_魔法士_05",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "54": {
+   "name": "L4右_魔法士_06",
+   "type": "product",
+   "sku_id": 17,
+   "sku": "魔法士",
+   "is_cylindrical": false
+  },
+  "55": {
+   "name": "L4左_奥利奥原味_C1R1H1",
+   "type": "product",
+   "sku_id": 10,
+   "sku": "奥利奥原味",
+   "is_cylindrical": false
+  },
+  "56": {
+   "name": "L4左_奥利奥原味_C1R2H1",
+   "type": "product",
+   "sku_id": 10,
+   "sku": "奥利奥原味",
+   "is_cylindrical": false
+  },
+  "57": {
+   "name": "L4左_奥利奥原味_C1R2H2",
+   "type": "product",
+   "sku_id": 10,
+   "sku": "奥利奥原味",
+   "is_cylindrical": false
+  },
+  "58": {
+   "name": "L4左_奥利奥原味_C2R1H2",
+   "type": "product",
+   "sku_id": 10,
+   "sku": "奥利奥原味",
+   "is_cylindrical": false
+  },
+  "59": {
+   "name": "L4左_奥利奥草莓_C1R1H2",
+   "type": "product",
+   "sku_id": 11,
+   "sku": "奥利奥草莓",
+   "is_cylindrical": false
+  },
+  "60": {
+   "name": "L4左_奥利奥草莓_C2R1H1",
+   "type": "product",
+   "sku_id": 11,
+   "sku": "奥利奥草莓",
+   "is_cylindrical": false
+  },
+  "61": {
+   "name": "L4左_奥利奥草莓_C2R2H1",
+   "type": "product",
+   "sku_id": 11,
+   "sku": "奥利奥草莓",
+   "is_cylindrical": false
+  },
+  "62": {
+   "name": "L4左_奥利奥草莓_C2R2H2",
+   "type": "product",
+   "sku_id": 11,
+   "sku": "奥利奥草莓",
+   "is_cylindrical": false
+  },
+  "63": {
+   "name": "L5右_东鹏特饮_01",
+   "type": "product",
+   "sku_id": 6,
+   "sku": "东鹏特饮",
+   "is_cylindrical": true
+  },
+  "64": {
+   "name": "L5右_东鹏特饮_02",
+   "type": "product",
+   "sku_id": 6,
+   "sku": "东鹏特饮",
+   "is_cylindrical": true
+  },
+  "65": {
+   "name": "L5右_东鹏特饮_03",
+   "type": "product",
+   "sku_id": 6,
+   "sku": "东鹏特饮",
+   "is_cylindrical": true
+  },
+  "66": {
+   "name": "L5右_东鹏特饮_04",
+   "type": "product",
+   "sku_id": 6,
+   "sku": "东鹏特饮",
+   "is_cylindrical": true
+  },
+  "67": {
+   "name": "L5右_银鹭八宝粥_01",
+   "type": "product",
+   "sku_id": 7,
+   "sku": "银鹭八宝粥",
+   "is_cylindrical": true
+  },
+  "68": {
+   "name": "L5右_银鹭八宝粥_02",
+   "type": "product",
+   "sku_id": 7,
+   "sku": "银鹭八宝粥",
+   "is_cylindrical": true
+  },
+  "69": {
+   "name": "L5右_银鹭八宝粥_03",
+   "type": "product",
+   "sku_id": 7,
+   "sku": "银鹭八宝粥",
+   "is_cylindrical": true
+  },
+  "70": {
+   "name": "L5右_银鹭八宝粥_04",
+   "type": "product",
+   "sku_id": 7,
+   "sku": "银鹭八宝粥",
+   "is_cylindrical": true
+  },
+  "71": {
+   "name": "L5左_CoCo罐_前1",
+   "type": "product",
+   "sku_id": 8,
+   "sku": "CoCo罐",
+   "is_cylindrical": true
+  },
+  "72": {
+   "name": "L5左_CoCo罐_前2",
+   "type": "product",
+   "sku_id": 8,
+   "sku": "CoCo罐",
+   "is_cylindrical": true
+  },
+  "73": {
+   "name": "L5左_CoCo罐_后1",
+   "type": "product",
+   "sku_id": 8,
+   "sku": "CoCo罐",
+   "is_cylindrical": true
+  },
+  "74": {
+   "name": "L5左_CoCo罐_后2",
+   "type": "product",
+   "sku_id": 8,
+   "sku": "CoCo罐",
+   "is_cylindrical": true
+  },
+  "75": {
+   "name": "L5左_CoCo罐_后3",
+   "type": "product",
+   "sku_id": 8,
+   "sku": "CoCo罐",
+   "is_cylindrical": true
+  },
+  "100": {
+   "name": "MPFB_Human",
+   "type": "person",
+   "sku_id": null,
+   "sku": "person",
+   "is_cylindrical": false
+  }
+ },
+ "sku_catalog": [
+  {
+   "id": 0,
+   "name": "可口可乐",
+   "cylindrical": true,
+   "grip_key": "可口可乐",
+   "instances": [
+    "L1右_可口可乐_01",
+    "L1右_可口可乐_02",
+    "L1右_可口可乐_03",
+    "L1右_可口可乐_04",
+    "L1右_可口可乐_05",
+    "L1右_可口可乐_06"
+   ]
+  },
+  {
+   "id": 1,
+   "name": "中沃体质能量",
+   "cylindrical": true,
+   "grip_key": "中沃体质能量",
+   "instances": [
+    "L2右_中沃体质能量_01",
+    "L2右_中沃体质能量_02"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "外星人电解质",
+   "cylindrical": true,
+   "grip_key": "外星人电解质",
+   "instances": [
+    "L2右_外星人电解质_01",
+    "L2右_外星人电解质_02"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "水溶C100",
+   "cylindrical": true,
+   "grip_key": "水溶C100",
+   "instances": [
+    "L2右_水溶C100_01",
+    "L2右_水溶C100_02"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "百岁山",
+   "cylindrical": true,
+   "grip_key": "百岁山",
+   "instances": [
+    "L2右_百岁山_01",
+    "L2右_百岁山_02"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "茶π",
+   "cylindrical": true,
+   "grip_key": "茶π",
+   "instances": [
+    "L2左_茶π_01",
+    "L2左_茶π_02",
+    "L2左_茶π_03",
+    "L2左_茶π_04",
+    "L2左_茶π_05",
+    "L2左_茶π_06",
+    "L2左_茶π_07",
+    "L2左_茶π_08"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "东鹏特饮",
+   "cylindrical": true,
+   "grip_key": "东鹏特饮",
+   "instances": [
+    "L5右_东鹏特饮_01",
+    "L5右_东鹏特饮_02",
+    "L5右_东鹏特饮_03",
+    "L5右_东鹏特饮_04"
+   ]
+  },
+  {
+   "id": 7,
+   "name": "银鹭八宝粥",
+   "cylindrical": true,
+   "grip_key": "银鹭八宝粥",
+   "instances": [
+    "L5右_银鹭八宝粥_01",
+    "L5右_银鹭八宝粥_02",
+    "L5右_银鹭八宝粥_03",
+    "L5右_银鹭八宝粥_04"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "CoCo罐",
+   "cylindrical": true,
+   "grip_key": "CoCo罐",
+   "instances": [
+    "L5左_CoCo罐_前1",
+    "L5左_CoCo罐_前2",
+    "L5左_CoCo罐_后1",
+    "L5左_CoCo罐_后2",
+    "L5左_CoCo罐_后3"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "冰红茶",
+   "cylindrical": false,
+   "grip_key": "冰红茶",
+   "instances": [
+    "L1左_冰红茶_01",
+    "L1左_冰红茶_02",
+    "L1左_冰红茶_03",
+    "L1左_冰红茶_04",
+    "L1左_冰红茶_05",
+    "L1左_冰红茶_06"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "奥利奥原味",
+   "cylindrical": false,
+   "grip_key": "奥利奥原味",
+   "instances": [
+    "L4左_奥利奥原味_C1R1H1",
+    "L4左_奥利奥原味_C1R2H1",
+    "L4左_奥利奥原味_C1R2H2",
+    "L4左_奥利奥原味_C2R1H2"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "奥利奥草莓",
+   "cylindrical": false,
+   "grip_key": "奥利奥草莓",
+   "instances": [
+    "L4左_奥利奥草莓_C1R1H2",
+    "L4左_奥利奥草莓_C2R1H1",
+    "L4左_奥利奥草莓_C2R2H1",
+    "L4左_奥利奥草莓_C2R2H2"
+   ]
+  },
+  {
+   "id": 12,
+   "name": "康师傅桶面",
+   "cylindrical": false,
+   "grip_key": "康师傅桶面",
+   "instances": [
+    "L3左_康师傅桶面_01",
+    "L3左_康师傅桶面_02",
+    "L3左_康师傅桶面_03",
+    "L3左_康师傅桶面_04",
+    "L3左_康师傅桶面_05",
+    "L3左_康师傅桶面_06",
+    "L3左_康师傅桶面_07",
+    "L3左_康师傅桶面_08",
+    "L3左_康师傅桶面_09",
+    "L3左_康师傅桶面_10",
+    "L3左_康师傅桶面_11",
+    "L3左_康师傅桶面_12"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "王老吉",
+   "cylindrical": false,
+   "grip_key": "王老吉",
+   "instances": [
+    "L3右_王老吉_01",
+    "L3右_王老吉_03"
+   ]
+  },
+  {
+   "id": 14,
+   "name": "酸酸乳原味",
+   "cylindrical": false,
+   "grip_key": "酸酸乳原味",
+   "instances": [
+    "L3右_酸酸乳原味_01",
+    "L3右_酸酸乳原味_03"
+   ]
+  },
+  {
+   "id": 15,
+   "name": "酸酸乳草莓",
+   "cylindrical": false,
+   "grip_key": "酸酸乳草莓",
+   "instances": [
+    "L3右_酸酸乳草莓_01",
+    "L3右_酸酸乳草莓_03"
+   ]
+  },
+  {
+   "id": 16,
+   "name": "酸酸乳蓝莓",
+   "cylindrical": false,
+   "grip_key": "酸酸乳蓝莓",
+   "instances": [
+    "L3右_酸酸乳蓝莓_01",
+    "L3右_酸酸乳蓝莓_03"
+   ]
+  },
+  {
+   "id": 17,
+   "name": "魔法士",
+   "cylindrical": false,
+   "grip_key": "魔法士",
+   "instances": [
+    "L4右_魔法士_01",
+    "L4右_魔法士_02",
+    "L4右_魔法士_03",
+    "L4右_魔法士_04",
+    "L4右_魔法士_05",
+    "L4右_魔法士_06"
+   ]
+  }
+ ],
+ "samples": [
+  {
+   "sample_id": 0,
+   "seed": 20261224,
+   "is_empty_hand": true,
+   "rgb": "images/rgb_0000.png",
+   "selected": null,
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "empty_hand_negative"
+   },
+   "ik": {
+    "wrist_world": [
+     0.1612,
+     -0.6373,
+     1.0348
+    ],
+    "roll_deg": 9.5,
+    "ext_deg": 3.0
+   },
+   "shelf_hidden_count": 11,
+   "lighting": {
+    "FantaFill": {
+     "energy": 31.08
+    },
+    "灯带补光1": {
+     "energy": 63.02
+    },
+    "灯带补光2": {
+     "energy": 61.44
+    },
+    "灯带补光3": {
+     "energy": 64.46
+    },
+    "灯带补光4": {
+     "energy": 69.92
+    },
+    "kelvin": 6408.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     -0.0005,
+     0.0003,
+     -0.0056
+    ],
+    "rot_deg": [
+     -0.44,
+     0.09,
+     1.19
+    ]
+   },
+   "mask_instance": "masks/instance_0000.png",
+   "mask_color": "masks/color_0000.png",
+   "label_yolo": "labels/yolo_0000.txt",
+   "held_visibility_ratio": null,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      638,
+      359,
+      30,
+      26
+     ],
+     "area": 538,
+     "is_held": false
+    },
+    {
+     "palette_id": 4,
+     "name": "L1右_可口可乐_04",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      641,
+      416,
+      24,
+      28
+     ],
+     "area": 223,
+     "is_held": false
+    },
+    {
+     "palette_id": 5,
+     "name": "L1右_可口可乐_05",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      595,
+      416,
+      25,
+      34
+     ],
+     "area": 538,
+     "is_held": false
+    },
+    {
+     "palette_id": 7,
+     "name": "L1左_冰红茶_01",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      804,
+      335,
+      60,
+      23
+     ],
+     "area": 760,
+     "is_held": false
+    },
+    {
+     "palette_id": 8,
+     "name": "L1左_冰红茶_02",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      764,
+      339,
+      57,
+      26
+     ],
+     "area": 874,
+     "is_held": false
+    },
+    {
+     "palette_id": 9,
+     "name": "L1左_冰红茶_03",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      718,
+      345,
+      55,
+      36
+     ],
+     "area": 1330,
+     "is_held": false
+    },
+    {
+     "palette_id": 10,
+     "name": "L1左_冰红茶_04",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      805,
+      382,
+      13,
+      24
+     ],
+     "area": 132,
+     "is_held": false
+    },
+    {
+     "palette_id": 12,
+     "name": "L1左_冰红茶_06",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      742,
+      390,
+      34,
+      42
+     ],
+     "area": 199,
+     "is_held": false
+    },
+    {
+     "palette_id": 13,
+     "name": "L2右_中沃体质能量_01",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      565,
+      382,
+      40,
+      49
+     ],
+     "area": 1533,
+     "is_held": false
+    },
+    {
+     "palette_id": 15,
+     "name": "L2右_外星人电解质_01",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      505,
+      391,
+      39,
+      40
+     ],
+     "area": 1157,
+     "is_held": false
+    },
+    {
+     "palette_id": 16,
+     "name": "L2右_外星人电解质_02",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      514,
+      456,
+      37,
+      51
+     ],
+     "area": 1210,
+     "is_held": false
+    },
+    {
+     "palette_id": 17,
+     "name": "L2右_水溶C100_01",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      625,
+      379,
+      39,
+      39
+     ],
+     "area": 917,
+     "is_held": false
+    },
+    {
+     "palette_id": 18,
+     "name": "L2右_水溶C100_02",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      626,
+      431,
+      42,
+      51
+     ],
+     "area": 1284,
+     "is_held": false
+    },
+    {
+     "palette_id": 19,
+     "name": "L2右_百岁山_01",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      676,
+      373,
+      52,
+      43
+     ],
+     "area": 1139,
+     "is_held": false
+    },
+    {
+     "palette_id": 20,
+     "name": "L2右_百岁山_02",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      681,
+      433,
+      52,
+      44
+     ],
+     "area": 1193,
+     "is_held": false
+    },
+    {
+     "palette_id": 21,
+     "name": "L2左_茶π_01",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      875,
+      345,
+      68,
+      17
+     ],
+     "area": 673,
+     "is_held": false
+    },
+    {
+     "palette_id": 22,
+     "name": "L2左_茶π_02",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      834,
+      347,
+      69,
+      25
+     ],
+     "area": 973,
+     "is_held": false
+    },
+    {
+     "palette_id": 23,
+     "name": "L2左_茶π_03",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      797,
+      354,
+      62,
+      29
+     ],
+     "area": 911,
+     "is_held": false
+    },
+    {
+     "palette_id": 24,
+     "name": "L2左_茶π_04",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      753,
+      359,
+      61,
+      36
+     ],
+     "area": 1562,
+     "is_held": false
+    },
+    {
+     "palette_id": 27,
+     "name": "L2左_茶π_07",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      798,
+      405,
+      63,
+      41
+     ],
+     "area": 1018,
+     "is_held": false
+    },
+    {
+     "palette_id": 28,
+     "name": "L2左_茶π_08",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      762,
+      411,
+      60,
+      43
+     ],
+     "area": 1492,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      713,
+      390,
+      59,
+      45
+     ],
+     "area": 1742,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      727,
+      467,
+      51,
+      46
+     ],
+     "area": 1239,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      649,
+      401,
+      56,
+      46
+     ],
+     "area": 1854,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      654,
+      477,
+      53,
+      51
+     ],
+     "area": 2108,
+     "is_held": false
+    },
+    {
+     "palette_id": 34,
+     "name": "L3右_酸酸乳草莓_03",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      590,
+      492,
+      50,
+      61
+     ],
+     "area": 1764,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      495,
+      424,
+      50,
+      54
+     ],
+     "area": 2032,
+     "is_held": false
+    },
+    {
+     "palette_id": 36,
+     "name": "L3右_酸酸乳蓝莓_03",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      514,
+      499,
+      42,
+      23
+     ],
+     "area": 626,
+     "is_held": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      962,
+      335,
+      87,
+      25
+     ],
+     "area": 1058,
+     "is_held": false
+    },
+    {
+     "palette_id": 38,
+     "name": "L3左_康师傅桶面_02",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      892,
+      352,
+      73,
+      20
+     ],
+     "area": 517,
+     "is_held": false
+    },
+    {
+     "palette_id": 39,
+     "name": "L3左_康师傅桶面_03",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      814,
+      363,
+      73,
+      80
+     ],
+     "area": 2763,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      888,
+      444,
+      72,
+      64
+     ],
+     "area": 962,
+     "is_held": false
+    },
+    {
+     "palette_id": 42,
+     "name": "L3左_康师傅桶面_06",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      824,
+      451,
+      79,
+      21
+     ],
+     "area": 630,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1019,
+      338,
+      105,
+      84
+     ],
+     "area": 5184,
+     "is_held": false
+    },
+    {
+     "palette_id": 44,
+     "name": "L3左_康师傅桶面_08",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      939,
+      352,
+      104,
+      66
+     ],
+     "area": 4898,
+     "is_held": false
+    },
+    {
+     "palette_id": 45,
+     "name": "L3左_康师傅桶面_09",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      854,
+      366,
+      107,
+      88
+     ],
+     "area": 5872,
+     "is_held": false
+    },
+    {
+     "palette_id": 46,
+     "name": "L3左_康师傅桶面_10",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1040,
+      483,
+      47,
+      27
+     ],
+     "area": 995,
+     "is_held": false
+    },
+    {
+     "palette_id": 47,
+     "name": "L3左_康师傅桶面_11",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      934,
+      458,
+      108,
+      52
+     ],
+     "area": 2925,
+     "is_held": false
+    },
+    {
+     "palette_id": 48,
+     "name": "L3左_康师傅桶面_12",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      869,
+      466,
+      86,
+      91
+     ],
+     "area": 1609,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      749,
+      459,
+      222,
+      103
+     ],
+     "area": 12662,
+     "is_held": false
+    },
+    {
+     "palette_id": 51,
+     "name": "L4右_魔法士_03",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      440,
+      509,
+      184,
+      142
+     ],
+     "area": 17063,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      757,
+      588,
+      204,
+      132
+     ],
+     "area": 14453,
+     "is_held": false
+    },
+    {
+     "palette_id": 53,
+     "name": "L4右_魔法士_05",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      631,
+      594,
+      128,
+      126
+     ],
+     "area": 7825,
+     "is_held": false
+    },
+    {
+     "palette_id": 54,
+     "name": "L4右_魔法士_06",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      498,
+      628,
+      129,
+      92
+     ],
+     "area": 7631,
+     "is_held": false
+    },
+    {
+     "palette_id": 55,
+     "name": "L4左_奥利奥原味_C1R1H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1088,
+      368,
+      157,
+      81
+     ],
+     "area": 7856,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1083,
+      475,
+      153,
+      55
+     ],
+     "area": 6228,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      951,
+      421,
+      186,
+      62
+     ],
+     "area": 10098,
+     "is_held": false
+    },
+    {
+     "palette_id": 60,
+     "name": "L4左_奥利奥草莓_C2R1H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      921,
+      409,
+      148,
+      54
+     ],
+     "area": 2166,
+     "is_held": false
+    },
+    {
+     "palette_id": 61,
+     "name": "L4左_奥利奥草莓_C2R2H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      919,
+      507,
+      129,
+      61
+     ],
+     "area": 2349,
+     "is_held": false
+    },
+    {
+     "palette_id": 62,
+     "name": "L4左_奥利奥草莓_C2R2H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      959,
+      502,
+      176,
+      103
+     ],
+     "area": 11901,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      921,
+      593,
+      246,
+      127
+     ],
+     "area": 18178,
+     "is_held": false
+    },
+    {
+     "palette_id": 67,
+     "name": "L5右_银鹭八宝粥_01",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      688,
+      644,
+      145,
+      76
+     ],
+     "area": 7956,
+     "is_held": false
+    },
+    {
+     "palette_id": 68,
+     "name": "L5右_银鹭八宝粥_02",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      481,
+      710,
+      75,
+      10
+     ],
+     "area": 524,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      590,
+      0,
+      411,
+      229
+     ],
+     "area": 42414,
+     "is_held": false
+    }
+   ]
+  },
+  {
+   "sample_id": 1,
+   "seed": 20261225,
+   "is_empty_hand": false,
+   "rgb": "images/rgb_0001.png",
+   "selected": {
+    "sku": "水溶C100",
+    "sku_id": 3,
+    "object": "L2右_水溶C100_01",
+    "palette_id": 17,
+    "orig_shelf_center": [
+     0.22499999403953552,
+     -0.20000000298023224,
+     0.6654999852180481
+    ]
+   },
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "cyl_side_wrap",
+    "active_digits": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "center": [
+     0.10520496251433357,
+     -0.5192987720843383,
+     1.0553536455318568
+    ],
+    "axis": null,
+    "obj_quat": [
+     0.6718367338180542,
+     -0.5302966833114624,
+     -0.18878233432769775,
+     0.48143747448921204
+    ],
+    "twist_deg": 0.0
+   },
+   "ik": {
+    "wrist_world": [
+     0.0145,
+     -0.6099,
+     1.2283
+    ],
+    "roll_deg": -2.9,
+    "ext_deg": -5.8,
+    "ulnar_deg": 0.3
+   },
+   "jitter": {
+    "finger_jitter_deg": 1.2,
+    "thumb_jitter_deg": 0.8,
+    "arm": {}
+   },
+   "shelf_hidden_count": 11,
+   "lighting": {
+    "FantaFill": {
+     "energy": 17.55
+    },
+    "灯带补光1": {
+     "energy": 48.89
+    },
+    "灯带补光2": {
+     "energy": 46.58
+    },
+    "灯带补光3": {
+     "energy": 49.76
+    },
+    "灯带补光4": {
+     "energy": 44.79
+    },
+    "kelvin": 5648.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     0.0042,
+     0.0034,
+     -0.0012
+    ],
+    "rot_deg": [
+     -1.14,
+     1.04,
+     -0.89
+    ]
+   },
+   "mask_instance": "masks/instance_0001.png",
+   "mask_color": "masks/color_0001.png",
+   "label_yolo": "labels/yolo_0001.txt",
+   "held_visibility_ratio": 0.5164,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      641,
+      354,
+      29,
+      26
+     ],
+     "area": 526,
+     "is_held": false
+    },
+    {
+     "palette_id": 2,
+     "name": "L1右_可口可乐_02",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      597,
+      362,
+      25,
+      27
+     ],
+     "area": 488,
+     "is_held": false
+    },
+    {
+     "palette_id": 4,
+     "name": "L1右_可口可乐_04",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      650,
+      404,
+      16,
+      17
+     ],
+     "area": 86,
+     "is_held": false
+    },
+    {
+     "palette_id": 5,
+     "name": "L1右_可口可乐_05",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      605,
+      410,
+      26,
+      33
+     ],
+     "area": 573,
+     "is_held": false
+    },
+    {
+     "palette_id": 6,
+     "name": "L1右_可口可乐_06",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      556,
+      420,
+      21,
+      36
+     ],
+     "area": 599,
+     "is_held": false
+    },
+    {
+     "palette_id": 7,
+     "name": "L1左_冰红茶_01",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      809,
+      320,
+      66,
+      30
+     ],
+     "area": 1267,
+     "is_held": false
+    },
+    {
+     "palette_id": 9,
+     "name": "L1左_冰红茶_03",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      723,
+      338,
+      54,
+      34
+     ],
+     "area": 1307,
+     "is_held": false
+    },
+    {
+     "palette_id": 10,
+     "name": "L1左_冰红茶_04",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      820,
+      366,
+      44,
+      35
+     ],
+     "area": 896,
+     "is_held": false
+    },
+    {
+     "palette_id": 11,
+     "name": "L1左_冰红茶_05",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      772,
+      377,
+      61,
+      35
+     ],
+     "area": 1315,
+     "is_held": false
+    },
+    {
+     "palette_id": 12,
+     "name": "L1左_冰红茶_06",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      737,
+      383,
+      44,
+      20
+     ],
+     "area": 365,
+     "is_held": false
+    },
+    {
+     "palette_id": 14,
+     "name": "L2右_中沃体质能量_02",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      586,
+      437,
+      41,
+      61
+     ],
+     "area": 1773,
+     "is_held": false
+    },
+    {
+     "palette_id": 15,
+     "name": "L2右_外星人电解质_01",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      519,
+      389,
+      37,
+      47
+     ],
+     "area": 1160,
+     "is_held": false
+    },
+    {
+     "palette_id": 16,
+     "name": "L2右_外星人电解质_02",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      527,
+      450,
+      37,
+      58
+     ],
+     "area": 1543,
+     "is_held": false
+    },
+    {
+     "palette_id": 17,
+     "name": "L2右_水溶C100_01",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      861,
+      82,
+      258,
+      110
+     ],
+     "area": 7590,
+     "is_held": true,
+     "amodal_area": 14697,
+     "amodal_bbox_xywh": [
+      861,
+      82,
+      258,
+      110
+     ],
+     "visibility_ratio": 0.5164,
+     "is_heavily_occluded": false
+    },
+    {
+     "palette_id": 18,
+     "name": "L2右_水溶C100_02",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      637,
+      426,
+      42,
+      51
+     ],
+     "area": 1246,
+     "is_held": false
+    },
+    {
+     "palette_id": 19,
+     "name": "L2右_百岁山_01",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      685,
+      363,
+      54,
+      41
+     ],
+     "area": 1274,
+     "is_held": false
+    },
+    {
+     "palette_id": 20,
+     "name": "L2右_百岁山_02",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      697,
+      420,
+      48,
+      46
+     ],
+     "area": 1043,
+     "is_held": false
+    },
+    {
+     "palette_id": 21,
+     "name": "L2左_茶π_01",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      881,
+      328,
+      64,
+      20
+     ],
+     "area": 690,
+     "is_held": false
+    },
+    {
+     "palette_id": 22,
+     "name": "L2左_茶π_02",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      839,
+      336,
+      64,
+      31
+     ],
+     "area": 1411,
+     "is_held": false
+    },
+    {
+     "palette_id": 24,
+     "name": "L2左_茶π_04",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      761,
+      349,
+      60,
+      33
+     ],
+     "area": 1513,
+     "is_held": false
+    },
+    {
+     "palette_id": 26,
+     "name": "L2左_茶π_06",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      845,
+      387,
+      43,
+      37
+     ],
+     "area": 401,
+     "is_held": false
+    },
+    {
+     "palette_id": 27,
+     "name": "L2左_茶π_07",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      806,
+      399,
+      66,
+      41
+     ],
+     "area": 1599,
+     "is_held": false
+    },
+    {
+     "palette_id": 28,
+     "name": "L2左_茶π_08",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      773,
+      406,
+      58,
+      42
+     ],
+     "area": 1432,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      726,
+      390,
+      57,
+      42
+     ],
+     "area": 1706,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      740,
+      458,
+      35,
+      22
+     ],
+     "area": 361,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      652,
+      401,
+      57,
+      50
+     ],
+     "area": 1837,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      661,
+      472,
+      33,
+      14
+     ],
+     "area": 111,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      499,
+      420,
+      51,
+      57
+     ],
+     "area": 1994,
+     "is_held": false
+    },
+    {
+     "palette_id": 36,
+     "name": "L3右_酸酸乳蓝莓_03",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      523,
+      504,
+      45,
+      60
+     ],
+     "area": 2236,
+     "is_held": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      978,
+      323,
+      76,
+      28
+     ],
+     "area": 909,
+     "is_held": false
+    },
+    {
+     "palette_id": 38,
+     "name": "L3左_康师傅桶面_02",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      898,
+      331,
+      91,
+      29
+     ],
+     "area": 1522,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      902,
+      434,
+      50,
+      30
+     ],
+     "area": 846,
+     "is_held": false
+    },
+    {
+     "palette_id": 42,
+     "name": "L3左_康师傅桶面_06",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      841,
+      439,
+      75,
+      21
+     ],
+     "area": 779,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1020,
+      327,
+      110,
+      65
+     ],
+     "area": 4525,
+     "is_held": false
+    },
+    {
+     "palette_id": 44,
+     "name": "L3左_康师傅桶面_08",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      949,
+      346,
+      104,
+      47
+     ],
+     "area": 3553,
+     "is_held": false
+    },
+    {
+     "palette_id": 45,
+     "name": "L3左_康师傅桶面_09",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      859,
+      352,
+      108,
+      90
+     ],
+     "area": 5981,
+     "is_held": false
+    },
+    {
+     "palette_id": 46,
+     "name": "L3左_康师傅桶面_10",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1049,
+      449,
+      82,
+      46
+     ],
+     "area": 1535,
+     "is_held": false
+    },
+    {
+     "palette_id": 47,
+     "name": "L3左_康师傅桶面_11",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      943,
+      446,
+      109,
+      51
+     ],
+     "area": 2772,
+     "is_held": false
+    },
+    {
+     "palette_id": 48,
+     "name": "L3左_康师傅桶面_12",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      874,
+      455,
+      92,
+      89
+     ],
+     "area": 1875,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      759,
+      445,
+      207,
+      122
+     ],
+     "area": 12797,
+     "is_held": false
+    },
+    {
+     "palette_id": 50,
+     "name": "L4右_魔法士_02",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      635,
+      461,
+      187,
+      128
+     ],
+     "area": 13662,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      760,
+      569,
+      177,
+      151
+     ],
+     "area": 15040,
+     "is_held": false
+    },
+    {
+     "palette_id": 53,
+     "name": "L4右_魔法士_05",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      643,
+      602,
+      123,
+      118
+     ],
+     "area": 6690,
+     "is_held": false
+    },
+    {
+     "palette_id": 54,
+     "name": "L4右_魔法士_06",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      524,
+      631,
+      133,
+      89
+     ],
+     "area": 8818,
+     "is_held": false
+    },
+    {
+     "palette_id": 55,
+     "name": "L4左_奥利奥原味_C1R1H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1096,
+      344,
+      163,
+      90
+     ],
+     "area": 7623,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1094,
+      443,
+      157,
+      74
+     ],
+     "area": 4059,
+     "is_held": false
+    },
+    {
+     "palette_id": 57,
+     "name": "L4左_奥利奥原味_C1R2H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1146,
+      461,
+      134,
+      61
+     ],
+     "area": 7127,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      959,
+      392,
+      186,
+      83
+     ],
+     "area": 11306,
+     "is_held": false
+    },
+    {
+     "palette_id": 60,
+     "name": "L4左_奥利奥草莓_C2R1H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      932,
+      385,
+      169,
+      63
+     ],
+     "area": 3050,
+     "is_held": false
+    },
+    {
+     "palette_id": 61,
+     "name": "L4左_奥利奥草莓_C2R2H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      926,
+      496,
+      142,
+      60
+     ],
+     "area": 2697,
+     "is_held": false
+    },
+    {
+     "palette_id": 62,
+     "name": "L4左_奥利奥草莓_C2R2H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      967,
+      499,
+      180,
+      85
+     ],
+     "area": 10842,
+     "is_held": false
+    },
+    {
+     "palette_id": 63,
+     "name": "L5右_东鹏特饮_01",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      1049,
+      557,
+      231,
+      163
+     ],
+     "area": 24172,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      914,
+      597,
+      234,
+      123
+     ],
+     "area": 16834,
+     "is_held": false
+    },
+    {
+     "palette_id": 67,
+     "name": "L5右_银鹭八宝粥_01",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      693,
+      639,
+      146,
+      81
+     ],
+     "area": 8569,
+     "is_held": false
+    },
+    {
+     "palette_id": 68,
+     "name": "L5右_银鹭八宝粥_02",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      500,
+      707,
+      82,
+      13
+     ],
+     "area": 759,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      588,
+      0,
+      497,
+      220
+     ],
+     "area": 52100,
+     "is_held": false
+    }
+   ]
+  },
+  {
+   "sample_id": 2,
+   "seed": 20261226,
+   "is_empty_hand": false,
+   "rgb": "images/rgb_0002.png",
+   "selected": {
+    "sku": "酸酸乳蓝莓",
+    "sku_id": 16,
+    "object": "L3右_酸酸乳蓝莓_03",
+    "palette_id": 36,
+    "orig_shelf_center": [
+     0.4699999988079071,
+     -0.05999999865889549,
+     0.8955499529838562
+    ]
+   },
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "box_side_wrap",
+    "active_digits": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "center": [
+     0.10836012506482,
+     -0.5254256866855457,
+     1.059312357296199
+    ],
+    "axis": null,
+    "obj_quat": [
+     0.6889780163764954,
+     -0.5135612487792969,
+     -0.16287358105182648,
+     0.48480546474456787
+    ],
+    "twist_deg": 0.0
+   },
+   "ik": {
+    "wrist_world": [
+     0.0897,
+     -0.5627,
+     1.1429
+    ],
+    "roll_deg": -8.4,
+    "ext_deg": -3.7,
+    "ulnar_deg": -2.8
+   },
+   "jitter": {
+    "finger_jitter_deg": 1.2,
+    "thumb_jitter_deg": 0.8,
+    "arm": {}
+   },
+   "shelf_hidden_count": 15,
+   "lighting": {
+    "FantaFill": {
+     "energy": 22.64
+    },
+    "灯带补光1": {
+     "energy": 45.81
+    },
+    "灯带补光2": {
+     "energy": 46.3
+    },
+    "灯带补光3": {
+     "energy": 52.65
+    },
+    "灯带补光4": {
+     "energy": 49.92
+    },
+    "kelvin": 3653.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     -0.0019,
+     -0.0057,
+     0.0028
+    ],
+    "rot_deg": [
+     0.95,
+     -0.55,
+     -0.88
+    ]
+   },
+   "mask_instance": "masks/instance_0002.png",
+   "mask_color": "masks/color_0002.png",
+   "label_yolo": "labels/yolo_0002.txt",
+   "held_visibility_ratio": 0.2209,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      632,
+      369,
+      30,
+      26
+     ],
+     "area": 529,
+     "is_held": false
+    },
+    {
+     "palette_id": 2,
+     "name": "L1右_可口可乐_02",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      585,
+      377,
+      25,
+      27
+     ],
+     "area": 489,
+     "is_held": false
+    },
+    {
+     "palette_id": 4,
+     "name": "L1右_可口可乐_04",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      640,
+      421,
+      19,
+      29
+     ],
+     "area": 105,
+     "is_held": false
+    },
+    {
+     "palette_id": 8,
+     "name": "L1左_冰红茶_02",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      758,
+      344,
+      57,
+      24
+     ],
+     "area": 892,
+     "is_held": false
+    },
+    {
+     "palette_id": 9,
+     "name": "L1左_冰红茶_03",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      713,
+      347,
+      55,
+      39
+     ],
+     "area": 1434,
+     "is_held": false
+    },
+    {
+     "palette_id": 10,
+     "name": "L1左_冰红茶_04",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      799,
+      388,
+      63,
+      27
+     ],
+     "area": 990,
+     "is_held": false
+    },
+    {
+     "palette_id": 13,
+     "name": "L2右_中沃体质能量_01",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      563,
+      394,
+      40,
+      48
+     ],
+     "area": 1201,
+     "is_held": false
+    },
+    {
+     "palette_id": 14,
+     "name": "L2右_中沃体质能量_02",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      577,
+      458,
+      42,
+      49
+     ],
+     "area": 1234,
+     "is_held": false
+    },
+    {
+     "palette_id": 15,
+     "name": "L2右_外星人电解质_01",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      506,
+      399,
+      38,
+      46
+     ],
+     "area": 1301,
+     "is_held": false
+    },
+    {
+     "palette_id": 16,
+     "name": "L2右_外星人电解质_02",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      521,
+      457,
+      37,
+      58
+     ],
+     "area": 1391,
+     "is_held": false
+    },
+    {
+     "palette_id": 19,
+     "name": "L2右_百岁山_01",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      673,
+      375,
+      54,
+      41
+     ],
+     "area": 1184,
+     "is_held": false
+    },
+    {
+     "palette_id": 20,
+     "name": "L2右_百岁山_02",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      681,
+      436,
+      53,
+      47
+     ],
+     "area": 1265,
+     "is_held": false
+    },
+    {
+     "palette_id": 21,
+     "name": "L2左_茶π_01",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      866,
+      343,
+      75,
+      30
+     ],
+     "area": 1337,
+     "is_held": false
+    },
+    {
+     "palette_id": 22,
+     "name": "L2左_茶π_02",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      829,
+      349,
+      70,
+      32
+     ],
+     "area": 1527,
+     "is_held": false
+    },
+    {
+     "palette_id": 23,
+     "name": "L2左_茶π_03",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      789,
+      359,
+      65,
+      33
+     ],
+     "area": 1341,
+     "is_held": false
+    },
+    {
+     "palette_id": 24,
+     "name": "L2左_茶π_04",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      751,
+      364,
+      61,
+      34
+     ],
+     "area": 1503,
+     "is_held": false
+    },
+    {
+     "palette_id": 26,
+     "name": "L2左_茶π_06",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      830,
+      403,
+      70,
+      37
+     ],
+     "area": 1465,
+     "is_held": false
+    },
+    {
+     "palette_id": 27,
+     "name": "L2左_茶π_07",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      798,
+      410,
+      65,
+      39
+     ],
+     "area": 1627,
+     "is_held": false
+    },
+    {
+     "palette_id": 28,
+     "name": "L2左_茶π_08",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      758,
+      419,
+      60,
+      42
+     ],
+     "area": 1489,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      710,
+      399,
+      56,
+      41
+     ],
+     "area": 1658,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      722,
+      471,
+      44,
+      44
+     ],
+     "area": 392,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      644,
+      409,
+      54,
+      43
+     ],
+     "area": 1792,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      655,
+      486,
+      37,
+      12
+     ],
+     "area": 298,
+     "is_held": false
+    },
+    {
+     "palette_id": 33,
+     "name": "L3右_酸酸乳草莓_01",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      574,
+      424,
+      50,
+      51
+     ],
+     "area": 1745,
+     "is_held": false
+    },
+    {
+     "palette_id": 34,
+     "name": "L3右_酸酸乳草莓_03",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      602,
+      502,
+      37,
+      54
+     ],
+     "area": 1143,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      493,
+      439,
+      48,
+      50
+     ],
+     "area": 1987,
+     "is_held": false
+    },
+    {
+     "palette_id": 36,
+     "name": "L3右_酸酸乳蓝莓_03",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      747,
+      186,
+      102,
+      78
+     ],
+     "area": 1112,
+     "is_held": true,
+     "amodal_area": 5033,
+     "amodal_bbox_xywh": [
+      747,
+      186,
+      102,
+      80
+     ],
+     "visibility_ratio": 0.2209,
+     "is_heavily_occluded": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      946,
+      333,
+      88,
+      30
+     ],
+     "area": 1361,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      890,
+      434,
+      42,
+      40
+     ],
+     "area": 894,
+     "is_held": false
+    },
+    {
+     "palette_id": 42,
+     "name": "L3左_康师傅桶面_06",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      819,
+      450,
+      81,
+      24
+     ],
+     "area": 984,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1005,
+      337,
+      104,
+      54
+     ],
+     "area": 3385,
+     "is_held": false
+    },
+    {
+     "palette_id": 44,
+     "name": "L3左_康师傅桶面_08",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      923,
+      353,
+      106,
+      62
+     ],
+     "area": 3854,
+     "is_held": false
+    },
+    {
+     "palette_id": 47,
+     "name": "L3左_康师傅桶面_11",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      931,
+      470,
+      105,
+      27
+     ],
+     "area": 272,
+     "is_held": false
+    },
+    {
+     "palette_id": 48,
+     "name": "L3左_康师傅桶面_12",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      862,
+      466,
+      93,
+      88
+     ],
+     "area": 2098,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      738,
+      460,
+      216,
+      100
+     ],
+     "area": 11997,
+     "is_held": false
+    },
+    {
+     "palette_id": 50,
+     "name": "L4右_魔法士_02",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      627,
+      487,
+      191,
+      106
+     ],
+     "area": 12865,
+     "is_held": false
+    },
+    {
+     "palette_id": 51,
+     "name": "L4右_魔法士_03",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      455,
+      506,
+      182,
+      124
+     ],
+     "area": 15760,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      757,
+      561,
+      175,
+      159
+     ],
+     "area": 14026,
+     "is_held": false
+    },
+    {
+     "palette_id": 53,
+     "name": "L4右_魔法士_05",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      637,
+      617,
+      114,
+      103
+     ],
+     "area": 6255,
+     "is_held": false
+    },
+    {
+     "palette_id": 54,
+     "name": "L4右_魔法士_06",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      512,
+      633,
+      128,
+      87
+     ],
+     "area": 6881,
+     "is_held": false
+    },
+    {
+     "palette_id": 55,
+     "name": "L4左_奥利奥原味_C1R1H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1077,
+      361,
+      149,
+      72
+     ],
+     "area": 1768,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1075,
+      448,
+      146,
+      88
+     ],
+     "area": 3312,
+     "is_held": false
+    },
+    {
+     "palette_id": 57,
+     "name": "L4左_奥利奥原味_C1R2H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1121,
+      472,
+      159,
+      65
+     ],
+     "area": 8250,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      946,
+      390,
+      179,
+      119
+     ],
+     "area": 11905,
+     "is_held": false
+    },
+    {
+     "palette_id": 59,
+     "name": "L4左_奥利奥草莓_C1R1H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      1125,
+      369,
+      155,
+      56
+     ],
+     "area": 7538,
+     "is_held": false
+    },
+    {
+     "palette_id": 60,
+     "name": "L4左_奥利奥草莓_C2R1H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      912,
+      379,
+      158,
+      98
+     ],
+     "area": 5199,
+     "is_held": false
+    },
+    {
+     "palette_id": 61,
+     "name": "L4左_奥利奥草莓_C2R2H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      922,
+      495,
+      127,
+      59
+     ],
+     "area": 2925,
+     "is_held": false
+    },
+    {
+     "palette_id": 62,
+     "name": "L4左_奥利奥草莓_C2R2H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      953,
+      493,
+      172,
+      109
+     ],
+     "area": 10228,
+     "is_held": false
+    },
+    {
+     "palette_id": 63,
+     "name": "L5右_东鹏特饮_01",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      1044,
+      541,
+      236,
+      179
+     ],
+     "area": 25932,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      908,
+      583,
+      261,
+      137
+     ],
+     "area": 20276,
+     "is_held": false
+    },
+    {
+     "palette_id": 67,
+     "name": "L5右_银鹭八宝粥_01",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      702,
+      630,
+      158,
+      90
+     ],
+     "area": 9977,
+     "is_held": false
+    },
+    {
+     "palette_id": 68,
+     "name": "L5右_银鹭八宝粥_02",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      485,
+      708,
+      78,
+      12
+     ],
+     "area": 643,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      578,
+      0,
+      402,
+      277
+     ],
+     "area": 47151,
+     "is_held": false
+    }
+   ]
+  },
+  {
+   "sample_id": 3,
+   "seed": 20261227,
+   "is_empty_hand": false,
+   "rgb": "images/rgb_0003.png",
+   "selected": {
+    "sku": "百岁山",
+    "sku_id": 4,
+    "object": "L2右_百岁山_01",
+    "palette_id": 19,
+    "orig_shelf_center": [
+     0.0949999988079071,
+     -0.20000000298023224,
+     0.6734499931335449
+    ]
+   },
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "cyl_precision_3finger",
+    "active_digits": [
+     1,
+     2,
+     3
+    ],
+    "center": [
+     0.1057086309729372,
+     -0.534787151016446,
+     1.043042010839417
+    ],
+    "axis": null,
+    "obj_quat": [
+     0.7304588556289673,
+     -0.4797526001930237,
+     0.027389008551836014,
+     0.48530107736587524
+    ],
+    "twist_deg": 0.0
+   },
+   "ik": {
+    "wrist_world": [
+     0.0253,
+     -0.5724,
+     1.1334
+    ],
+    "roll_deg": 1.2,
+    "ext_deg": -3.2,
+    "ulnar_deg": 0.0
+   },
+   "jitter": {
+    "finger_jitter_deg": 1.2,
+    "thumb_jitter_deg": 0.8,
+    "arm": {}
+   },
+   "shelf_hidden_count": 25,
+   "lighting": {
+    "FantaFill": {
+     "energy": 18.09
+    },
+    "灯带补光1": {
+     "energy": 47.68
+    },
+    "灯带补光2": {
+     "energy": 43.23
+    },
+    "灯带补光3": {
+     "energy": 40.85
+    },
+    "灯带补光4": {
+     "energy": 49.59
+    },
+    "kelvin": 4238.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     0.0001,
+     0.0001,
+     -0.0031
+    ],
+    "rot_deg": [
+     1.05,
+     0.97,
+     -1.02
+    ]
+   },
+   "mask_instance": "masks/instance_0003.png",
+   "mask_color": "masks/color_0003.png",
+   "label_yolo": "labels/yolo_0003.txt",
+   "held_visibility_ratio": 0.4723,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      645,
+      370,
+      31,
+      26
+     ],
+     "area": 535,
+     "is_held": false
+    },
+    {
+     "palette_id": 2,
+     "name": "L1右_可口可乐_02",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      597,
+      378,
+      25,
+      27
+     ],
+     "area": 490,
+     "is_held": false
+    },
+    {
+     "palette_id": 5,
+     "name": "L1右_可口可乐_05",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      623,
+      434,
+      10,
+      23
+     ],
+     "area": 37,
+     "is_held": false
+    },
+    {
+     "palette_id": 8,
+     "name": "L1左_冰红茶_02",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      769,
+      344,
+      59,
+      31
+     ],
+     "area": 1080,
+     "is_held": false
+    },
+    {
+     "palette_id": 10,
+     "name": "L1左_冰红茶_04",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      822,
+      387,
+      17,
+      29
+     ],
+     "area": 112,
+     "is_held": false
+    },
+    {
+     "palette_id": 11,
+     "name": "L1左_冰红茶_05",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      771,
+      395,
+      59,
+      33
+     ],
+     "area": 1006,
+     "is_held": false
+    },
+    {
+     "palette_id": 14,
+     "name": "L2右_中沃体质能量_02",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      584,
+      459,
+      42,
+      54
+     ],
+     "area": 1182,
+     "is_held": false
+    },
+    {
+     "palette_id": 17,
+     "name": "L2右_水溶C100_01",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      631,
+      385,
+      42,
+      39
+     ],
+     "area": 1030,
+     "is_held": false
+    },
+    {
+     "palette_id": 18,
+     "name": "L2右_水溶C100_02",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      641,
+      445,
+      43,
+      48
+     ],
+     "area": 1288,
+     "is_held": false
+    },
+    {
+     "palette_id": 19,
+     "name": "L2右_百岁山_01",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      776,
+      147,
+      164,
+      112
+     ],
+     "area": 3923,
+     "is_held": true,
+     "amodal_area": 8306,
+     "amodal_bbox_xywh": [
+      776,
+      147,
+      164,
+      112
+     ],
+     "visibility_ratio": 0.4723,
+     "is_heavily_occluded": false
+    },
+    {
+     "palette_id": 23,
+     "name": "L2左_茶π_03",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      803,
+      358,
+      56,
+      31
+     ],
+     "area": 938,
+     "is_held": false
+    },
+    {
+     "palette_id": 24,
+     "name": "L2左_茶π_04",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      763,
+      369,
+      61,
+      34
+     ],
+     "area": 1529,
+     "is_held": false
+    },
+    {
+     "palette_id": 27,
+     "name": "L2左_茶π_07",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      809,
+      411,
+      67,
+      40
+     ],
+     "area": 1630,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      730,
+      402,
+      56,
+      38
+     ],
+     "area": 1636,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      731,
+      476,
+      59,
+      47
+     ],
+     "area": 1159,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      657,
+      417,
+      54,
+      42
+     ],
+     "area": 1839,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      664,
+      488,
+      40,
+      15
+     ],
+     "area": 349,
+     "is_held": false
+    },
+    {
+     "palette_id": 33,
+     "name": "L3右_酸酸乳草莓_01",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      584,
+      428,
+      49,
+      51
+     ],
+     "area": 1780,
+     "is_held": false
+    },
+    {
+     "palette_id": 34,
+     "name": "L3右_酸酸乳草莓_03",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      604,
+      505,
+      47,
+      52
+     ],
+     "area": 1416,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      509,
+      441,
+      48,
+      53
+     ],
+     "area": 1993,
+     "is_held": false
+    },
+    {
+     "palette_id": 36,
+     "name": "L3右_酸酸乳蓝莓_03",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      523,
+      518,
+      40,
+      24
+     ],
+     "area": 394,
+     "is_held": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      969,
+      332,
+      94,
+      74
+     ],
+     "area": 3118,
+     "is_held": false
+    },
+    {
+     "palette_id": 39,
+     "name": "L3左_康师傅桶面_03",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      829,
+      364,
+      86,
+      76
+     ],
+     "area": 2585,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      907,
+      442,
+      71,
+      70
+     ],
+     "area": 1030,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1016,
+      344,
+      118,
+      69
+     ],
+     "area": 6394,
+     "is_held": false
+    },
+    {
+     "palette_id": 45,
+     "name": "L3左_康师傅桶面_09",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      864,
+      375,
+      110,
+      86
+     ],
+     "area": 7184,
+     "is_held": false
+    },
+    {
+     "palette_id": 46,
+     "name": "L3左_康师傅桶面_10",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1062,
+      463,
+      76,
+      52
+     ],
+     "area": 1620,
+     "is_held": false
+    },
+    {
+     "palette_id": 47,
+     "name": "L3左_康师傅桶面_11",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      950,
+      451,
+      112,
+      60
+     ],
+     "area": 1664,
+     "is_held": false
+    },
+    {
+     "palette_id": 48,
+     "name": "L3左_康师傅桶面_12",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      884,
+      473,
+      92,
+      92
+     ],
+     "area": 2192,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      757,
+      464,
+      227,
+      82
+     ],
+     "area": 10924,
+     "is_held": false
+    },
+    {
+     "palette_id": 50,
+     "name": "L4右_魔法士_02",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      634,
+      489,
+      194,
+      118
+     ],
+     "area": 14042,
+     "is_held": false
+    },
+    {
+     "palette_id": 51,
+     "name": "L4右_魔法士_03",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      465,
+      514,
+      179,
+      163
+     ],
+     "area": 16842,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      766,
+      581,
+      201,
+      139
+     ],
+     "area": 15424,
+     "is_held": false
+    },
+    {
+     "palette_id": 53,
+     "name": "L4右_魔法士_05",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      649,
+      606,
+      133,
+      114
+     ],
+     "area": 7750,
+     "is_held": false
+    },
+    {
+     "palette_id": 54,
+     "name": "L4右_魔法士_06",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      526,
+      641,
+      133,
+      79
+     ],
+     "area": 7418,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1111,
+      453,
+      153,
+      83
+     ],
+     "area": 4640,
+     "is_held": false
+    },
+    {
+     "palette_id": 57,
+     "name": "L4左_奥利奥原味_C1R2H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1150,
+      462,
+      130,
+      104
+     ],
+     "area": 9091,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      970,
+      402,
+      187,
+      96
+     ],
+     "area": 12008,
+     "is_held": false
+    },
+    {
+     "palette_id": 61,
+     "name": "L4左_奥利奥草莓_C2R2H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      939,
+      492,
+      163,
+      90
+     ],
+     "area": 5074,
+     "is_held": false
+    },
+    {
+     "palette_id": 62,
+     "name": "L4左_奥利奥草莓_C2R2H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      976,
+      521,
+      182,
+      88
+     ],
+     "area": 10202,
+     "is_held": false
+    },
+    {
+     "palette_id": 63,
+     "name": "L5右_东鹏特饮_01",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      1066,
+      564,
+      214,
+      156
+     ],
+     "area": 21934,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      932,
+      594,
+      256,
+      126
+     ],
+     "area": 18841,
+     "is_held": false
+    },
+    {
+     "palette_id": 67,
+     "name": "L5右_银鹭八宝粥_01",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      711,
+      655,
+      140,
+      65
+     ],
+     "area": 6467,
+     "is_held": false
+    },
+    {
+     "palette_id": 68,
+     "name": "L5右_银鹭八宝粥_02",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      523,
+      719,
+      20,
+      1
+     ],
+     "area": 20,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      589,
+      0,
+      403,
+      267
+     ],
+     "area": 49781,
+     "is_held": false
+    }
+   ]
+  },
+  {
+   "sample_id": 4,
+   "seed": 20261228,
+   "is_empty_hand": false,
+   "rgb": "images/rgb_0004.png",
+   "selected": {
+    "sku": "冰红茶",
+    "sku_id": 9,
+    "object": "L1左_冰红茶_05",
+    "palette_id": 11,
+    "orig_shelf_center": [
+     -0.2824999988079071,
+     -0.04999999701976776,
+     0.39870932698249817
+    ]
+   },
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "cyl_top_cap_claw",
+    "active_digits": [
+     1,
+     2,
+     3
+    ],
+    "center": [
+     0.03344362865955805,
+     -0.4679309833524011,
+     1.104456647819427
+    ],
+    "axis": null,
+    "obj_quat": [
+     0.3855910301208496,
+     0.7792551517486572,
+     -0.36262160539627075,
+     0.3355391323566437
+    ],
+    "twist_deg": 0.0
+   },
+   "ik": {
+    "wrist_world": [
+     0.0849,
+     -0.6367,
+     1.0277
+    ],
+    "roll_deg": -12.1,
+    "ext_deg": 0.8,
+    "ulnar_deg": 0.0
+   },
+   "jitter": {
+    "finger_jitter_deg": 1.2,
+    "thumb_jitter_deg": 0.8,
+    "arm": {}
+   },
+   "shelf_hidden_count": 18,
+   "lighting": {
+    "FantaFill": {
+     "energy": 18.88
+    },
+    "灯带补光1": {
+     "energy": 52.31
+    },
+    "灯带补光2": {
+     "energy": 48.46
+    },
+    "灯带补光3": {
+     "energy": 54.62
+    },
+    "灯带补光4": {
+     "energy": 56.34
+    },
+    "kelvin": 5948.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     -0.0033,
+     -0.0019,
+     -0.0032
+    ],
+    "rot_deg": [
+     0.58,
+     -0.3,
+     -0.16
+    ]
+   },
+   "mask_instance": "masks/instance_0004.png",
+   "mask_color": "masks/color_0004.png",
+   "label_yolo": "labels/yolo_0004.txt",
+   "held_visibility_ratio": 0.7728,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      635,
+      366,
+      30,
+      26
+     ],
+     "area": 535,
+     "is_held": false
+    },
+    {
+     "palette_id": 2,
+     "name": "L1右_可口可乐_02",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      590,
+      374,
+      26,
+      27
+     ],
+     "area": 495,
+     "is_held": false
+    },
+    {
+     "palette_id": 3,
+     "name": "L1右_可口可乐_03",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      537,
+      380,
+      22,
+      29
+     ],
+     "area": 494,
+     "is_held": false
+    },
+    {
+     "palette_id": 4,
+     "name": "L1右_可口可乐_04",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      640,
+      421,
+      18,
+      25
+     ],
+     "area": 95,
+     "is_held": false
+    },
+    {
+     "palette_id": 5,
+     "name": "L1右_可口可乐_05",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      608,
+      426,
+      5,
+      3
+     ],
+     "area": 10,
+     "is_held": false
+    },
+    {
+     "palette_id": 6,
+     "name": "L1右_可口可乐_06",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      549,
+      431,
+      21,
+      35
+     ],
+     "area": 599,
+     "is_held": false
+    },
+    {
+     "palette_id": 7,
+     "name": "L1左_冰红茶_01",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      802,
+      337,
+      59,
+      31
+     ],
+     "area": 1124,
+     "is_held": false
+    },
+    {
+     "palette_id": 8,
+     "name": "L1左_冰红茶_02",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      759,
+      341,
+      58,
+      29
+     ],
+     "area": 1073,
+     "is_held": false
+    },
+    {
+     "palette_id": 9,
+     "name": "L1左_冰红茶_03",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      713,
+      348,
+      55,
+      40
+     ],
+     "area": 1484,
+     "is_held": false
+    },
+    {
+     "palette_id": 11,
+     "name": "L1左_冰红茶_05",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      768,
+      161,
+      101,
+      128
+     ],
+     "area": 6934,
+     "is_held": true,
+     "amodal_area": 8973,
+     "amodal_bbox_xywh": [
+      759,
+      142,
+      110,
+      147
+     ],
+     "visibility_ratio": 0.7728,
+     "is_heavily_occluded": false
+    },
+    {
+     "palette_id": 13,
+     "name": "L2右_中沃体质能量_01",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      570,
+      390,
+      41,
+      46
+     ],
+     "area": 1296,
+     "is_held": false
+    },
+    {
+     "palette_id": 15,
+     "name": "L2右_外星人电解质_01",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      505,
+      398,
+      38,
+      44
+     ],
+     "area": 1186,
+     "is_held": false
+    },
+    {
+     "palette_id": 16,
+     "name": "L2右_外星人电解质_02",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      521,
+      455,
+      37,
+      59
+     ],
+     "area": 1450,
+     "is_held": false
+    },
+    {
+     "palette_id": 17,
+     "name": "L2右_水溶C100_01",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      620,
+      383,
+      41,
+      39
+     ],
+     "area": 934,
+     "is_held": false
+    },
+    {
+     "palette_id": 19,
+     "name": "L2右_百岁山_01",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      675,
+      378,
+      53,
+      42
+     ],
+     "area": 1245,
+     "is_held": false
+    },
+    {
+     "palette_id": 20,
+     "name": "L2右_百岁山_02",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      680,
+      434,
+      52,
+      46
+     ],
+     "area": 1166,
+     "is_held": false
+    },
+    {
+     "palette_id": 21,
+     "name": "L2左_茶π_01",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      871,
+      348,
+      76,
+      27
+     ],
+     "area": 1449,
+     "is_held": false
+    },
+    {
+     "palette_id": 23,
+     "name": "L2左_茶π_03",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      794,
+      359,
+      67,
+      34
+     ],
+     "area": 1434,
+     "is_held": false
+    },
+    {
+     "palette_id": 24,
+     "name": "L2左_茶π_04",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      754,
+      365,
+      61,
+      33
+     ],
+     "area": 1500,
+     "is_held": false
+    },
+    {
+     "palette_id": 26,
+     "name": "L2左_茶π_06",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      834,
+      401,
+      45,
+      36
+     ],
+     "area": 535,
+     "is_held": false
+    },
+    {
+     "palette_id": 28,
+     "name": "L2左_茶π_08",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      761,
+      417,
+      60,
+      43
+     ],
+     "area": 1412,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      719,
+      396,
+      57,
+      42
+     ],
+     "area": 1721,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      724,
+      473,
+      46,
+      45
+     ],
+     "area": 492,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      645,
+      408,
+      54,
+      43
+     ],
+     "area": 1817,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      657,
+      487,
+      35,
+      15
+     ],
+     "area": 251,
+     "is_held": false
+    },
+    {
+     "palette_id": 33,
+     "name": "L3右_酸酸乳草莓_01",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      579,
+      428,
+      48,
+      44
+     ],
+     "area": 1842,
+     "is_held": false
+    },
+    {
+     "palette_id": 34,
+     "name": "L3右_酸酸乳草莓_03",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      591,
+      500,
+      46,
+      57
+     ],
+     "area": 1263,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      490,
+      433,
+      50,
+      52
+     ],
+     "area": 2028,
+     "is_held": false
+    },
+    {
+     "palette_id": 36,
+     "name": "L3右_酸酸乳蓝莓_03",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      510,
+      506,
+      42,
+      24
+     ],
+     "area": 466,
+     "is_held": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      955,
+      339,
+      86,
+      64
+     ],
+     "area": 2868,
+     "is_held": false
+    },
+    {
+     "palette_id": 40,
+     "name": "L3左_康师傅桶面_04",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1011,
+      481,
+      33,
+      13
+     ],
+     "area": 168,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      893,
+      449,
+      88,
+      61
+     ],
+     "area": 697,
+     "is_held": false
+    },
+    {
+     "palette_id": 42,
+     "name": "L3左_康师傅桶面_06",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      849,
+      452,
+      53,
+      19
+     ],
+     "area": 383,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1005,
+      337,
+      113,
+      65
+     ],
+     "area": 5436,
+     "is_held": false
+    },
+    {
+     "palette_id": 45,
+     "name": "L3左_康师傅桶面_09",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      850,
+      366,
+      107,
+      89
+     ],
+     "area": 6579,
+     "is_held": false
+    },
+    {
+     "palette_id": 48,
+     "name": "L3左_康师傅桶面_12",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      877,
+      466,
+      79,
+      90
+     ],
+     "area": 1717,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      743,
+      449,
+      216,
+      124
+     ],
+     "area": 14142,
+     "is_held": false
+    },
+    {
+     "palette_id": 50,
+     "name": "L4右_魔法士_02",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      621,
+      479,
+      189,
+      136
+     ],
+     "area": 14463,
+     "is_held": false
+    },
+    {
+     "palette_id": 51,
+     "name": "L4右_魔法士_03",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      447,
+      507,
+      182,
+      155
+     ],
+     "area": 16793,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      756,
+      566,
+      195,
+      154
+     ],
+     "area": 16923,
+     "is_held": false
+    },
+    {
+     "palette_id": 55,
+     "name": "L4左_奥利奥原味_C1R1H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1101,
+      360,
+      126,
+      92
+     ],
+     "area": 2050,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1088,
+      453,
+      148,
+      81
+     ],
+     "area": 3923,
+     "is_held": false
+    },
+    {
+     "palette_id": 57,
+     "name": "L4左_奥利奥原味_C1R2H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1129,
+      467,
+      151,
+      77
+     ],
+     "area": 8755,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      959,
+      399,
+      179,
+      94
+     ],
+     "area": 11273,
+     "is_held": false
+    },
+    {
+     "palette_id": 59,
+     "name": "L4左_奥利奥草莓_C1R1H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      1137,
+      360,
+      143,
+      102
+     ],
+     "area": 9605,
+     "is_held": false
+    },
+    {
+     "palette_id": 60,
+     "name": "L4左_奥利奥草莓_C2R1H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      915,
+      390,
+      160,
+      109
+     ],
+     "area": 4315,
+     "is_held": false
+    },
+    {
+     "palette_id": 63,
+     "name": "L5右_东鹏特饮_01",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      1054,
+      556,
+      226,
+      164
+     ],
+     "area": 23232,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      931,
+      588,
+      259,
+      132
+     ],
+     "area": 19656,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      583,
+      0,
+      408,
+      245
+     ],
+     "area": 42892,
+     "is_held": false
+    }
+   ]
+  },
+  {
+   "sample_id": 5,
+   "seed": 20261229,
+   "is_empty_hand": false,
+   "rgb": "images/rgb_0005.png",
+   "selected": {
+    "sku": "东鹏特饮",
+    "sku_id": 6,
+    "object": "L5右_东鹏特饮_03",
+    "palette_id": 65,
+    "orig_shelf_center": [
+     0.0949999988079071,
+     -0.05999999865889549,
+     1.4477500915527344
+    ]
+   },
+   "grip": {
+    "version": 5,
+    "rig": "MPFB_default",
+    "mode": "cyl_side_wrap",
+    "active_digits": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "center": [
+     0.1060981064222932,
+     -0.5270167164314099,
+     1.0578709551540741
+    ],
+    "axis": null,
+    "obj_quat": [
+     0.6757839322090149,
+     -0.49332836270332336,
+     -0.12408758699893951,
+     0.5334280133247375
+    ],
+    "twist_deg": 0.0
+   },
+   "ik": {
+    "wrist_world": [
+     0.0308,
+     -0.638,
+     1.0316
+    ],
+    "roll_deg": -8.4,
+    "ext_deg": 3.7,
+    "ulnar_deg": -5.9
+   },
+   "jitter": {
+    "finger_jitter_deg": 1.2,
+    "thumb_jitter_deg": 0.8,
+    "arm": {}
+   },
+   "shelf_hidden_count": 12,
+   "lighting": {
+    "FantaFill": {
+     "energy": 29.43
+    },
+    "灯带补光1": {
+     "energy": 77.96
+    },
+    "灯带补光2": {
+     "energy": 76.95
+    },
+    "灯带补光3": {
+     "energy": 67.45
+    },
+    "灯带补光4": {
+     "energy": 73.99
+    },
+    "kelvin": 4928.0
+   },
+   "camera_jitter": {
+    "dt_m": [
+     -0.0056,
+     0.0041,
+     0.0058
+    ],
+    "rot_deg": [
+     -1.18,
+     0.3,
+     0.06
+    ]
+   },
+   "mask_instance": "masks/instance_0005.png",
+   "mask_color": "masks/color_0005.png",
+   "label_yolo": "labels/yolo_0005.txt",
+   "held_visibility_ratio": 0.1525,
+   "held_heavily_occluded": false,
+   "bboxes": [
+    {
+     "palette_id": 1,
+     "name": "L1右_可口可乐_01",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      639,
+      357,
+      30,
+      26
+     ],
+     "area": 484,
+     "is_held": false
+    },
+    {
+     "palette_id": 2,
+     "name": "L1右_可口可乐_02",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      596,
+      365,
+      25,
+      27
+     ],
+     "area": 465,
+     "is_held": false
+    },
+    {
+     "palette_id": 3,
+     "name": "L1右_可口可乐_03",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      545,
+      372,
+      22,
+      29
+     ],
+     "area": 456,
+     "is_held": false
+    },
+    {
+     "palette_id": 5,
+     "name": "L1右_可口可乐_05",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      604,
+      412,
+      23,
+      31
+     ],
+     "area": 415,
+     "is_held": false
+    },
+    {
+     "palette_id": 6,
+     "name": "L1右_可口可乐_06",
+     "sku": "可口可乐",
+     "type": "product",
+     "class_index": 0,
+     "category_id": 1,
+     "bbox_xywh": [
+      552,
+      417,
+      21,
+      35
+     ],
+     "area": 573,
+     "is_held": false
+    },
+    {
+     "palette_id": 7,
+     "name": "L1左_冰红茶_01",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      804,
+      325,
+      63,
+      26
+     ],
+     "area": 1106,
+     "is_held": false
+    },
+    {
+     "palette_id": 9,
+     "name": "L1左_冰红茶_03",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      719,
+      338,
+      55,
+      35
+     ],
+     "area": 1619,
+     "is_held": false
+    },
+    {
+     "palette_id": 10,
+     "name": "L1左_冰红茶_04",
+     "sku": "冰红茶",
+     "type": "product",
+     "class_index": 9,
+     "category_id": 10,
+     "bbox_xywh": [
+      806,
+      374,
+      16,
+      24
+     ],
+     "area": 264,
+     "is_held": false
+    },
+    {
+     "palette_id": 13,
+     "name": "L2右_中沃体质能量_01",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      576,
+      378,
+      41,
+      49
+     ],
+     "area": 1500,
+     "is_held": false
+    },
+    {
+     "palette_id": 14,
+     "name": "L2右_中沃体质能量_02",
+     "sku": "中沃体质能量",
+     "type": "product",
+     "class_index": 1,
+     "category_id": 2,
+     "bbox_xywh": [
+      580,
+      438,
+      40,
+      55
+     ],
+     "area": 1603,
+     "is_held": false
+    },
+    {
+     "palette_id": 15,
+     "name": "L2右_外星人电解质_01",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      518,
+      388,
+      37,
+      48
+     ],
+     "area": 1275,
+     "is_held": false
+    },
+    {
+     "palette_id": 16,
+     "name": "L2右_外星人电解质_02",
+     "sku": "外星人电解质",
+     "type": "product",
+     "class_index": 2,
+     "category_id": 3,
+     "bbox_xywh": [
+      525,
+      446,
+      37,
+      63
+     ],
+     "area": 1376,
+     "is_held": false
+    },
+    {
+     "palette_id": 17,
+     "name": "L2右_水溶C100_01",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      625,
+      370,
+      41,
+      41
+     ],
+     "area": 1071,
+     "is_held": false
+    },
+    {
+     "palette_id": 18,
+     "name": "L2右_水溶C100_02",
+     "sku": "水溶C100",
+     "type": "product",
+     "class_index": 3,
+     "category_id": 4,
+     "bbox_xywh": [
+      633,
+      427,
+      42,
+      51
+     ],
+     "area": 1248,
+     "is_held": false
+    },
+    {
+     "palette_id": 20,
+     "name": "L2右_百岁山_02",
+     "sku": "百岁山",
+     "type": "product",
+     "class_index": 4,
+     "category_id": 5,
+     "bbox_xywh": [
+      689,
+      429,
+      51,
+      41
+     ],
+     "area": 1068,
+     "is_held": false
+    },
+    {
+     "palette_id": 21,
+     "name": "L2左_茶π_01",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      874,
+      336,
+      60,
+      16
+     ],
+     "area": 479,
+     "is_held": false
+    },
+    {
+     "palette_id": 22,
+     "name": "L2左_茶π_02",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      837,
+      340,
+      64,
+      23
+     ],
+     "area": 847,
+     "is_held": false
+    },
+    {
+     "palette_id": 23,
+     "name": "L2左_茶π_03",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      800,
+      347,
+      61,
+      30
+     ],
+     "area": 995,
+     "is_held": false
+    },
+    {
+     "palette_id": 27,
+     "name": "L2左_茶π_07",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      805,
+      397,
+      63,
+      39
+     ],
+     "area": 1049,
+     "is_held": false
+    },
+    {
+     "palette_id": 28,
+     "name": "L2左_茶π_08",
+     "sku": "茶π",
+     "type": "product",
+     "class_index": 5,
+     "category_id": 6,
+     "bbox_xywh": [
+      769,
+      405,
+      52,
+      41
+     ],
+     "area": 1326,
+     "is_held": false
+    },
+    {
+     "palette_id": 29,
+     "name": "L3右_王老吉_01",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      718,
+      393,
+      55,
+      41
+     ],
+     "area": 1667,
+     "is_held": false
+    },
+    {
+     "palette_id": 30,
+     "name": "L3右_王老吉_03",
+     "sku": "王老吉",
+     "type": "product",
+     "class_index": 13,
+     "category_id": 14,
+     "bbox_xywh": [
+      729,
+      463,
+      52,
+      45
+     ],
+     "area": 891,
+     "is_held": false
+    },
+    {
+     "palette_id": 31,
+     "name": "L3右_酸酸乳原味_01",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      658,
+      398,
+      55,
+      45
+     ],
+     "area": 1809,
+     "is_held": false
+    },
+    {
+     "palette_id": 32,
+     "name": "L3右_酸酸乳原味_03",
+     "sku": "酸酸乳原味",
+     "type": "product",
+     "class_index": 14,
+     "category_id": 15,
+     "bbox_xywh": [
+      666,
+      470,
+      34,
+      9
+     ],
+     "area": 199,
+     "is_held": false
+    },
+    {
+     "palette_id": 34,
+     "name": "L3右_酸酸乳草莓_03",
+     "sku": "酸酸乳草莓",
+     "type": "product",
+     "class_index": 15,
+     "category_id": 16,
+     "bbox_xywh": [
+      603,
+      483,
+      36,
+      56
+     ],
+     "area": 1002,
+     "is_held": false
+    },
+    {
+     "palette_id": 35,
+     "name": "L3右_酸酸乳蓝莓_01",
+     "sku": "酸酸乳蓝莓",
+     "type": "product",
+     "class_index": 16,
+     "category_id": 17,
+     "bbox_xywh": [
+      499,
+      424,
+      51,
+      58
+     ],
+     "area": 1999,
+     "is_held": false
+    },
+    {
+     "palette_id": 37,
+     "name": "L3左_康师傅桶面_01",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      971,
+      328,
+      79,
+      20
+     ],
+     "area": 660,
+     "is_held": false
+    },
+    {
+     "palette_id": 38,
+     "name": "L3左_康师傅桶面_02",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      894,
+      337,
+      83,
+      34
+     ],
+     "area": 1317,
+     "is_held": false
+    },
+    {
+     "palette_id": 39,
+     "name": "L3左_康师傅桶面_03",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      819,
+      355,
+      82,
+      78
+     ],
+     "area": 2491,
+     "is_held": false
+    },
+    {
+     "palette_id": 41,
+     "name": "L3左_康师傅桶面_05",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      893,
+      441,
+      59,
+      55
+     ],
+     "area": 1019,
+     "is_held": false
+    },
+    {
+     "palette_id": 42,
+     "name": "L3左_康师傅桶面_06",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      828,
+      441,
+      85,
+      49
+     ],
+     "area": 1950,
+     "is_held": false
+    },
+    {
+     "palette_id": 43,
+     "name": "L3左_康师傅桶面_07",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1024,
+      332,
+      97,
+      77
+     ],
+     "area": 4425,
+     "is_held": false
+    },
+    {
+     "palette_id": 44,
+     "name": "L3左_康师傅桶面_08",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      937,
+      340,
+      109,
+      66
+     ],
+     "area": 5416,
+     "is_held": false
+    },
+    {
+     "palette_id": 45,
+     "name": "L3左_康师傅桶面_09",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      854,
+      366,
+      105,
+      86
+     ],
+     "area": 5738,
+     "is_held": false
+    },
+    {
+     "palette_id": 46,
+     "name": "L3左_康师傅桶面_10",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      1041,
+      470,
+      45,
+      30
+     ],
+     "area": 741,
+     "is_held": false
+    },
+    {
+     "palette_id": 47,
+     "name": "L3左_康师傅桶面_11",
+     "sku": "康师傅桶面",
+     "type": "product",
+     "class_index": 12,
+     "category_id": 13,
+     "bbox_xywh": [
+      935,
+      455,
+      107,
+      50
+     ],
+     "area": 2253,
+     "is_held": false
+    },
+    {
+     "palette_id": 49,
+     "name": "L4右_魔法士_01",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      747,
+      455,
+      214,
+      81
+     ],
+     "area": 10157,
+     "is_held": false
+    },
+    {
+     "palette_id": 50,
+     "name": "L4右_魔法士_02",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      622,
+      469,
+      184,
+      110
+     ],
+     "area": 12725,
+     "is_held": false
+    },
+    {
+     "palette_id": 51,
+     "name": "L4右_魔法士_03",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      463,
+      490,
+      171,
+      151
+     ],
+     "area": 15175,
+     "is_held": false
+    },
+    {
+     "palette_id": 52,
+     "name": "L4右_魔法士_04",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      758,
+      579,
+      205,
+      123
+     ],
+     "area": 13109,
+     "is_held": false
+    },
+    {
+     "palette_id": 53,
+     "name": "L4右_魔法士_05",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      651,
+      600,
+      118,
+      120
+     ],
+     "area": 6859,
+     "is_held": false
+    },
+    {
+     "palette_id": 54,
+     "name": "L4右_魔法士_06",
+     "sku": "魔法士",
+     "type": "product",
+     "class_index": 17,
+     "category_id": 18,
+     "bbox_xywh": [
+      517,
+      617,
+      136,
+      103
+     ],
+     "area": 10069,
+     "is_held": false
+    },
+    {
+     "palette_id": 55,
+     "name": "L4左_奥利奥原味_C1R1H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1090,
+      357,
+      152,
+      71
+     ],
+     "area": 3011,
+     "is_held": false
+    },
+    {
+     "palette_id": 56,
+     "name": "L4左_奥利奥原味_C1R2H1",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1083,
+      450,
+      136,
+      65
+     ],
+     "area": 3843,
+     "is_held": false
+    },
+    {
+     "palette_id": 57,
+     "name": "L4左_奥利奥原味_C1R2H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      1127,
+      452,
+      153,
+      100
+     ],
+     "area": 9811,
+     "is_held": false
+    },
+    {
+     "palette_id": 58,
+     "name": "L4左_奥利奥原味_C2R1H2",
+     "sku": "奥利奥原味",
+     "type": "product",
+     "class_index": 10,
+     "category_id": 11,
+     "bbox_xywh": [
+      958,
+      408,
+      181,
+      74
+     ],
+     "area": 10323,
+     "is_held": false
+    },
+    {
+     "palette_id": 59,
+     "name": "L4左_奥利奥草莓_C1R1H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      1138,
+      360,
+      142,
+      78
+     ],
+     "area": 8135,
+     "is_held": false
+    },
+    {
+     "palette_id": 60,
+     "name": "L4左_奥利奥草莓_C2R1H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      925,
+      403,
+      151,
+      59
+     ],
+     "area": 2875,
+     "is_held": false
+    },
+    {
+     "palette_id": 61,
+     "name": "L4左_奥利奥草莓_C2R2H1",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      926,
+      482,
+      155,
+      94
+     ],
+     "area": 3946,
+     "is_held": false
+    },
+    {
+     "palette_id": 62,
+     "name": "L4左_奥利奥草莓_C2R2H2",
+     "sku": "奥利奥草莓",
+     "type": "product",
+     "class_index": 11,
+     "category_id": 12,
+     "bbox_xywh": [
+      955,
+      503,
+      172,
+      91
+     ],
+     "area": 9724,
+     "is_held": false
+    },
+    {
+     "palette_id": 63,
+     "name": "L5右_东鹏特饮_01",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      1048,
+      549,
+      232,
+      171
+     ],
+     "area": 24393,
+     "is_held": false
+    },
+    {
+     "palette_id": 64,
+     "name": "L5右_东鹏特饮_02",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      920,
+      579,
+      260,
+      141
+     ],
+     "area": 20522,
+     "is_held": false
+    },
+    {
+     "palette_id": 65,
+     "name": "L5右_东鹏特饮_03",
+     "sku": "东鹏特饮",
+     "type": "product",
+     "class_index": 6,
+     "category_id": 7,
+     "bbox_xywh": [
+      761,
+      134,
+      22,
+      45
+     ],
+     "area": 399,
+     "is_held": true,
+     "amodal_area": 2617,
+     "amodal_bbox_xywh": [
+      761,
+      134,
+      72,
+      61
+     ],
+     "visibility_ratio": 0.1525,
+     "is_heavily_occluded": false
+    },
+    {
+     "palette_id": 67,
+     "name": "L5右_银鹭八宝粥_01",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      709,
+      631,
+      153,
+      89
+     ],
+     "area": 9586,
+     "is_held": false
+    },
+    {
+     "palette_id": 68,
+     "name": "L5右_银鹭八宝粥_02",
+     "sku": "银鹭八宝粥",
+     "type": "product",
+     "class_index": 7,
+     "category_id": 8,
+     "bbox_xywh": [
+      482,
+      700,
+      96,
+      20
+     ],
+     "area": 1326,
+     "is_held": false
+    },
+    {
+     "palette_id": 100,
+     "name": "MPFB_Human",
+     "sku": "person",
+     "type": "person",
+     "class_index": 18,
+     "category_id": 19,
+     "bbox_xywh": [
+      589,
+      0,
+      399,
+      222
+     ],
+     "area": 39084,
+     "is_held": false
+    }
+   ]
+  }
+ ]
+}
