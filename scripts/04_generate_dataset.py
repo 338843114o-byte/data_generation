@@ -28,6 +28,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import mpfb_common as C
+import scene_realism as SR
 
 ARGS = json.loads(os.environ.get("SYNTH_ARGS", "{}"))
 N = int(ARGS.get("n", 18))
@@ -38,12 +39,15 @@ SEED = int(ARGS.get("seed", 20261224))
 OUT_DIR = ARGS.get("out", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "output_dataset")))
 GRIPS_FILE = ARGS.get("grips", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "configs", "sku_grips_v5.json")))
 
-# Render settings
-ENGINE = str(ARGS.get("engine", "EEVEE")).upper()  # "EEVEE" or "CYCLES"
-SAMPLES = int(ARGS.get("samples", 24 if ENGINE == "EEVEE" else 32))
+# Render settings (default CYCLES GPU OptiX for server photorealism; EEVEE available for fast previews)
+ENGINE = str(ARGS.get("engine", "CYCLES")).upper()  # "CYCLES" or "EEVEE"
+SAMPLES = int(ARGS.get("samples", 64 if ENGINE == "CYCLES" else 24))
+ADAPTIVE_THRESHOLD = float(ARGS.get("adaptive_threshold", 0.025))
 RES_X = int(ARGS.get("res_x", 1920))
 RES_Y = int(ARGS.get("res_y", 1080))
-SUBSURF_RENDER = int(ARGS.get("subsurf_render", 1))
+SUBSURF_RENDER = int(ARGS.get("subsurf_render", 2 if ENGINE == "CYCLES" else 1))
+STORE_BOX_ENABLED = bool(ARGS.get("store_box", True))
+GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
 
 # Hand/arm micro-jitter & 3D IK trajectory randomization
 FINGER_JITTER = float(ARGS.get("finger_jitter", 1.2))
@@ -143,7 +147,14 @@ palette[str(PERSON_ID)] = {
     "is_cylindrical": False,
 }
 
-# Workbench object-ID colors (products=1..75, person=100, opaque cabinet/shelf occluders=0)
+# Apply Phase 1 physical realism upgrades (Z-fighting fix, narrow LED strips, physical glass, 3D store box)
+SR.fix_shelf_z_fighting()
+SR.tune_cabinet_lights_phase1()
+SR.rebuild_glass_material(engine=ENGINE, edge_condensation=GLASS_CONDENSATION)
+if STORE_BOX_ENABLED:
+    SR.build_convenience_store_box(floor_style="tile_light")
+
+# Workbench object-ID colors (products=1..75, person=100, opaque cabinet/shelf/store occluders=0)
 for o in bpy.data.objects:
     if o.type == "MESH":
         o.color = (0.0, 0.0, 0.0, 1.0)
@@ -157,31 +168,19 @@ base_mats = {o.name: o.matrix_world.copy() for o in products}
 base_hide = {o.name: o.hide_render for o in bpy.data.objects}
 targets = set(o.name for o in products) | set(o.name for o in person_meshes)
 
-lights = [o for o in bpy.data.objects if o.type == "LIGHT"]
+lights = [o for o in bpy.data.objects if o.type == "LIGHT" and not o.name.startswith("Store_")]
 base_lights = {o.name: (o.data.energy, tuple(o.data.color)) for o in lights}
 main_cam = sc.camera
 base_cam_mat = main_cam.matrix_world.copy() if main_cam else None
 
-# Configure Cycles GPU if selected
+# Configure Cycles GPU OptiX + AgX (or EEVEE + AgX)
 CYCLES_BACKEND = "CPU"
 if ENGINE == "CYCLES":
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    for backend in ("OPTIX", "CUDA"):
-        try:
-            prefs.compute_device_type = backend
-            prefs.get_devices()
-            gpus = [d for d in prefs.devices if d.type == backend]
-            if gpus:
-                for d in prefs.devices:
-                    d.use = (d.type == backend)
-                sc.cycles.device = "GPU"
-                CYCLES_BACKEND = backend
-                break
-        except Exception:
-            pass
-    if CYCLES_BACKEND == "CPU":
-        sc.cycles.device = "CPU"
-    print(f"Configured Cycles ({CYCLES_BACKEND}), samples={SAMPLES} + OpenImageDenoise")
+    CYCLES_BACKEND = SR.configure_cycles_optix(sc, samples=SAMPLES, adaptive_threshold=ADAPTIVE_THRESHOLD)
+    print(f"Configured Cycles ({CYCLES_BACKEND}), samples={SAMPLES} + OpenImageDenoise (RGB_ALBEDO_NORMAL/ACCURATE) + AgX")
+else:
+    SR.apply_agx_color_management(sc, exposure=-0.45)
+    print(f"Configured EEVEE, samples={SAMPLES} + AgX")
 
 S = {
     "film_transparent": sc.render.film_transparent,
@@ -312,9 +311,17 @@ def render_rgb(path):
         sc.render.engine = "CYCLES"
         sc.cycles.samples = SAMPLES
         sc.cycles.use_adaptive_sampling = True
+        sc.cycles.adaptive_threshold = ADAPTIVE_THRESHOLD
         sc.cycles.use_denoising = True
         sc.cycles.denoiser = "OPENIMAGEDENOISE"
-        sc.cycles.max_bounces = 6
+        if hasattr(sc.cycles, "denoising_input_passes"):
+            sc.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+        if hasattr(sc.cycles, "denoising_prefilter"):
+            sc.cycles.denoising_prefilter = "ACCURATE"
+        sc.cycles.max_bounces = 8
+        sc.cycles.transmission_bounces = 8
+        sc.cycles.transparent_max_bounces = 8
+        sc.cycles.sample_clamp_indirect = 10.0
     else:
         sc.render.engine = "BLENDER_EEVEE"
         sc.eevee.taa_render_samples = SAMPLES
@@ -399,16 +406,16 @@ def randomize_shelf(rng, held_name=None):
 
 
 def randomize_lights(rng):
-    """Randomize cabinet LED strips & fill light intensity + Kelvin color temperature."""
+    """Randomize cabinet LED strips (cool 5200K-6600K) & fill light intensity."""
     rec = {}
     if not LIGHT_RAND_ENABLED:
         return rec
-    kelvin = rng.uniform(3600.0, 6500.0)
+    kelvin = rng.uniform(5200.0, 6600.0)
     tint = C.kelvin_to_rgb(kelvin)
-    global_scale = rng.uniform(0.72, 1.35)
+    global_scale = rng.uniform(0.78, 1.28)
     for o in lights:
         e0, c0 = base_lights[o.name]
-        e_new = e0 * global_scale * rng.uniform(0.88, 1.12)
+        e_new = e0 * global_scale * rng.uniform(0.90, 1.10)
         o.data.energy = e_new
         # Blend original color with Kelvin tint
         o.data.color = (
@@ -489,8 +496,9 @@ def main():
         t0 = time.time()
         is_empty = (sku is None)
 
-        # Randomize HDRI, lights & camera
+        # Randomize HDRI, store floor/warm ceiling, cabinet cool LEDs & camera
         hdri_rec = randomize_hdri(rng)
+        store_rec = SR.randomize_store_environment(rng) if STORE_BOX_ENABLED else {}
         light_rec = randomize_lights(rng)
         cam_rec = randomize_camera(rng)
 
@@ -653,6 +661,7 @@ def main():
             "jitter": jitter_rec,
             "shelf_hidden_count": len(hidden_shelf),
             "hdri": hdri_rec,
+            "store_env": store_rec,
             "lighting": light_rec,
             "camera_jitter": cam_rec,
         })
