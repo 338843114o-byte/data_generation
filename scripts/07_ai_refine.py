@@ -1,32 +1,23 @@
-"""Mask-Protected AI Sim2Real Refiner for MPFB2 v5 Vending Synthetic Datasets (Step 2B).
+"""Server-Grade Mask-Protected Dual-ControlNet AI Sim2Real Refiner (Phase 3 / Step 2B).
 
-Refines 3D-rendered customer hand/arm/clothing/background into photorealistic surveillance
+Refines 3D-rendered customer hand/arm/clothing/store environment into candid surveillance
 footage while STRICTLY LOCKING all 3D product pixels (palette_id in 1..99) so packaging text,
 logos, colors, and YOLO/COCO ground-truth masks & bounding boxes remain 100% intact.
 
+Phase 3 Server Upgrades:
+  - Dual-ControlNet Conditioning: 16-bit Depth (0.80) + Auto-Extracted Bilateral Canny (0.48)
+  - 3-Zone Gradient Protection & Blending:
+      * Zone 0 (Product Core, eroded 2px)              : 100% pixel-locked (exact_err=0.0000)
+      * Zone 1 (Hand-Product Contact Band, 10px ring)  : Conservative blend (natural AO shadow)
+      * Zone 2 (Person Skin/Clothes & Store Env)       : Full Sim2Real photorealistic texture
+  - Final Surveillance CCTV Codec Alignment: LAB tone match + CMOS grain + YUV 4:2:0 + JPEG
+
 Supported Backends (--backend):
-  1. comfyui       : Local or SSH-tunneled ComfyUI GPU server (SDXL + ControlNet Depth + Mask)
-                     using configs/comfyui_sim2real_depth_inpaint.json
-  2. a1111         : Automatic1111 / Forge WebUI API (/sdapi/v1/img2img + ControlNet Depth)
-  3. diffusers     : Direct PyTorch HuggingFace Diffusers on any CUDA GPU server (e.g. A800/4090)
-                     using SDXL + ControlNet Depth + Masked Inpaint (no ComfyUI/WebUI needed!)
-  4. external_dir  : Apply strict product-pixel lock + feathered boundary harmonization onto
-                     externally AI-refined images (e.g. cloud API / Flux / remote GPU)
-  5. local_photofx : Zero-GPU offline photometric Sim2Real baseline (skin warmth, micro-texture,
-                     lens vignette, contact-edge AO, CMOS ISP) for instant local pipeline testing
-
-Usage (PowerShell):
-  # A. With ComfyUI on GPU server (e.g. via ssh -L 8188:127.0.0.1:8188 gpu_host):
-  python 07_ai_refine.py <dataset_dir> --backend comfyui --server http://127.0.0.1:8188 --denoise 0.38
-
-  # B. With A1111 / Forge WebUI:
-  python 07_ai_refine.py <dataset_dir> --backend a1111 --server http://127.0.0.1:7860 --denoise 0.38
-
-  # C. Apply strict product-pixel lock to externally AI-refined images:
-  python 07_ai_refine.py <dataset_dir> --backend external_dir --external-dir <ai_raw_dir> --compare
-
-  # D. Offline photometric test (no GPU server required):
-  python 07_ai_refine.py <dataset_dir> --backend local_photofx --compare
+  1. diffusers     : Direct PyTorch HuggingFace SDXL + Multi-ControlNet (Depth + Canny) on GPU server
+  2. comfyui       : ComfyUI GPU server using configs/comfyui_sim2real_depth_inpaint.json (Dual-CN)
+  3. a1111         : Automatic1111 / Forge WebUI API (/sdapi/v1/img2img + Dual ControlNet)
+  4. external_dir  : Apply strict 3-zone product lock + CCTV finish onto externally AI-refined images
+  5. local_photofx : Zero-GPU offline photometric Sim2Real baseline for instant local testing
 """
 import os
 import sys
@@ -40,106 +31,115 @@ import urllib.request
 import urllib.parse
 import numpy as np
 import cv2
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 DEFAULT_COMFY_WF = os.path.join(ROOT_DIR, "configs", "comfyui_sim2real_depth_inpaint.json")
 
 DEFAULT_PROMPT = (
-    "realistic top-down surveillance camera photograph inside an unmanned convenience store "
+    "realistic top-down surveillance CCTV photograph inside an unmanned convenience store "
     "vending fridge, natural East Asian customer hand and arm with realistic skin pores, subtle "
-    "knuckle creases, natural fingernails, realistic fabric weave on sleeve, authentic retail "
-    "floor reflections, soft LED cabinet illumination, candid CCTV color grading, sharp focus"
+    "knuckle creases, faint dorsal tendons, glossy natural fingernails, realistic soft fabric weave "
+    "on sleeve, authentic contact shadow between fingers and chilled drink bottle, convenience store "
+    "tiled floor reflections, cool cabinet LED light, candid camera grain, sharp focus"
 )
 DEFAULT_NEG_PROMPT = (
     "3d render, cgi, plastic skin, doll hand, smooth wax skin, extra fingers, deformed hand, "
-    "cartoon, anime, blurry, overexposed, watermark, text distortion"
+    "mutated fingers, cartoon, anime, blurry, overexposed, watermark, garbled text"
 )
 
 
 def parse_args():
-    ap = argparse.ArgumentParser(description="Mask-Protected AI Sim2Real Refiner (Step 2B)")
+    ap = argparse.ArgumentParser(description="Phase 3 Server-Grade Dual-CN Mask-Protected AI Sim2Real Refiner")
     ap.add_argument("dataset_dir", help="Dataset directory produced by 04_generate_dataset + 05_postprocess")
     ap.add_argument(
         "--backend",
-        default="comfyui",
-        choices=["comfyui", "a1111", "diffusers", "external_dir", "local_photofx"],
-        help="Refinement backend",
-    )
-    ap.add_argument(
-        "--sdxl-model",
-        default="RunDiffusion/Juggernaut-XL-v9",
-        help="HuggingFace model ID or local path for --backend diffusers",
-    )
-    ap.add_argument(
-        "--controlnet-model",
-        default="diffusers/controlnet-depth-sdxl-1.0",
-        help="HuggingFace ControlNet Depth model ID for --backend diffusers",
+        default="diffusers",
+        choices=["diffusers", "comfyui", "a1111", "external_dir", "local_photofx"],
+        help="Refinement backend (default: diffusers for GPU server)",
     )
     ap.add_argument(
         "--scope",
         default="person_and_bg",
         choices=["person_only", "person_and_bg"],
-        help="Editable region: person_only (hand/arm/clothes only) or person_and_bg (person + floor/bg; products always locked!)",
+        help="Editable region: person_only or person_and_bg (products 1..99 always 100% locked!)",
     )
     ap.add_argument("--server", default="http://127.0.0.1:8188", help="ComfyUI or A1111 server URL")
     ap.add_argument("--workflow", default=DEFAULT_COMFY_WF, help="ComfyUI API workflow JSON path")
+    ap.add_argument("--sdxl-model", default="RunDiffusion/Juggernaut-XL-v9", help="SDXL model ID/path for diffusers")
+    ap.add_argument("--controlnet-depth", default="diffusers/controlnet-depth-sdxl-1.0", help="Depth ControlNet model")
+    ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
+    ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.38, help="AI denoise strength (recommended 0.32-0.45)")
-    ap.add_argument("--depth-strength", type=float, default=0.80, help="ControlNet Depth conditioning strength")
-    ap.add_argument("--steps", type=int, default=24, help="Diffusion sampling steps")
+    ap.add_argument("--denoise", type=float, default=0.36, help="AI denoise strength (recommended 0.30-0.42)")
+    ap.add_argument("--depth-strength", type=float, default=0.80, help="ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.48, help="ControlNet Canny strength")
+    ap.add_argument("--steps", type=int, default=26, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
-    ap.add_argument("--mask-dilate-px", type=int, default=3, help="Expand editable person mask slightly outward (never into products)")
-    ap.add_argument("--color-match", type=float, default=0.35, help="LAB boundary tone matching factor (0=off, 0.35=subtle)")
+    ap.add_argument("--contact-band-px", type=int, default=10, help="Hand-product contact transition band width (px)")
+    ap.add_argument("--contact-ai-weight", type=float, default=0.65, help="Conservative AI blend weight inside contact band")
+    ap.add_argument("--mask-dilate-px", type=int, default=3, help="Expand person_only edit mask outward (never into products)")
+    ap.add_argument("--color-match", type=float, default=0.35, help="LAB boundary tone matching factor (0=off)")
+    ap.add_argument("--cctv-finish", action="store_true", help="Apply final CCTV codec finish (CMOS grain + YUV 4:2:0 + JPEG)")
     ap.add_argument("--limit", type=int, default=0, help="Optional max number of samples to process (0=all)")
     ap.add_argument("--ids", default="", help="Optional comma-separated sample IDs (e.g. 0,1,4)")
-    ap.add_argument("--save-masks", action="store_true", help="Save binary edit/protect masks into _ai_masks/")
-    ap.add_argument("--compare", action="store_true", help="Save side-by-side Before/Mask/After strips into ai_compare/")
+    ap.add_argument("--save-masks", action="store_true", help="Save edit/protect/zone/canny maps into _ai_masks/")
+    ap.add_argument("--compare", action="store_true", help="Save side-by-side audit strips into ai_compare/")
     return ap.parse_args()
 
 
 # ---------------------------------------------------------------------------
-# 1. Semantic Mask Construction & Strict Product-Pixel Lock Compositing
+# 1. Canny Extraction, 3-Zone Semantic Masks & Product-Lock Compositing
 # ---------------------------------------------------------------------------
-def build_masks(instance_ids, scope="person_and_bg", dilate_px=3, person_id=100):
-    """Build exact binary uint8 masks (0 or 255):
-      - product_mask : ALL shelf + held products (1 <= id < person_id) — ALWAYS 100% LOCKED
-      - person_mask  : Customer hand, arm, clothes, hair (id == person_id)
-      - edit_mask    : Editable region passed to AI inpainting (strictly disjoint from product_mask!)
-      - protect_mask : Pixels restored verbatim from 3D render after AI refinement
+def extract_canny_edges(orig_rgb, low_thresh=80, high_thresh=180):
+    """Extract clean bilateral-filtered Canny edges locking fingers, bottles & sleeve folds."""
+    gray = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2GRAY)
+    smooth = cv2.bilateralFilter(gray, d=5, sigmaColor=40, sigmaSpace=40)
+    return cv2.Canny(smooth, low_thresh, high_thresh)
+
+
+def build_three_zone_masks(instance_ids, scope="person_and_bg", dilate_px=3, contact_band_px=10, person_id=100):
+    """Build exact 3-zone uint8 masks:
+      - product       : ALL shelf + held products (1 <= id < person_id) — Zone 0 ALWAYS 100% LOCKED
+      - person        : Customer hand, arm, wrist accessory, clothes, hair (id == person_id)
+      - contact_band  : Zone 1 hand-product boundary ring (dilate(product, 10px) & person)
+      - edit          : Editable region passed to AI inpainting (strictly disjoint from product!)
+      - protect       : Pixels restored from 3D render after AI refinement
     """
     product_mask = ((instance_ids >= 1) & (instance_ids < person_id)).astype(np.uint8) * 255
     person_mask = (instance_ids == person_id).astype(np.uint8) * 255
+
+    k_cb = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * contact_band_px + 1, 2 * contact_band_px + 1))
+    prod_dil = cv2.dilate(product_mask, k_cb, iterations=1)
+    contact_band = ((prod_dil > 0) & (person_mask > 0)).astype(np.uint8) * 255
 
     if scope == "person_only":
         edit = person_mask.copy()
         if dilate_px > 0:
             k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dilate_px + 1, 2 * dilate_px + 1))
             edit = cv2.dilate(edit, k, iterations=1)
-        # Strictly subtract all product pixels so product silhouettes & text are never touched
         edit[product_mask > 0] = 0
         protect = 255 - edit
     else:
-        # person_and_bg: edit everything except locked products (1..99)
         protect = product_mask.copy()
         edit = 255 - protect
 
     return {
         "product": product_mask,
         "person": person_mask,
+        "contact_band": contact_band,
         "edit": edit,
         "protect": protect,
     }
 
 
 def match_lab_boundary(src_rgb, ref_rgb, protect_mask, strength=0.35):
-    """Subtly harmonize exposure/warmth of locked product pixels toward the AI-refined surround
-    (only along luminance/tint statistics, never blurring text or geometry)."""
+    """Subtly harmonize exposure/warmth of locked product pixels toward AI-refined surround."""
     if strength <= 1e-4 or (protect_mask > 0).sum() < 50:
         return src_rgb
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
@@ -153,22 +153,18 @@ def match_lab_boundary(src_rgb, ref_rgb, protect_mask, strength=0.35):
 
     out_lab = src_lab.copy()
     for ch in range(3):
-        s_ring = src_lab[:, :, ch][ring > 0]
-        r_ring = ref_lab[:, :, ch][ring > 0]
-        delta_mean = float(np.mean(r_ring) - np.mean(s_ring))
-        # Clamp shift so product colors stay true to real packaging
+        delta_mean = float(np.mean(ref_lab[:, :, ch][ring > 0]) - np.mean(src_lab[:, :, ch][ring > 0]))
         max_shift = 14.0 if ch == 0 else 6.0
         delta_mean = max(-max_shift, min(max_shift, delta_mean))
         out_lab[:, :, ch] = np.clip(src_lab[:, :, ch] + strength * delta_mean, 0.0, 255.0)
-
     return cv2.cvtColor(out_lab.astype(np.uint8), cv2.COLOR_LAB2RGB)
 
 
-def composite_product_lock(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.35):
-    """Strict Product-Pixel Lock composite:
-      - Keeps 100% crisp 3D product interior pixels (zero hallucinated text!)
-      - Feathers only a thin 1.5-2.0px rim around product boundary for natural anti-aliased integration
-      - Computes quantitative product-fidelity metrics (PSNR / mean abs diff inside product interior)
+def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.35, contact_ai_weight=0.65):
+    """3-Zone Gradient Composite:
+      - Zone 0 (Product interior, eroded 2px): alpha_orig = 1.0 (bit-exact locked text/logos!)
+      - Zone 1 (Hand-Product Contact Band): conservative blend (1 - contact_ai_weight) preserving finger contact geometry
+      - Zone 2 (Rest of editable region): pure AI refined pixels (alpha_orig = 0.0)
     """
     H, W = orig_rgb.shape[:2]
     if ai_rgb.shape[:2] != (H, W):
@@ -176,28 +172,32 @@ def composite_product_lock(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=
 
     protect_u8 = masks["protect"]
     prod_u8 = masks["product"]
+    cb_u8 = masks["contact_band"]
 
-    # Softly harmonize locked region lighting to match AI surround (keeps text 100% sharp)
     orig_harm = match_lab_boundary(orig_rgb, ai_rgb, protect_u8, strength=color_match)
 
-    # Erode protect mask by 1px before feathering so alpha stays 1.0 across product interior
-    alpha = (protect_u8.astype(np.float32) / 255.0)
+    # Base product-lock alpha (1.0 inside locked product core, feathered 1-2px at outer rim)
+    alpha_orig = protect_u8.astype(np.float32) / 255.0
     if feather_px > 0.1:
         k_erode = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         core = cv2.erode(protect_u8, k_erode, iterations=1).astype(np.float32) / 255.0
         ksize = max(3, int(round(feather_px * 3)) | 1)
-        blurred = cv2.GaussianBlur(alpha, (ksize, ksize), sigmaX=feather_px, sigmaY=feather_px)
-        # Preserve core=1.0 strictly inside products, feather only the 1-2px outer transition
-        alpha = np.maximum(core, blurred)
-        # Outside a 3px band of protect_u8, force pure AI pixels
+        blurred = cv2.GaussianBlur(alpha_orig, (ksize, ksize), sigmaX=feather_px, sigmaY=feather_px)
+        alpha_orig = np.maximum(core, blurred)
         k_out = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         outer_lim = cv2.dilate(protect_u8, k_out, iterations=1) > 0
-        alpha = np.where(outer_lim, alpha, 0.0)
+        alpha_orig = np.where(outer_lim, alpha_orig, 0.0)
 
-    alpha3 = alpha[:, :, None]
+    # Blend Zone 1 contact band conservatively so fingertip-bottle contact shadow stays crisp & natural
+    if (cb_u8 > 0).any() and contact_ai_weight < 0.99:
+        cb_f = cv2.GaussianBlur(cb_u8.astype(np.float32) / 255.0, (9, 9), sigmaX=2.5)
+        alpha_cb = cb_f * (1.0 - float(contact_ai_weight))
+        alpha_orig = np.maximum(alpha_orig, alpha_cb)
+
+    alpha3 = np.clip(alpha_orig, 0.0, 1.0)[:, :, None]
     comp = np.clip(orig_harm.astype(np.float32) * alpha3 + ai_rgb.astype(np.float32) * (1.0 - alpha3), 0, 255).astype(np.uint8)
 
-    # Audit product interior fidelity vs raw 3D render
+    # Verify bit-exact lock inside eroded product interior (2px inset)
     k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     prod_inner = cv2.erode(prod_u8, k_in, iterations=1) > 0
     if prod_inner.sum() > 0:
@@ -205,17 +205,40 @@ def composite_product_lock(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=
         diff_harm = np.abs(comp[prod_inner].astype(np.float32) - orig_harm[prod_inner].astype(np.float32))
         metrics = {
             "product_inner_px": int(prod_inner.sum()),
+            "contact_band_px": int((cb_u8 > 0).sum()),
             "lock_exact_err_vs_harm": round(float(diff_harm.mean()), 4),
             "tone_shift_vs_raw_l1": round(float(diff_orig.mean()), 2),
         }
     else:
-        metrics = {"product_inner_px": 0, "lock_exact_err_vs_harm": 0.0, "tone_shift_vs_raw_l1": 0.0}
-
+        metrics = {"product_inner_px": 0, "contact_band_px": int((cb_u8 > 0).sum()), "lock_exact_err_vs_harm": 0.0, "tone_shift_vs_raw_l1": 0.0}
     return comp, metrics
 
 
+def apply_cctv_codec_finish(rgb, seed=0):
+    """Align final image with real surveillance CCTV hardware: subtle CMOS grain + YUV 4:2:0 + JPEG."""
+    rng = np.random.default_rng(seed)
+    H, W = rgb.shape[:2]
+    # 1. Subtle CMOS color sensor noise
+    sigma = float(rng.uniform(1.4, 2.6))
+    noisy = np.clip(rgb.astype(np.float32) + rng.normal(0.0, sigma, rgb.shape).astype(np.float32), 0, 255).astype(np.uint8)
+    # 2. YUV 4:2:0 chroma subsampling (authentic H.264/RTSP surveillance signature)
+    ycrcb = cv2.cvtColor(noisy, cv2.COLOR_RGB2YCrCb)
+    cw, ch = max(2, W // 2), max(2, H // 2)
+    cr = cv2.resize(cv2.resize(ycrcb[:, :, 1], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
+    cb = cv2.resize(cv2.resize(ycrcb[:, :, 2], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
+    ycrcb[:, :, 1] = cr
+    ycrcb[:, :, 2] = cb
+    rgb_420 = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
+    # 3. Mild JPEG stream compression (Quality 80-91)
+    q = int(rng.integers(80, 92))
+    buf = io.BytesIO()
+    Image.fromarray(rgb_420, mode="RGB").save(buf, format="JPEG", quality=q)
+    buf.seek(0)
+    return np.asarray(Image.open(buf).convert("RGB"))
+
+
 # ---------------------------------------------------------------------------
-# 2. Refinement Backends
+# 2. Refinement Backends (Diffusers Dual-CN / ComfyUI Dual-CN / A1111 / External / Local)
 # ---------------------------------------------------------------------------
 def _png_bytes(arr_rgb_or_l):
     buf = io.BytesIO()
@@ -224,45 +247,38 @@ def _png_bytes(arr_rgb_or_l):
 
 
 def refine_local_photofx(orig_rgb, depth_u16, masks, seed=0):
-    """Zero-GPU offline photometric Sim2Real baseline:
-      - Enhances person skin micro-texture, warm subsurface cast, subtle sleeve fabric contrast
-      - Adds natural surveillance camera optical bloom/vignette & subtle CMOS grain
-      - Demonstrates and verifies the exact Mask-Protected Product-Pixel Lock pipeline locally
-    """
+    """Zero-GPU offline photometric Sim2Real baseline for local verification."""
     rng = np.random.default_rng(seed)
     out = orig_rgb.astype(np.float32)
     H, W = out.shape[:2]
 
-    # 1. Subtle micro-texture & warm filmic contrast on editable region
     edit_f = cv2.GaussianBlur(masks["edit"].astype(np.float32) / 255.0, (9, 9), 2.5)[:, :, None]
     person_f = cv2.GaussianBlur(masks["person"].astype(np.float32) / 255.0, (7, 7), 2.0)[:, :, None]
+    cb_f = cv2.GaussianBlur(masks["contact_band"].astype(np.float32) / 255.0, (9, 9), 2.5)[:, :, None]
 
-    # Local detail contrast (CLAHE on L channel for realistic skin/fabric micro-contrast)
+    # Local micro-contrast (CLAHE on L channel)
     lab = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2LAB)
-    clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(12, 12))
+    clahe = cv2.createCLAHE(clipLimit=1.7, tileGridSize=(12, 12))
     lab_enh = lab.copy()
     lab_enh[:, :, 0] = clahe.apply(lab[:, :, 0])
     rgb_enh = cv2.cvtColor(lab_enh, cv2.COLOR_LAB2RGB).astype(np.float32)
-    out = out * (1.0 - 0.35 * edit_f) + rgb_enh * (0.35 * edit_f)
+    out = out * (1.0 - 0.30 * edit_f) + rgb_enh * (0.30 * edit_f)
 
-    # Subtle realistic warm subsurface tint + fine skin-pore high-frequency grain on person
-    warm_gain = np.array([1.03, 1.005, 0.965], dtype=np.float32)[None, None, :]
-    pore_noise = rng.normal(0.0, 2.2, (H, W, 1)).astype(np.float32)
+    # Subtle warm skin subsurface & pore texture + gentle contact-band micro-shadow darkening
+    warm_gain = np.array([1.025, 1.002, 0.968], dtype=np.float32)[None, None, :]
+    pore_noise = rng.normal(0.0, 2.0, (H, W, 1)).astype(np.float32)
     out = out * (1.0 - person_f) + np.clip(out * warm_gain + pore_noise, 0, 255) * person_f
+    out = out * (1.0 - 0.06 * cb_f)  # subtle contact AO along finger-product seam
 
-    # Subtle wide-angle CCTV lens vignette + soft highlight bloom
+    # Mild wide-angle CCTV lens vignette
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     r2 = ((xx - W * 0.5) / (W * 0.62)) ** 2 + ((yy - H * 0.5) / (H * 0.62)) ** 2
-    vig = np.clip(1.0 - 0.14 * r2, 0.80, 1.0)[:, :, None]
+    vig = np.clip(1.0 - 0.13 * r2, 0.82, 1.0)[:, :, None]
     out = out * (1.0 - edit_f * (1.0 - vig))
-
-    # Mild CCTV sensor noise
-    out = np.clip(out + rng.normal(0.0, 1.8, out.shape).astype(np.float32), 0, 255).astype(np.uint8)
-    return out
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def refine_external_dir(sample_id, external_dir):
-    """Load externally AI-refined image matching sample_id (rgb_XXXX.png / XXXX.png)."""
     candidates = [
         os.path.join(external_dir, f"rgb_{sample_id:04d}.png"),
         os.path.join(external_dir, f"rgb_{sample_id:04d}.jpg"),
@@ -275,45 +291,34 @@ def refine_external_dir(sample_id, external_dir):
     raise FileNotFoundError(f"No external refined image found for sample {sample_id:04d} in {external_dir}")
 
 
-def refine_a1111(orig_rgb, depth_u8, edit_mask, args, seed):
-    """Call Automatic1111 / Forge WebUI /sdapi/v1/img2img with Mask + ControlNet Depth."""
+def refine_a1111(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
     b64_img = base64.b64encode(_png_bytes(orig_rgb)).decode("ascii")
     b64_mask = base64.b64encode(_png_bytes(edit_mask)).decode("ascii")
     H, W = orig_rgb.shape[:2]
-    payload = {
-        "init_images": [b64_img],
-        "mask": b64_mask,
-        "mask_blur": 4,
-        "inpainting_fill": 1,  # original
-        "inpaint_full_res": False,
-        "prompt": args.prompt,
-        "negative_prompt": args.neg_prompt,
-        "denoising_strength": args.denoise,
-        "steps": args.steps,
-        "cfg_scale": args.cfg,
-        "seed": seed,
-        "width": W,
-        "height": H,
-    }
+    cn_units = []
     if depth_u8 is not None:
-        b64_depth = base64.b64encode(_png_bytes(depth_u8)).decode("ascii")
-        payload["alwayson_scripts"] = {
-            "controlnet": {
-                "args": [
-                    {
-                        "enabled": True,
-                        "module": "none",
-                        "model": "diffusers_xl_depth_mid",
-                        "weight": args.depth_strength,
-                        "image": b64_depth,
-                        "control_mode": "Balanced",
-                    }
-                ]
-            }
-        }
-    url = args.server.rstrip("/") + "/sdapi/v1/img2img"
+        cn_units.append({
+            "enabled": True, "module": "none", "model": "diffusers_xl_depth_mid",
+            "weight": args.depth_strength, "image": base64.b64encode(_png_bytes(depth_u8)).decode("ascii"),
+            "control_mode": "Balanced",
+        })
+    if (not args.no_canny) and canny_u8 is not None:
+        cn_units.append({
+            "enabled": True, "module": "none", "model": "diffusers_xl_canny_mid",
+            "weight": args.canny_strength, "image": base64.b64encode(_png_bytes(canny_u8)).decode("ascii"),
+            "control_mode": "Balanced",
+        })
+    payload = {
+        "init_images": [b64_img], "mask": b64_mask, "mask_blur": 4,
+        "inpainting_fill": 1, "inpaint_full_res": False,
+        "prompt": args.prompt, "negative_prompt": args.neg_prompt,
+        "denoising_strength": args.denoise, "steps": args.steps, "cfg_scale": args.cfg,
+        "seed": seed, "width": W, "height": H,
+    }
+    if cn_units:
+        payload["alwayson_scripts"] = {"controlnet": {"args": cn_units}}
     req = urllib.request.Request(
-        url,
+        args.server.rstrip("/") + "/sdapi/v1/img2img",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -341,18 +346,19 @@ def _comfy_upload_png(server, filename, png_bytes):
         return json.loads(resp.read().decode("utf-8"))["name"]
 
 
-def refine_comfyui(orig_rgb, depth_u8, edit_mask, args, seed, sample_id):
-    """Queue SDXL + ControlNet Depth + Masked Inpaint workflow on ComfyUI server."""
+def refine_comfyui(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed, sample_id):
     wf = json.load(open(args.workflow, encoding="utf-8"))
     rgb_name = _comfy_upload_png(args.server, f"sim_rgb_{sample_id:04d}.png", _png_bytes(orig_rgb))
     mask_name = _comfy_upload_png(args.server, f"sim_mask_{sample_id:04d}.png", _png_bytes(edit_mask))
     depth_name = _comfy_upload_png(
-        args.server,
-        f"sim_depth_{sample_id:04d}.png",
+        args.server, f"sim_depth_{sample_id:04d}.png",
         _png_bytes(depth_u8 if depth_u8 is not None else np.zeros(orig_rgb.shape[:2], dtype=np.uint8)),
     )
+    canny_name = _comfy_upload_png(
+        args.server, f"sim_canny_{sample_id:04d}.png",
+        _png_bytes(canny_u8 if canny_u8 is not None else np.zeros(orig_rgb.shape[:2], dtype=np.uint8)),
+    )
 
-    # Patch standard workflow template node inputs by _meta.title or node id
     for nid, node in wf.items():
         title = node.get("_meta", {}).get("title", "")
         inputs = node.get("inputs", {})
@@ -360,6 +366,8 @@ def refine_comfyui(orig_rgb, depth_u8, edit_mask, args, seed, sample_id):
             inputs["image"] = rgb_name
         elif title == "Input_Depth":
             inputs["image"] = depth_name
+        elif title == "Input_Canny":
+            inputs["image"] = canny_name
         elif title == "Input_EditMask":
             inputs["image"] = mask_name
         elif title == "Positive_Prompt":
@@ -368,6 +376,8 @@ def refine_comfyui(orig_rgb, depth_u8, edit_mask, args, seed, sample_id):
             inputs["text"] = args.neg_prompt
         elif title == "ControlNet_Depth_Apply":
             inputs["strength"] = args.depth_strength
+        elif title == "ControlNet_Canny_Apply":
+            inputs["strength"] = 0.0 if args.no_canny else args.canny_strength
         elif title == "KSampler_Sim2Real":
             inputs["seed"] = int(seed)
             inputs["steps"] = int(args.steps)
@@ -384,7 +394,6 @@ def refine_comfyui(orig_rgb, depth_u8, edit_mask, args, seed, sample_id):
     with urllib.request.urlopen(req, timeout=60) as resp:
         prompt_id = json.loads(resp.read().decode("utf-8"))["prompt_id"]
 
-    # Poll /history/{prompt_id}
     hist_url = args.server.rstrip("/") + f"/history/{prompt_id}"
     for _ in range(300):
         time.sleep(1.0)
@@ -409,28 +418,34 @@ def refine_comfyui(orig_rgb, depth_u8, edit_mask, args, seed, sample_id):
 _DIFFUSERS_PIPE = None
 
 
-def refine_diffusers(orig_rgb, depth_u8, edit_mask, args, seed):
-    """Run SDXL + ControlNet Depth + Masked Inpaint directly via PyTorch Diffusers (for A800/4090 GPU servers)."""
+def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
+    """Run SDXL + Multi-ControlNet (Depth + Canny) + Masked Inpaint via PyTorch Diffusers (16-24GB GPU)."""
     global _DIFFUSERS_PIPE
     import torch
     from diffusers import ControlNetModel, StableDiffusionXLControlNetInpaintPipeline, DPMSolverMultistepScheduler
 
+    use_canny = (not args.no_canny)
     if _DIFFUSERS_PIPE is None:
         dtype = torch.float16 if torch.cuda.is_available() else torch.float32
-        cn = ControlNetModel.from_pretrained(args.controlnet_model, torch_dtype=dtype)
+        cn_depth = ControlNetModel.from_pretrained(args.controlnet_depth, torch_dtype=dtype)
+        if use_canny:
+            cn_canny = ControlNetModel.from_pretrained(args.controlnet_canny, torch_dtype=dtype)
+            cns = [cn_depth, cn_canny]
+        else:
+            cns = cn_depth
         pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
             args.sdxl_model,
-            controlnet=cn,
+            controlnet=cns,
             torch_dtype=dtype,
             use_safetensors=True,
         )
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
         if torch.cuda.is_available():
             pipe.to("cuda")
+            pipe.enable_vae_slicing()
         _DIFFUSERS_PIPE = pipe
 
     H, W = orig_rgb.shape[:2]
-    # SDXL prefers multiples of 8; keep 16:9 native aspect around 1024-1280px
     w_sd = (min(W, 1280) // 8) * 8
     h_sd = (int(round(w_sd * H / float(W))) // 8) * 8
 
@@ -439,15 +454,24 @@ def refine_diffusers(orig_rgb, depth_u8, edit_mask, args, seed):
     d_arr = depth_u8 if depth_u8 is not None else np.zeros((H, W), dtype=np.uint8)
     depth_pil = Image.fromarray(np.stack([d_arr, d_arr, d_arr], axis=-1)).resize((w_sd, h_sd), Image.LANCZOS)
 
+    if use_canny:
+        c_arr = canny_u8 if canny_u8 is not None else extract_canny_edges(orig_rgb)
+        canny_pil = Image.fromarray(np.stack([c_arr, c_arr, c_arr], axis=-1)).resize((w_sd, h_sd), Image.LANCZOS)
+        ctrl_imgs = [depth_pil, canny_pil]
+        ctrl_scales = [float(args.depth_strength), float(args.canny_strength)]
+    else:
+        ctrl_imgs = depth_pil
+        ctrl_scales = float(args.depth_strength)
+
     gen = torch.Generator(device="cuda" if torch.cuda.is_available() else "cpu").manual_seed(int(seed))
     out_pil = _DIFFUSERS_PIPE(
         prompt=args.prompt,
         negative_prompt=args.neg_prompt,
         image=im_pil,
         mask_image=mask_pil,
-        control_image=depth_pil,
+        control_image=ctrl_imgs,
         strength=float(args.denoise),
-        controlnet_conditioning_scale=float(args.depth_strength),
+        controlnet_conditioning_scale=ctrl_scales,
         num_inference_steps=int(args.steps),
         guidance_scale=float(args.cfg),
         generator=gen,
@@ -456,39 +480,36 @@ def refine_diffusers(orig_rgb, depth_u8, edit_mask, args, seed):
 
 
 # ---------------------------------------------------------------------------
-# 3. Comparison Strip Builder & Main Loop
+# 3. 4-Panel Comparison Strip Builder & Main Loop
 # ---------------------------------------------------------------------------
-def build_compare_strip(orig_rgb, masks, comp_rgb, label_text):
-    """Build 3-panel visual audit strip: [3D Base | Protection Mask Overlay | Mask-Protected Sim2Real]."""
+def build_compare_strip(orig_rgb, canny_u8, masks, comp_rgb, label_text):
+    """Build 4-panel visual audit strip: [Base | Canny Control | 3-Zone Mask | Final Output]."""
     H, W = orig_rgb.shape[:2]
-    tw, th = 640, int(round(640 * H / float(W)))
+    tw, th = 480, int(round(480 * H / float(W)))
 
-    # Visualize mask overlay: Red = Editable (person/bg), Green = 100% Locked Products
     overlay = orig_rgb.astype(np.float32) * 0.55
     prod = masks["product"] > 0
     pers = masks["person"] > 0
-    overlay[prod] = overlay[prod] * 0.5 + np.array([30, 220, 90], dtype=np.float32) * 0.5
-    overlay[pers] = overlay[pers] * 0.5 + np.array([255, 85, 60], dtype=np.float32) * 0.5
+    cb = masks["contact_band"] > 0
+    overlay[prod] = overlay[prod] * 0.45 + np.array([35, 225, 95], dtype=np.float32) * 0.55
+    overlay[pers] = overlay[pers] * 0.45 + np.array([255, 85, 60], dtype=np.float32) * 0.55
+    overlay[cb] = overlay[cb] * 0.35 + np.array([255, 220, 40], dtype=np.float32) * 0.65  # Yellow = Contact Band
     overlay = np.clip(overlay, 0, 255).astype(np.uint8)
+    canny_rgb = np.stack([canny_u8, canny_u8, canny_u8], axis=-1)
 
-    p1 = Image.fromarray(orig_rgb).resize((tw, th), Image.LANCZOS)
-    p2 = Image.fromarray(overlay).resize((tw, th), Image.LANCZOS)
-    p3 = Image.fromarray(comp_rgb).resize((tw, th), Image.LANCZOS)
-
-    strip = Image.new("RGB", (tw * 3, th), (18, 18, 20))
-    strip.paste(p1, (0, 0))
-    strip.paste(p2, (tw, 0))
-    strip.paste(p3, (tw * 2, 0))
-    draw = ImageDraw.Draw(strip)
-    titles = [
-        f"1. 3D Base ({label_text})",
-        "2. Mask Lock (Green=Locked Products, Red=Person)",
-        "3. Mask-Protected Sim2Real Output",
+    panels = [
+        (orig_rgb, f"1. 3D Cycles Base ({label_text})"),
+        (canny_rgb, "2. Auto Canny Edge ControlNet"),
+        (overlay, "3. 3-Zone Mask (Green=Lock, Yellow=Contact, Red=Hand)"),
+        (comp_rgb, "4. Phase 3 Sim2Real Output"),
     ]
-    for k, title in enumerate(titles):
+    strip = Image.new("RGB", (tw * 4, th), (18, 18, 20))
+    draw = ImageDraw.Draw(strip)
+    for k, (arr, title) in enumerate(panels):
         x = k * tw
-        draw.rectangle([x, 0, x + 360, 24], fill=(15, 15, 18))
-        draw.text((x + 8, 5), title, fill=(245, 245, 245))
+        strip.paste(Image.fromarray(arr).resize((tw, th), Image.LANCZOS), (x, 0))
+        draw.rectangle([x, 0, x + 405, 22], fill=(14, 14, 18))
+        draw.text((x + 6, 4), title, fill=(245, 245, 245))
     return strip
 
 
@@ -536,52 +557,65 @@ def main():
                 depth_u16 = d_raw
                 depth_u8 = (d_raw >> 8).astype(np.uint8) if d_raw.dtype == np.uint16 else d_raw
 
-        masks = build_masks(inst_ids, scope=args.scope, dilate_px=args.mask_dilate_px, person_id=100)
+        canny_u8 = extract_canny_edges(orig_rgb)
+        masks = build_three_zone_masks(
+            inst_ids, scope=args.scope, dilate_px=args.mask_dilate_px,
+            contact_band_px=args.contact_band_px, person_id=100,
+        )
         if args.save_masks:
             Image.fromarray(masks["edit"], mode="L").save(os.path.join(ds, "_ai_masks", f"edit_{sid:04d}.png"))
             Image.fromarray(masks["protect"], mode="L").save(os.path.join(ds, "_ai_masks", f"protect_{sid:04d}.png"))
+            Image.fromarray(masks["contact_band"], mode="L").save(os.path.join(ds, "_ai_masks", f"contact_{sid:04d}.png"))
+            Image.fromarray(canny_u8, mode="L").save(os.path.join(ds, "_ai_masks", f"canny_{sid:04d}.png"))
 
         if args.backend == "local_photofx":
             ai_raw = refine_local_photofx(orig_rgb, depth_u16, masks, seed=s["seed"])
         elif args.backend == "external_dir":
             ai_raw = refine_external_dir(sid, args.external_dir)
         elif args.backend == "a1111":
-            ai_raw = refine_a1111(orig_rgb, depth_u8, masks["edit"], args, seed=s["seed"])
+            ai_raw = refine_a1111(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"])
         elif args.backend == "diffusers":
-            ai_raw = refine_diffusers(orig_rgb, depth_u8, masks["edit"], args, seed=s["seed"])
+            ai_raw = refine_diffusers(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"])
         elif args.backend == "comfyui":
-            ai_raw = refine_comfyui(orig_rgb, depth_u8, masks["edit"], args, seed=s["seed"], sample_id=sid)
+            ai_raw = refine_comfyui(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"], sample_id=sid)
         else:
             raise ValueError(args.backend)
 
-        comp_rgb, metrics = composite_product_lock(
-            orig_rgb, ai_raw, masks, feather_px=args.feather_px, color_match=args.color_match
+        comp_rgb, metrics = composite_three_zone(
+            orig_rgb, ai_raw, masks,
+            feather_px=args.feather_px,
+            color_match=args.color_match,
+            contact_ai_weight=args.contact_ai_weight,
         )
+        if args.cctv_finish:
+            comp_rgb = apply_cctv_codec_finish(comp_rgb, seed=s["seed"] + 4242)
+
         out_path = os.path.join(out_dir, f"rgb_{sid:04d}.png")
         Image.fromarray(comp_rgb, mode="RGB").save(out_path)
 
         if args.compare:
-            sku_lbl = "EMPTY" if s.get("is_empty_hand") else s["selected"]["sku"]
-            strip = build_compare_strip(orig_rgb, masks, comp_rgb, f"id={sid:04d} {sku_lbl}")
+            strip = build_compare_strip(orig_rgb, canny_u8, masks, comp_rgb, f"id={sid:04d}")
             strip.save(os.path.join(ds, "ai_compare", f"compare_{sid:04d}.png"))
 
         rec = {"sample_id": sid, "backend": args.backend, "scope": args.scope, "out": f"{args.out_subdir}/rgb_{sid:04d}.png", **metrics}
         report.append(rec)
         print(
             f"[{idx_i+1}/{len(samples)}] id={sid:04d} ({args.backend}/{args.scope}) "
-            f"prod_lock_px={metrics['product_inner_px']} exact_err={metrics['lock_exact_err_vs_harm']:.4f} "
-            f"tone_shift={metrics['tone_shift_vs_raw_l1']:.2f} ({time.time()-t0:.2f}s)"
+            f"prod_lock_px={metrics['product_inner_px']} contact_px={metrics['contact_band_px']} "
+            f"exact_err={metrics['lock_exact_err_vs_harm']:.4f} ({time.time()-t0:.2f}s)"
         )
 
     rep_path = os.path.join(out_dir, "refine_report.json")
     with open(rep_path, "w", encoding="utf-8") as f:
         json.dump(
-            {"backend": args.backend, "scope": args.scope, "feather_px": args.feather_px, "color_match": args.color_match, "samples": report},
-            f,
-            ensure_ascii=False,
-            indent=2,
+            {
+                "backend": args.backend, "scope": args.scope, "dual_controlnet": not args.no_canny,
+                "feather_px": args.feather_px, "contact_band_px": args.contact_band_px,
+                "cctv_finish": args.cctv_finish, "samples": report,
+            },
+            f, ensure_ascii=False, indent=2,
         )
-    print(f"STEP 2B REFINE DONE ({len(report)} samples in {time.time()-t_all:.1f}s) -> {out_dir}")
+    print(f"PHASE 3 REFINE DONE ({len(report)} samples in {time.time()-t_all:.1f}s) -> {out_dir}")
 
 
 if __name__ == "__main__":

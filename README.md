@@ -19,21 +19,25 @@ mpfb2_v3/
 │  └─ comfyui_sim2real_depth_inpaint.json     # Step 2B ComfyUI SDXL + ControlNet Depth + Mask 精修工作流模板
 ├─ scripts/
 │  ├─ mpfb_common.py                          # 公共骨骼/姿态/物体 3D 变换模块（供各脚本复用）
+│  ├─ scene_realism.py                        # [Phase 1–3] Cycles OptiX/AgX、Z-Fighting 修复、冷柜玻璃、3D 便利店空间、东亚皮肤/指腹形变/手表配饰/动态站姿、CCTV 光学合成器
 │  ├─ 01_build_character.py                   # [步骤 1] 生成/自定义 MPFB2 写实人物底座（性别/肤色/服装/手型/HDRI）
 │  ├─ 02_randomize_characters.py              # [步骤 2A] 按黄种人清单批量生成 6 个不同性别/长短袖/服装的人物底座
 │  ├─ 03_solve_grasps.py                      # [步骤 3] v5 多姿态物理顺序闭合抓握仿真器（支持主动指/自由放松指）
-│  ├─ 04_generate_dataset.py                  # [步骤 4] 单人物批量渲染合成数据（RGB + 16-bit Depth + Instance/Amodal Mask）
+│  ├─ 04_generate_dataset.py                  # [步骤 4] 单人物批量渲染（默认 Cycles GPU OptiX + 16-bit Depth + 精确遮挡 Mask + 动态站姿 + 运动模糊）
 │  ├─ 04b_batch_multi_character.py            # [步骤 2A] 多人物批量调度器（自动轮换 6 位黄种人及对应男女抓握库并合并导出）
 │  ├─ 05_postprocess.py                       # [步骤 5] 后处理：解码实例 Mask、可见率、完整框、导出 YOLO/COCO 与 ISP 退化图
 │  ├─ 06_render_previews.py                   # [工具] 渲染无遮挡多视角握持审计图
-│  └─ 07_ai_refine.py                         # [步骤 2B] Mask 保护 AI Sim2Real 精修器（支持 ComfyUI / Diffusers / A1111 / 外部图 / 离线光度）
+│  └─ 07_ai_refine.py                         # [Phase 3] 服务器端双控（Depth+Canny）三区渐变 Mask 保护 AI Sim2Real 精修器（支持 Diffusers / ComfyUI / A1111）
 └─ previews/
    ├─ MPFB2_v3_效果总览对比.png                # 旧低模手 vs MPFB2 写实手及参考图 #1 对比
    ├─ MPFB2_v4_物理闭合全视角审计.png           # 6 类包装常规握持无遮挡三视角审计
    ├─ MPFB2_v5_多样化手势审计.png              # 6 类新增多样化手势审计（瓶盖顶抓/袋角捏持/盒端捏拉/桶面侧提）
    ├─ MPFB2_Step1_HDRI_深度与材质升级预览.png  # Step 1 皮肤/指甲材质升级 + 室内 HDRI + 16-bit 深度图预览
    ├─ MPFB2_Step2A_多人物黄种人域随机化预览.png # Step 2A 6 位黄种人（3 男 3 女，长短袖/毛衣/夹克）批量渲染对比
-   └─ MPFB2_Step2B_Mask保护精修管线预览.png    # Step 2B 16-bit 深度 + 严格商品像素锁定 Mask 精修管线审计
+   ├─ MPFB2_Step2B_Mask保护精修管线预览.png    # Step 2B 16-bit 深度 + 严格商品像素锁定 Mask 精修管线审计
+   ├─ MPFB2_Phase1_Cycles物理底座与3D门店预览.png # Phase 1 Cycles OptiX + 清澈冷凝玻璃 + 货架零黑斑 + 3D 便利店地面投影
+   ├─ MPFB2_Phase2_人物手部写实与配饰预览.png  # Phase 2 RANDOM_WALK_SKIN + AO 折痕 + 指腹压平 + 自动贴合金属手表 + 毛衣绒感
+   └─ MPFB2_Phase3_双控三区精修审计.png        # Phase 3 自动 Canny + 绿/黄/红三区 Mask + CCTV 编解码对齐审计
 ```
 
 ---
@@ -83,29 +87,30 @@ python "$dir\scripts\05_postprocess.py" $out --min-vis 0.15 --isp
 - `amodal_mask`：默认 `true`（自动渲染无遮挡 Mask，在 `samples.json` 与 `coco.json` 中输出精确可见率 `visibility_ratio` 与完整框 `amodal_bbox`）
 - `05_postprocess.py` 参数：`--min-vis 0.15`（标记可见率低于 15% 的极端遮挡样本）、`--isp`（额外输出 `images_isp/` 模拟真实监控相机曝光/轻微模糊/传感器噪声/JPEG 压缩）
 
-### 进阶操作（Step 2A 多人物黄种人域随机化 + Step 2B Mask 保护 AI Sim2Real 精修）
+### 进阶操作（GPU 服务器照片级全链路：Phase 1 + Phase 2 + Phase 3）
 
 ```powershell
-# A. Step 2A — 一键构建 6 位黄种人人物底座（3 男 3 女，浅灰/米白/橄榄绿毛衣、短袖 Polo/T恤裸臂、深蓝夹克）
+# A. 一键构建 6 位黄种人人物底座（3 男 3 女，浅灰/米白/橄榄绿毛衣、短袖 Polo/T恤裸臂、深蓝夹克）
 # 产物保存到 assets/dr_characters/（已加入 .gitignore 不占 Git 空间，可随时复现）
 python "$dir\scripts\02_randomize_characters.py"
 
-# B. Step 2A — 多人物批量生成合成数据（自动匹配男女专属抓握库 + 合并导出 YOLO/COCO/16-bit Depth/ISP）
+# B. 服务器端默认 Cycles GPU OptiX 批量出图（含 3D 便利店空间、清澈冷凝玻璃、RANDOM_WALK_SKIN、指腹压平、手表配饰、动态站姿、3D 运动模糊、16-bit Depth、精确遮挡 Mask）
 $out_multi = "$dir\output_multi_char"
-python "$dir\scripts\04b_batch_multi_character.py" --n 60 --seed 20261224 --out $out_multi --engine EEVEE --samples 20 --isp
+python "$dir\scripts\04b_batch_multi_character.py" --n 300 --seed 20261224 --out $out_multi --engine CYCLES --samples 64 --isp
+# （本地快速预览可切 --engine EEVEE --samples 20）
 
-# C. Step 2B — Mask 保护 AI Sim2Real 精修（严格锁定全部商品像素 1..99，仅精修人手/衣物/背景，确保标签与包装文字 100% 不变形）
-# C1. 在 A800/4090 GPU 服务器直接用 PyTorch Diffusers（SDXL + ControlNet Depth + Mask，免装 ComfyUI）：
-python "$dir\scripts\07_ai_refine.py" $out_multi --backend diffusers --scope person_and_bg --denoise 0.38 --compare
+# C. Phase 3 — 服务器端双控（16-bit Depth + 自动 Canny）+ 三区渐变 Mask 保护 AI Sim2Real 精修
+# C1. 在 16-24GB+ GPU 服务器直接用 PyTorch Diffusers（SDXL + Multi-ControlNet Depth/Canny + YUV 4:2:0 监控对齐）：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend diffusers --scope person_and_bg --denoise 0.36 --cctv-finish --compare
 
-# C2. 或连接本地/SSH 转发的 ComfyUI（使用 configs/comfyui_sim2real_depth_inpaint.json）：
-python "$dir\scripts\07_ai_refine.py" $out_multi --backend comfyui --server http://127.0.0.1:8188 --denoise 0.38 --compare
+# C2. 或连接 ComfyUI（使用 configs/comfyui_sim2real_depth_inpaint.json 双控工作流）：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend comfyui --server http://127.0.0.1:8188 --denoise 0.36 --cctv-finish --compare
 
 # C3. 或连接 A1111/Forge WebUI：
-python "$dir\scripts\07_ai_refine.py" $out_multi --backend a1111 --server http://127.0.0.1:7860 --denoise 0.38 --compare
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend a1111 --server http://127.0.0.1:7860 --denoise 0.36 --cctv-finish --compare
 
-# C4. 无 GPU 时可先用离线光度模式快速验证 Mask 锁定与羽化融合流程：
-python "$dir\scripts\07_ai_refine.py" $out_multi --backend local_photofx --save-masks --compare
+# C4. 无 GPU 时可先用离线光度模式验证三区 Mask 锁定与 Canny 提取：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend local_photofx --cctv-finish --save-masks --compare
 
 # D. 自定义单个人物外观（换性别/服装/颜色）重建默认人物底座
 $env:MPFB_ARGS = '{"gender":0.0,"skin":"Young asian female","top":"Toigo basic tucked t-shirt","top_color":[0.25,0.35,0.48]}'

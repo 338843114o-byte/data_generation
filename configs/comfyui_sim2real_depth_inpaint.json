@@ -13,6 +13,13 @@
       "control_net_name": "diffusers_xl_depth_mid.safetensors"
     }
   },
+  "20": {
+    "class_type": "ControlNetLoader",
+    "_meta": { "title": "Load_ControlNet_Canny" },
+    "inputs": {
+      "control_net_name": "diffusers_xl_canny_mid.safetensors"
+    }
+  },
   "3": {
     "class_type": "LoadImage",
     "_meta": { "title": "Input_RGB" },
@@ -25,6 +32,13 @@
     "_meta": { "title": "Input_Depth" },
     "inputs": {
       "image": "sim_depth_0000.png"
+    }
+  },
+  "21": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Input_Canny" },
+    "inputs": {
+      "image": "sim_canny_0000.png"
     }
   },
   "5": {
@@ -46,7 +60,7 @@
     "class_type": "CLIPTextEncode",
     "_meta": { "title": "Positive_Prompt" },
     "inputs": {
-      "text": "realistic top-down surveillance camera photograph inside an unmanned convenience store vending fridge, natural East Asian customer hand and arm with realistic skin pores, subtle knuckle creases, natural fingernails, realistic fabric weave on sleeve, authentic retail floor reflections, soft LED cabinet illumination, candid CCTV color grading, sharp focus",
+      "text": "realistic top-down surveillance CCTV photograph inside an unmanned convenience store vending fridge, natural East Asian customer hand and arm with realistic skin pores, subtle knuckle creases, glossy natural fingernails, soft fabric weave on sleeve, authentic contact shadow between fingers and chilled drink bottle, cool cabinet LED light, sharp focus",
       "clip": ["1", 1]
     }
   },
@@ -54,7 +68,7 @@
     "class_type": "CLIPTextEncode",
     "_meta": { "title": "Negative_Prompt" },
     "inputs": {
-      "text": "3d render, cgi, plastic skin, doll hand, smooth wax skin, extra fingers, deformed hand, cartoon, anime, blurry, overexposed, watermark, text distortion",
+      "text": "3d render, cgi, plastic skin, doll hand, smooth wax skin, extra fingers, deformed hand, cartoon, anime, blurry, overexposed, watermark, garbled text",
       "clip": ["1", 1]
     }
   },
@@ -69,6 +83,19 @@
       "strength": 0.8,
       "start_percent": 0.0,
       "end_percent": 0.85
+    }
+  },
+  "22": {
+    "class_type": "ControlNetApplyAdvanced",
+    "_meta": { "title": "ControlNet_Canny_Apply" },
+    "inputs": {
+      "positive": ["9", 0],
+      "negative": ["9", 1],
+      "control_net": ["20", 0],
+      "image": ["21", 0],
+      "strength": 0.48,
+      "start_percent": 0.0,
+      "end_percent": 0.75
     }
   },
   "10": {
@@ -92,14 +119,14 @@
     "_meta": { "title": "KSampler_Sim2Real" },
     "inputs": {
       "seed": 20261224,
-      "steps": 24,
+      "steps": 26,
       "cfg": 5.5,
       "sampler_name": "dpmpp_2m_sde",
       "scheduler": "karras",
-      "denoise": 0.38,
+      "denoise": 0.36,
       "model": ["1", 0],
-      "positive": ["9", 0],
-      "negative": ["9", 1],
+      "positive": ["22", 0],
+      "negative": ["22", 1],
       "latent_image": ["11", 0]
     }
   },

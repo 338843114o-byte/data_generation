@@ -464,3 +464,557 @@ def randomize_store_environment(rng):
         warm_t = rng.uniform(0.0, 1.0)
         cl.data.color = (1.0, 0.82 + 0.12 * warm_t, 0.64 + 0.22 * warm_t)
     return {"floor_style": style, "store_light_energy": round(cl.data.energy, 1) if cl else None}
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.1: East Asian Hand Skin (RANDOM_WALK_SKIN + AO Creases + Mottling + Lunula Nails)
+# ---------------------------------------------------------------------------
+def _enrich_bsdf_skin_base_color(nt, bsdf):
+    """Inject AO finger-web/knuckle reddish creases + low-freq blood mottling + subtle dorsal undertone."""
+    if nt.nodes.get("_Phase2_SkinAO") is not None:
+        return
+    bc_inp = bsdf.inputs.get("Base Color")
+    if not bc_inp or not bc_inp.is_linked:
+        return
+    src_socket = bc_inp.links[0].from_socket
+
+    # 1. AO (3cm) -> warm reddish darkened creases in finger webs, knuckles & palm lines
+    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.name = "_Phase2_SkinAO"
+    ao.samples = 16
+    ao.inputs["Distance"].default_value = 0.032
+
+    hsv_crease = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_crease.inputs["Hue"].default_value = 0.485
+    hsv_crease.inputs["Saturation"].default_value = 1.28
+    hsv_crease.inputs["Value"].default_value = 0.66
+
+    mix_ao = nt.nodes.new("ShaderNodeMix")
+    mix_ao.data_type = "RGBA"
+
+    # 2. Subcutaneous blood-tone mottling (breaks flat uniform CG skin)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    n_mottle = nt.nodes.new("ShaderNodeTexNoise")
+    n_mottle.inputs["Scale"].default_value = 18.0
+    n_mottle.inputs["Detail"].default_value = 3.5
+
+    hsv_mottle = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_mottle.inputs["Hue"].default_value = 0.490
+    hsv_mottle.inputs["Saturation"].default_value = 1.15
+    hsv_mottle.inputs["Value"].default_value = 0.94
+
+    mr_mottle = nt.nodes.new("ShaderNodeMapRange")
+    mr_mottle.clamp = True
+    mr_mottle.inputs["From Min"].default_value = 0.30
+    mr_mottle.inputs["From Max"].default_value = 0.72
+    mr_mottle.inputs["To Min"].default_value = 0.0
+    mr_mottle.inputs["To Max"].default_value = 0.26
+
+    mix_mottle = nt.nodes.new("ShaderNodeMix")
+    mix_mottle.data_type = "RGBA"
+
+    # 3. Very subtle dorsal cool-vein undertone (6% max weight)
+    n_vein = nt.nodes.new("ShaderNodeTexNoise")
+    n_vein.inputs["Scale"].default_value = 11.0
+    n_vein.inputs["Detail"].default_value = 4.0
+    mr_vein = nt.nodes.new("ShaderNodeMapRange")
+    mr_vein.clamp = True
+    mr_vein.inputs["From Min"].default_value = 0.56
+    mr_vein.inputs["From Max"].default_value = 0.78
+    mr_vein.inputs["To Min"].default_value = 0.0
+    mr_vein.inputs["To Max"].default_value = 0.065
+    hsv_vein = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_vein.inputs["Hue"].default_value = 0.525
+    hsv_vein.inputs["Saturation"].default_value = 0.92
+    hsv_vein.inputs["Value"].default_value = 0.90
+    mix_vein = nt.nodes.new("ShaderNodeMix")
+    mix_vein.data_type = "RGBA"
+
+    nt.links.new(src_socket, hsv_crease.inputs["Color"])
+    nt.links.new(ao.outputs["AO"], mix_ao.inputs["Factor"])
+    nt.links.new(hsv_crease.outputs["Color"], mix_ao.inputs["A"])
+    nt.links.new(src_socket, mix_ao.inputs["B"])
+
+    nt.links.new(tc.outputs["Object"], n_mottle.inputs["Vector"])
+    nt.links.new(n_mottle.outputs["Fac"], mr_mottle.inputs["Value"])
+    nt.links.new(mix_ao.outputs["Result"], hsv_mottle.inputs["Color"])
+    nt.links.new(mr_mottle.outputs["Result"], mix_mottle.inputs["Factor"])
+    nt.links.new(mix_ao.outputs["Result"], mix_mottle.inputs["A"])
+    nt.links.new(hsv_mottle.outputs["Color"], mix_mottle.inputs["B"])
+
+    nt.links.new(tc.outputs["Object"], n_vein.inputs["Vector"])
+    nt.links.new(n_vein.outputs["Fac"], mr_vein.inputs["Value"])
+    nt.links.new(mix_mottle.outputs["Result"], hsv_vein.inputs["Color"])
+    nt.links.new(mr_vein.outputs["Result"], mix_vein.inputs["Factor"])
+    nt.links.new(mix_mottle.outputs["Result"], mix_vein.inputs["A"])
+    nt.links.new(hsv_vein.outputs["Color"], mix_vein.inputs["B"])
+
+    nt.links.new(mix_vein.outputs["Result"], bc_inp)
+
+
+def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
+    """Upgrade MPFB2 East Asian skin & nails to Cycles RANDOM_WALK_SKIN + AO creases + mottling."""
+    upgraded_groups = set()
+    for slot in basemesh.material_slots:
+        mat = slot.material
+        if not mat or not mat.use_nodes:
+            continue
+        is_nail = ("nail" in mat.name.lower())
+        nt = mat.node_tree
+        grp_node = next((n for n in nt.nodes if n.type == "GROUP" and n.node_tree), None)
+
+        if is_nail and grp_node:
+            # Realistic keratin nail: glossy clearcoat, smooth nail plate, warm pink-peach lunula tint
+            if "Roughness" in grp_node.inputs:
+                grp_node.inputs["Roughness"].default_value = 0.14
+            if "Clearcoat" in grp_node.inputs:
+                grp_node.inputs["Clearcoat"].default_value = 0.90
+            if "Clearcoat Roughness" in grp_node.inputs:
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.06
+            if "Pore strength" in grp_node.inputs:
+                grp_node.inputs["Pore strength"].default_value = 0.015
+            if "SSS strength" in grp_node.inputs:
+                grp_node.inputs["SSS strength"].default_value = 0.30
+            if "colorMixIn" in grp_node.inputs:
+                grp_node.inputs["colorMixIn"].default_value = (0.95, 0.72, 0.68, 1.0)
+            if "colorMixInStrength" in grp_node.inputs:
+                grp_node.inputs["colorMixInStrength"].default_value = 0.32
+            continue
+
+        if grp_node:
+            # Fine-tune group inputs for Cycles East Asian skin
+            if "SSS strength" in grp_node.inputs:
+                grp_node.inputs["SSS strength"].default_value = 0.35
+            if "SSS radius scale" in grp_node.inputs:
+                grp_node.inputs["SSS radius scale"].default_value = 0.08
+            if "SSS radius R" in grp_node.inputs:
+                grp_node.inputs["SSS radius R"].default_value = 1.0
+            if "SSS radius G" in grp_node.inputs:
+                grp_node.inputs["SSS radius G"].default_value = 0.38
+            if "SSS radius B" in grp_node.inputs:
+                grp_node.inputs["SSS radius B"].default_value = 0.16
+            if "Clearcoat" in grp_node.inputs:
+                grp_node.inputs["Clearcoat"].default_value = 0.08
+            if "Clearcoat Roughness" in grp_node.inputs:
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.28
+
+            gnt = grp_node.node_tree
+            if gnt.name not in upgraded_groups:
+                for inner in gnt.nodes:
+                    if inner.type == "BSDF_PRINCIPLED":
+                        if hasattr(inner, "subsurface_method"):
+                            inner.subsurface_method = "RANDOM_WALK_SKIN"
+                        if "Subsurface Scale" in inner.inputs and not inner.inputs["Subsurface Scale"].is_linked:
+                            inner.inputs["Subsurface Scale"].default_value = 0.008
+                        if "Specular IOR Level" in inner.inputs and not inner.inputs["Specular IOR Level"].is_linked:
+                            inner.inputs["Specular IOR Level"].default_value = 0.45
+                        _enrich_bsdf_skin_base_color(gnt, inner)
+                upgraded_groups.add(gnt.name)
+    print(f"[Phase 2] Upgraded MPFB2 skin (RANDOM_WALK_SKIN + AO creases + mottling) & nails on {basemesh.name}.")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.2: Cloth Fabric Sheen & Sweater Hem Poke-Through Fix
+# ---------------------------------------------------------------------------
+def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
+    """Enable realistic Cycles fabric Sheen on clothing & tiny outward offset on knit sweaters."""
+    cnt = 0
+    for o in person_meshes:
+        if o == basemesh:
+            continue
+        lname = o.name.lower()
+        if any(k in lname for k in ("eye", "hair", "shoe", "acc_")):
+            continue
+        for slot in o.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes:
+                continue
+            for n in mat.node_tree.nodes:
+                if n.type == "BSDF_PRINCIPLED":
+                    is_pants = ("pant" in lname or "jean" in lname)
+                    if "Sheen Weight" in n.inputs:
+                        n.inputs["Sheen Weight"].default_value = 0.35 if is_pants else 0.72
+                    if "Sheen Roughness" in n.inputs:
+                        n.inputs["Sheen Roughness"].default_value = 0.52
+                    cnt += 1
+        # Prevent dark pants waistband poking through knit sweater waist hem
+        if "sweater" in lname and not any(m.name == "_Phase2_SweaterClearance" for m in o.modifiers):
+            disp = o.modifiers.new(name="_Phase2_SweaterClearance", type="DISPLACE")
+            disp.strength = 0.0025
+            disp.mid_level = 0.0
+    print(f"[Phase 2] Applied Cycles fabric Sheen on {cnt} clothing materials.")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.3: Fingertip Soft-Tissue Compression (Shrinkwrap Pad Flattening)
+# ---------------------------------------------------------------------------
+def setup_fingertip_soft_tissue_compression(basemesh):
+    """Create fingertip_pads vertex group & Shrinkwrap modifier (after Armature, before Subsurf)."""
+    vg_name = "fingertip_pads"
+    vg = basemesh.vertex_groups.get(vg_name)
+    if vg is None:
+        vg = basemesh.vertex_groups.new(name=vg_name)
+        tip_bones = {f"finger{fi}-3.R" for fi in (1, 2, 3, 4, 5)}
+        gi2name = {g.index: g.name for g in basemesh.vertex_groups}
+        n_added = 0
+        for v in basemesh.data.vertices:
+            w_tip = 0.0
+            for ge in v.groups:
+                if gi2name.get(ge.group) in tip_bones:
+                    w_tip += ge.weight
+            if w_tip > 0.35:
+                vg.add([v.index], min(1.0, w_tip), "REPLACE")
+                n_added += 1
+        print(f"[Phase 2] Built vertex group '{vg_name}' ({n_added} distal fingertip verts).")
+
+    mod = basemesh.modifiers.get("_Phase2_PadCompress")
+    if mod is None:
+        mod = basemesh.modifiers.new(name="_Phase2_PadCompress", type="SHRINKWRAP")
+        mod.wrap_method = "NEAREST_SURFACEPOINT"
+        mod.wrap_mode = "INSIDE"
+        mod.offset = -0.0005  # 0.5mm gentle soft-tissue flattening against bottle/box
+        mod.vertex_group = vg_name
+        mod.show_viewport = False
+        mod.show_render = False
+        # Place right before Subsurf so flattened flesh pad subdivides smoothly
+        sub_idx = next((i for i, m in enumerate(basemesh.modifiers) if m.type == "SUBSURF"), None)
+        if sub_idx is not None:
+            cur_idx = list(basemesh.modifiers).index(mod)
+            while cur_idx > sub_idx:
+                bpy.context.view_layer.objects.active = basemesh
+                bpy.ops.object.modifier_move_up(modifier=mod.name)
+                cur_idx -= 1
+    return mod
+
+
+def update_fingertip_compression(basemesh, target_obj):
+    """Enable soft-tissue fingertip compression targeting held product (disable on empty hand)."""
+    mod = basemesh.modifiers.get("_Phase2_PadCompress")
+    if mod is None:
+        return
+    if target_obj is not None:
+        mod.target = target_obj
+        mod.show_viewport = True
+        mod.show_render = True
+    else:
+        mod.target = None
+        mod.show_viewport = False
+        mod.show_render = False
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.4: Procedural Wrist Accessories Pool (Auto-Fitted to Wrist Ellipse!)
+# ---------------------------------------------------------------------------
+def _make_simple_mat(name, rgb, metallic=0.0, roughness=0.35, coat=0.0):
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = coat
+        bsdf.inputs["Coat Roughness"].default_value = 0.05
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def build_wrist_accessories_pool(rig, basemesh, person_id=100):
+    """Build 4 lightweight wrist accessories auto-fitted to THIS character's exact wrist cross-section.
+
+    Parented cleanly to rig bone 'lowerarm02.R' so accessories follow every 3D IK pose accurately!
+    Returns list of created accessory mesh objects.
+    """
+    import bmesh as _bmesh
+    import numpy as _np
+    from mathutils import Matrix
+
+    existing = [o for o in bpy.data.objects if o.name.startswith("Acc_Wrist_") and o.parent == rig]
+    if existing:
+        return existing
+
+    # Measure exact wrist cross-section right proximal to wrist.R head in wrist.R bone space
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    be = basemesh.evaluated_get(dg)
+    me = be.to_mesh()
+    M_wr = rig.matrix_world @ rig.pose.bones["wrist.R"].matrix
+    M_wr_inv = M_wr.inverted()
+    pts = []
+    for v in me.vertices:
+        pl = M_wr_inv @ (basemesh.matrix_world @ v.co)
+        if -0.036 <= pl.y <= -0.008 and (pl.x * pl.x + pl.z * pl.z) < 0.055 ** 2:
+            pts.append([pl.x, pl.y, pl.z])
+    be.to_mesh_clear()
+
+    if len(pts) >= 20:
+        pts = _np.array(pts)
+        cx = float(0.5 * (pts[:, 0].min() + pts[:, 0].max()))
+        cz = float(0.5 * (pts[:, 2].min() + pts[:, 2].max()))
+        rx = float(0.5 * (pts[:, 0].max() - pts[:, 0].min())) + 0.0018
+        rz = float(0.5 * (pts[:, 2].max() - pts[:, 2].min())) + 0.0018
+    else:
+        cx, cz, rx, rz = 0.0, 0.0, 0.024, 0.025
+
+    # Determine dorsal (back-of-hand) direction in wrist.R local space so watch face sits on TOP of wrist!
+    p_idx = rig.matrix_world @ rig.pose.bones["finger2-1.R"].head
+    p_pnk = rig.matrix_world @ rig.pose.bones["finger5-1.R"].head
+    p_w = rig.matrix_world @ rig.pose.bones["wrist.R"].head
+    p_f2tip = rig.matrix_world @ rig.pose.bones["finger2-3.R"].tail
+    hand_fwd = ((p_idx + p_pnk) * 0.5 - p_w).normalized()
+    radial = (p_idx - p_pnk).normalized()
+    palm_n = radial.cross(hand_fwd).normalized()
+    if (p_f2tip - p_idx).dot(palm_n) < 0:
+        palm_n = -palm_n
+    dorsal_loc = (M_wr_inv.to_3x3() @ (-palm_n)).normalized()
+    # Project dorsal onto XZ plane perpendicular to forearm Y axis
+    d_ang = math.atan2(dorsal_loc.z, dorsal_loc.x)
+    dx_d, dz_d = math.cos(d_ang), math.sin(d_ang)
+
+    # Convert wrist-local point to lowerarm02.R bone-local space (bone origin = tail of lowerarm02.R!)
+    M_la2 = rig.matrix_world @ rig.pose.bones["lowerarm02.R"].matrix
+    pb_la2 = rig.pose.bones["lowerarm02.R"]
+    # Blender bone-parenting uses the bone's tail as child origin -> offset by bone.length along local +Y
+    M_bone_child = M_la2 @ Matrix.Translation((0.0, pb_la2.length, 0.0))
+    M_wr_to_child = M_bone_child.inverted() @ M_wr
+
+    def _create_band_obj(name, y_center, band_w, band_t, mat_band, face_spec=None):
+        bm_o = _bmesh.new()
+        segs = 32
+        r_in_x, r_in_z = rx, rz
+        r_out_x, r_out_z = rx + band_t, rz + band_t
+        y0, y1 = y_center - band_w * 0.5, y_center + band_w * 0.5
+        ring_in0, ring_in1, ring_out0, ring_out1 = [], [], [], []
+        for i in range(segs):
+            a = 2.0 * math.pi * i / segs
+            ca, sa = math.cos(a), math.sin(a)
+            ring_in0.append(bm_o.verts.new((cx + r_in_x * ca, y0, cz + r_in_z * sa)))
+            ring_in1.append(bm_o.verts.new((cx + r_in_x * ca, y1, cz + r_in_z * sa)))
+            ring_out0.append(bm_o.verts.new((cx + r_out_x * ca, y0, cz + r_out_z * sa)))
+            ring_out1.append(bm_o.verts.new((cx + r_out_x * ca, y1, cz + r_out_z * sa)))
+        for i in range(segs):
+            j = (i + 1) % segs
+            bm_o.faces.new((ring_out0[i], ring_out0[j], ring_out1[j], ring_out1[i])).material_index = 0
+            bm_o.faces.new((ring_in0[j], ring_in0[i], ring_in1[i], ring_in1[j])).material_index = 0
+            bm_o.faces.new((ring_in0[i], ring_out0[i], ring_out0[j], ring_in0[j])).material_index = 0
+            bm_o.faces.new((ring_out1[i], ring_in1[i], ring_in1[j], ring_out1[j])).material_index = 0
+
+        mats = [mat_band]
+        if face_spec is not None:
+            # Build sleek watch/smartband case & glossy dial sitting squarely on dorsal wrist surface
+            r_surf = math.sqrt((rx * dx_d) ** 2 + (rz * dz_d) ** 2)
+            # Local basis on dorsal surface: normal=N_d, tangent_across=T_a, along_arm=Y
+            N_d = Vector((dx_d, 0.0, dz_d)).normalized()
+            Y_a = Vector((0.0, 1.0, 0.0))
+            T_a = Y_a.cross(N_d).normalized()
+            center_f = Vector((cx, y_center, cz)) + N_d * (r_surf + face_spec["h"] * 0.45)
+            R_f = Matrix((T_a, Y_a, N_d)).transposed().to_4x4()
+            M_f = Matrix.Translation(center_f) @ R_f
+
+            mats.append(face_spec["mat_case"])
+            mats.append(face_spec["mat_dial"])
+            if face_spec["shape"] == "rect":
+                ret = _bmesh.ops.create_cube(bm_o, size=1.0)
+                for v in ret["verts"]:
+                    v.co = M_f @ Vector((v.co.x * face_spec["w"], v.co.y * face_spec["l"], v.co.z * face_spec["h"]))
+                for f in bm_o.faces:
+                    if all(v in ret["verts"] for v in f.verts):
+                        # Top face (+N_d) is glass dial
+                        f.material_index = 2 if f.normal.dot(N_d) > 0.7 else 1
+            else:
+                ret = _bmesh.ops.create_cone(
+                    bm_o, cap_ends=True, cap_tris=False, segments=24,
+                    radius1=face_spec["r"], radius2=face_spec["r"] * 0.96, depth=face_spec["h"]
+                )
+                for v in ret["verts"]:
+                    v.co = M_f @ v.co
+                for f in bm_o.faces:
+                    if all(v in ret["verts"] for v in f.verts):
+                        f.material_index = 2 if f.normal.dot(N_d) > 0.7 else 1
+
+        # Transform all verts from wrist.R local space -> lowerarm02.R child space
+        _bmesh.ops.transform(bm_o, matrix=M_wr_to_child, verts=bm_o.verts)
+        mesh = bpy.data.meshes.new(name + "_Mesh")
+        bm_o.to_mesh(mesh)
+        bm_o.free()
+        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+        for m in mats:
+            mesh.materials.append(m)
+
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.parent = rig
+        obj.parent_type = "BONE"
+        obj.parent_bone = "lowerarm02.R"
+        obj.color = (person_id / 255.0, 0.0, 0.0, 1.0)
+        obj.hide_viewport = True
+        obj.hide_render = True
+        return obj
+
+    m_silicone = _make_simple_mat("_Acc_Silicone", (0.04, 0.04, 0.045), metallic=0.0, roughness=0.55)
+    m_oled = _make_simple_mat("_Acc_OLED", (0.015, 0.018, 0.025), metallic=0.1, roughness=0.04, coat=1.0)
+    m_steel = _make_simple_mat("_Acc_Steel", (0.76, 0.78, 0.80), metallic=0.92, roughness=0.22)
+    m_navy_dial = _make_simple_mat("_Acc_NavyDial", (0.03, 0.06, 0.14), metallic=0.2, roughness=0.06, coat=1.0)
+    m_leather = _make_simple_mat("_Acc_Leather", (0.14, 0.07, 0.04), metallic=0.0, roughness=0.52)
+    m_cream_dial = _make_simple_mat("_Acc_CreamDial", (0.82, 0.80, 0.75), metallic=0.05, roughness=0.08, coat=1.0)
+    m_hairtie = _make_simple_mat("_Acc_HairTie", (0.03, 0.03, 0.035), metallic=0.0, roughness=0.82)
+
+    objs = [
+        _create_band_obj(
+            "Acc_Wrist_Smartband", -0.024, 0.016, 0.0024, m_silicone,
+            {"shape": "rect", "w": 0.020, "l": 0.034, "h": 0.007, "mat_case": m_silicone, "mat_dial": m_oled},
+        ),
+        _create_band_obj(
+            "Acc_Wrist_WatchSilver", -0.024, 0.018, 0.0026, m_steel,
+            {"shape": "round", "r": 0.018, "h": 0.008, "mat_case": m_steel, "mat_dial": m_navy_dial},
+        ),
+        _create_band_obj(
+            "Acc_Wrist_WatchLeather", -0.024, 0.016, 0.0024, m_leather,
+            {"shape": "round", "r": 0.016, "h": 0.0075, "mat_case": m_steel, "mat_dial": m_cream_dial},
+        ),
+        _create_band_obj("Acc_Wrist_HairTie", -0.022, 0.006, 0.0032, m_hairtie, None),
+    ]
+    print(f"[Phase 2] Built {len(objs)} auto-fitted wrist accessories (wrist rx={rx*1000:.1f}mm, rz={rz*1000:.1f}mm).")
+    return objs
+
+
+def randomize_wrist_accessory(acc_objs, rng, prob=0.45):
+    """Randomly show at most one wrist accessory (prob=0.45), hiding the rest."""
+    for o in acc_objs:
+        o.hide_viewport = True
+        o.hide_render = True
+    if acc_objs and rng.random() < prob:
+        chosen = rng.choice(acc_objs)
+        chosen.hide_viewport = False
+        chosen.hide_render = False
+        return chosen.name
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Phase 2.5: Dynamic Customer Stance & Left-Arm Variation
+# ---------------------------------------------------------------------------
+def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng):
+    """Randomize customer standing position, torso lean/twist & left arm pose per frame.
+
+    Called BEFORE right-arm 2-Bone IK + ref_wrist_mat lock so the right hand grasp stays exact!
+    """
+    from mathutils import Quaternion
+
+    dx = rng.uniform(-0.055, 0.055)
+    dy = rng.uniform(-0.030, 0.030)
+    dyaw = math.radians(rng.uniform(-9.0, 9.0))
+    rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
+    rig.rotation_mode = "XYZ"
+    rig.rotation_euler = Euler((base_rot_euler.x, base_rot_euler.y, base_rot_euler.z + dyaw), "XYZ")
+
+    # Subtle natural torso & neck posture variation
+    stance_name = rng.choice(["relaxed_down", "forward_ready", "casual_side", "weight_left"])
+    q_out = dict(char_base_pose)
+
+    def _mul_euler(bn, rx, ry, rz):
+        if bn in q_out:
+            q0 = Quaternion(q_out[bn])
+            dq = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), "XYZ").to_quaternion()
+            qn = (q0 @ dq).normalized()
+            q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
+
+    _mul_euler("spine02", rng.uniform(-3.0, 4.0), rng.uniform(-5.0, 5.0), rng.uniform(-3.0, 3.0))
+    _mul_euler("spine03", rng.uniform(-3.0, 4.0), rng.uniform(-5.0, 5.0), rng.uniform(-3.0, 3.0))
+    _mul_euler("neck01", rng.uniform(-5.0, 6.0), rng.uniform(-7.0, 7.0), 0.0)
+
+    if stance_name == "relaxed_down":
+        _mul_euler("upperarm01.L", rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(-6, 6))
+        _mul_euler("lowerarm01.L", rng.uniform(-8, 10), 0.0, 0.0)
+    elif stance_name == "forward_ready":
+        _mul_euler("upperarm01.L", rng.uniform(-16, -6), rng.uniform(-4, 6), rng.uniform(-10, -2))
+        _mul_euler("lowerarm01.L", rng.uniform(-24, -10), 0.0, 0.0)
+    elif stance_name == "casual_side":
+        _mul_euler("upperarm01.L", rng.uniform(4, 12), rng.uniform(-6, 4), rng.uniform(4, 12))
+        _mul_euler("lowerarm01.L", rng.uniform(-14, -4), 0.0, 0.0)
+    elif stance_name == "weight_left":
+        _mul_euler("spine02", 2.0, -4.0, 4.0)
+        _mul_euler("upperarm01.L", rng.uniform(-10, 4), rng.uniform(-5, 5), rng.uniform(-4, 8))
+        _mul_euler("lowerarm01.L", rng.uniform(-18, -4), 0.0, 0.0)
+
+    return q_out, {"stance": stance_name, "dx_m": round(dx, 3), "dy_m": round(dy, 3), "dyaw_deg": round(math.degrees(dyaw), 1)}
+
+
+# ---------------------------------------------------------------------------
+# Phase 3.1: Blender Compositor Surveillance CCTV Optics (Zero-Warp Pixel-Exact!)
+# ---------------------------------------------------------------------------
+def setup_cctv_compositor_phase3(scene, fog_glow=True, dispersion=0.0035):
+    """Configure zero-warp surveillance camera optical bloom & subtle edge chromatic dispersion
+    using Blender 5.3 CompositorNodeTree (`scene.compositing_node_group` + `render.use_compositing`).
+
+    Uses distort=0.0 so YOLO/COCO instance masks & 16-bit depth maps remain 100.00% pixel-aligned!
+    Toggled ON strictly during render_rgb(), OFF during depth & Workbench mask passes.
+    """
+    ng = bpy.data.node_groups.get("_Synth_CCTV_Compositor")
+    if ng is None:
+        ng = bpy.data.node_groups.new("_Synth_CCTV_Compositor", "CompositorNodeTree")
+    ng.nodes.clear()
+    # Ensure Image output socket exists on CompositorNodeTree interface (Blender 5.0+)
+    has_out_sock = any(
+        getattr(item, "in_out", None) == "OUTPUT" and item.name == "Image"
+        for item in ng.interface.items_tree
+    )
+    if not has_out_sock:
+        ng.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+
+    rl = ng.nodes.new("CompositorNodeRLayers")
+    out = ng.nodes.new("NodeGroupOutput")
+    cur_sock = rl.outputs["Image"]
+
+    if fog_glow:
+        try:
+            gl = ng.nodes.new("CompositorNodeGlare")
+            if hasattr(gl, "glare_type"):
+                gl.glare_type = "FOG_GLOW"
+            if hasattr(gl, "quality"):
+                gl.quality = "MEDIUM"
+            if "Threshold" in gl.inputs:
+                gl.inputs["Threshold"].default_value = 2.2
+            elif hasattr(gl, "threshold"):
+                gl.threshold = 2.2
+            if "Strength" in gl.inputs:
+                gl.inputs["Strength"].default_value = 0.12
+            elif "Mix" in gl.inputs:
+                gl.inputs["Mix"].default_value = -0.88
+            elif hasattr(gl, "mix"):
+                gl.mix = -0.88
+            if "Size" in gl.inputs:
+                gl.inputs["Size"].default_value = 0.55 if gl.inputs["Size"].type == "VALUE" else 7
+            elif hasattr(gl, "size"):
+                gl.size = 7
+            ng.links.new(cur_sock, gl.inputs["Image"])
+            cur_sock = gl.outputs["Image"]
+        except Exception as e:
+            print(f"[Phase 3] Fog Glow skipped ({e})")
+
+    if dispersion and dispersion > 1e-5:
+        try:
+            ld = ng.nodes.new("CompositorNodeLensdist")
+            if "Distortion" in ld.inputs:
+                ld.inputs["Distortion"].default_value = 0.0  # zero geometric warp -> 100% GT alignment
+            elif "Distort" in ld.inputs:
+                ld.inputs["Distort"].default_value = 0.0
+            if "Dispersion" in ld.inputs:
+                ld.inputs["Dispersion"].default_value = float(dispersion)
+            ng.links.new(cur_sock, ld.inputs["Image"])
+            cur_sock = ld.outputs["Image"]
+        except Exception as e:
+            print(f"[Phase 3] Lens Dispersion skipped ({e})")
+
+    ng.links.new(cur_sock, out.inputs["Image"])
+    scene.compositing_node_group = ng
+    scene.render.use_compositing = False
+    print(f"[Phase 3] Configured Blender 5.3 CCTV Compositor (fog_glow={fog_glow}, dispersion={dispersion}).")
+    return True
+
+

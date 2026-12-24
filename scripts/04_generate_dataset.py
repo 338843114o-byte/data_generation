@@ -48,6 +48,12 @@ RES_Y = int(ARGS.get("res_y", 1080))
 SUBSURF_RENDER = int(ARGS.get("subsurf_render", 2 if ENGINE == "CYCLES" else 1))
 STORE_BOX_ENABLED = bool(ARGS.get("store_box", True))
 GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
+PHASE2_CHAR_REALISM = bool(ARGS.get("phase2_char_realism", True))
+WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.45))
+STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
+PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))
+MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.25 if ENGINE == "CYCLES" else 0.0))
+CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 
 # Hand/arm micro-jitter & 3D IK trajectory randomization
 FINGER_JITTER = float(ARGS.get("finger_jitter", 1.2))
@@ -154,6 +160,20 @@ SR.rebuild_glass_material(engine=ENGINE, edge_condensation=GLASS_CONDENSATION)
 if STORE_BOX_ENABLED:
     SR.build_convenience_store_box(floor_style="tile_light")
 
+# Apply Phase 2 East Asian character realism (RANDOM_WALK_SKIN + AO creases, cloth Sheen, pad compression, wrist accessories)
+ACC_OBJS = []
+if PHASE2_CHAR_REALISM:
+    SR.upgrade_character_skin_and_nails_phase2(bm, engine=ENGINE)
+    SR.upgrade_clothing_sheen_phase2(person_meshes, bm)
+    if PAD_COMPRESS_ENABLED:
+        SR.setup_fingertip_soft_tissue_compression(bm)
+    if WRIST_ACC_PROB > 0:
+        ACC_OBJS = SR.build_wrist_accessories_pool(rig, bm, person_id=PERSON_ID)
+        person_meshes = list(person_meshes) + ACC_OBJS
+
+RIG_BASE_LOC = rig.location.copy()
+RIG_BASE_ROT = rig.rotation_euler.copy()
+
 # Workbench object-ID colors (products=1..75, person=100, opaque cabinet/shelf/store occluders=0)
 for o in bpy.data.objects:
     if o.type == "MESH":
@@ -181,6 +201,9 @@ if ENGINE == "CYCLES":
 else:
     SR.apply_agx_color_management(sc, exposure=-0.45)
     print(f"Configured EEVEE, samples={SAMPLES} + AgX")
+
+CCTV_COMP_READY = SR.setup_cctv_compositor_phase3(sc, fog_glow=True, dispersion=0.0035) if CCTV_OPTICS_ENABLED else False
+sc.render.use_compositing = False  # enabled strictly during render_rgb() only!
 
 S = {
     "film_transparent": sc.render.film_transparent,
@@ -306,7 +329,7 @@ def render_depth_16bit(path):
             bg.inputs["Strength"].default_value = prev_bg_str
 
 
-def render_rgb(path):
+def render_rgb(path, motion_blur_shutter=0.0):
     if ENGINE == "CYCLES":
         sc.render.engine = "CYCLES"
         sc.cycles.samples = SAMPLES
@@ -322,9 +345,13 @@ def render_rgb(path):
         sc.cycles.transmission_bounces = 8
         sc.cycles.transparent_max_bounces = 8
         sc.cycles.sample_clamp_indirect = 10.0
+        sc.render.use_motion_blur = (motion_blur_shutter > 1e-4)
+        if sc.render.use_motion_blur:
+            sc.render.motion_blur_shutter = float(motion_blur_shutter)
     else:
         sc.render.engine = "BLENDER_EEVEE"
         sc.eevee.taa_render_samples = SAMPLES
+        sc.render.use_motion_blur = False
     sc.render.filepath = path
     sc.render.film_transparent = S["film_transparent"]
     sc.render.dither_intensity = S["dither"]
@@ -335,7 +362,10 @@ def render_rgb(path):
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
     sc.render.image_settings.color_depth = "8"
+    sc.render.use_compositing = bool(CCTV_COMP_READY)
     bpy.ops.render.render(write_still=True)
+    sc.render.use_compositing = False
+    sc.render.use_motion_blur = False
 
 
 def render_workbench_mask(path, visible_obj_names, include_occluders=True):
@@ -496,16 +526,32 @@ def main():
         t0 = time.time()
         is_empty = (sku is None)
 
-        # Randomize HDRI, store floor/warm ceiling, cabinet cool LEDs & camera
+        # Randomize HDRI, store floor/warm ceiling, cabinet cool LEDs, camera, wrist accessory & stance
         hdri_rec = randomize_hdri(rng)
         store_rec = SR.randomize_store_environment(rng) if STORE_BOX_ENABLED else {}
         light_rec = randomize_lights(rng)
         cam_rec = randomize_camera(rng)
+        acc_name = SR.randomize_wrist_accessory(ACC_OBJS, rng, prob=WRIST_ACC_PROB) if ACC_OBJS else None
+
+        if STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM:
+            cur_base_pose, stance_rec = SR.randomize_customer_stance_and_left_arm(
+                rig, RIG_BASE_LOC, RIG_BASE_ROT, CHAR_BASE_POSE, rng
+            )
+        else:
+            rig.location = RIG_BASE_LOC.copy()
+            rig.rotation_euler = RIG_BASE_ROT.copy()
+            cur_base_pose = CHAR_BASE_POSE
+            stance_rec = {}
+
+        if rig.animation_data:
+            rig.animation_data_clear()
+        sc.frame_set(1)
 
         if is_empty:
             # --- Hard Negative: Empty Hand Reaching Into Cabinet ---
+            SR.update_fingertip_compression(bm, None)
             hidden_shelf = randomize_shelf(rng, held_name=None)
-            q_empty = C.build_empty_hand_pose(CHAR_BASE_POSE, rng)
+            q_empty = C.build_empty_hand_pose(cur_base_pose, rng)
             C.apply_pose(rig, q_empty)
             ik_rec = {}
             if IK_TRAJ_ENABLED:
@@ -519,12 +565,12 @@ def main():
             rgb_path = os.path.join(IMG_DIR, f"rgb_{idx:04d}.png")
             mask_path = os.path.join(RAW_MASK_DIR, f"mask_{idx:04d}.png")
             depth_rel = None
-            render_rgb(rgb_path)
+            render_rgb(rgb_path, motion_blur_shutter=0.0)
             if EXPORT_DEPTH:
                 depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
                 render_depth_16bit(depth_path)
                 depth_rel = f"depth/depth_{idx:04d}.png"
-            vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes)
+            vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes if not o.hide_render)
             render_workbench_mask(mask_path, vis_targets)
 
             samples_meta.append({
@@ -539,8 +585,11 @@ def main():
                 "selected": None,
                 "grip": {"version": 5, "rig": "MPFB_default", "mode": "empty_hand_negative"},
                 "ik": ik_rec,
+                "stance": stance_rec,
+                "wrist_accessory": acc_name,
                 "shelf_hidden_count": len(hidden_shelf),
                 "hdri": hdri_rec,
+                "store_env": store_rec,
                 "lighting": light_rec,
                 "camera_jitter": cam_rec,
             })
@@ -560,19 +609,21 @@ def main():
 
         inst_name = rng.choice(inst_list)
         obj = bpy.data.objects[inst_name]
+        if obj.animation_data:
+            obj.animation_data_clear()
         hidden_shelf = randomize_shelf(rng, held_name=inst_name)
 
-        # 1) Build mode pose on top of THIS character's own standing/arm pose (preserving relative forearm roll!)
+        # 1) Build mode pose on top of THIS character's stance pose (preserving relative forearm roll!)
         mode_quats = {}
         for bn, qv in g["quats"].items():
-            if bn == "lowerarm01.R" and bn in BASE_POSE and bn in CHAR_BASE_POSE:
+            if bn == "lowerarm01.R" and bn in BASE_POSE and bn in cur_base_pose:
                 dq = Quaternion(BASE_POSE[bn]).inverted() @ Quaternion(qv)
-                qn = (Quaternion(CHAR_BASE_POSE[bn]) @ dq).normalized()
+                qn = (Quaternion(cur_base_pose[bn]) @ dq).normalized()
                 mode_quats[bn] = [qn.w, qn.x, qn.y, qn.z]
             else:
                 mode_quats[bn] = qv
 
-        q_clean = dict(CHAR_BASE_POSE)
+        q_clean = dict(cur_base_pose)
         q_clean.update(mode_quats)
         C.apply_pose(rig, q_clean)
         if "ref_wrist_mat" in g:
@@ -582,7 +633,7 @@ def main():
 
         # 2) Micro-jitter fingers (subtle, keeps contact intact)
         q_jit, jitter_rec = C.build_jittered_pose(
-            CHAR_BASE_POSE, mode_quats, rng,
+            cur_base_pose, mode_quats, rng,
             finger_jitter_deg=FINGER_JITTER,
             thumb_jitter_deg=THUMB_JITTER,
             arm_spec_deg=None,
@@ -591,6 +642,8 @@ def main():
 
         # 3) Solve 3D IK trajectory to move arm & wrist across the cabinet reaching zone!
         ik_rec = {}
+        wt = WRIST_BASE_POS.copy()
+        roll_d = ext_d = uln_d = 0.0
         if IK_TRAJ_ENABLED:
             wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(rng)
             w_actual = C.solve_arm_ik_to_wrist(
@@ -606,24 +659,57 @@ def main():
         M_wrist_final = C.wrist_world_matrix(rig).copy()
         delta_hand = M_wrist_final @ M_wrist_ref.inverted()
 
-        # 4) Rigidly place held object following delta_hand (zero relative slip!)
+        # 4) Rigidly place held object following delta_hand (zero relative slip!) + fingertip pad compression
         is_cyl = ("obj_quat" not in g)
         twist_deg = rng.uniform(-TWIST_RANGE, TWIST_RANGE) if is_cyl else 0.0
         orig_center = [float(x) for x in (base_mats[inst_name] @ Vector(g["c_loc"]))]
-        obj.matrix_world = C.product_matrix_from_grip(obj, g, twist_deg=twist_deg, delta=delta_hand)
+        M_obj_final = C.product_matrix_from_grip(obj, g, twist_deg=twist_deg, delta=delta_hand)
+        obj.matrix_world = M_obj_final
+        if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
+            SR.update_fingertip_compression(bm, obj)
         bpy.context.view_layer.update()
+
+        # 4b) Optional realistic 3D reaching Motion Blur (keyframes frame 0 -> 1 -> 2, renders exact frame 1!)
+        mb_shutter = 0.0
+        if MOTION_BLUR_PROB > 0 and ENGINE == "CYCLES" and rng.random() < MOTION_BLUR_PROB:
+            mb_shutter = round(rng.uniform(0.20, 0.38), 3)
+            vel = Vector((rng.uniform(-0.014, 0.014), rng.uniform(-0.022, 0.010), rng.uniform(-0.012, 0.012)))
+            arm_kfs = ("upperarm01.R", "lowerarm01.R", "lowerarm02.R", "wrist.R")
+            q_mid = {bn: rig.pose.bones[bn].rotation_quaternion.copy() for bn in arm_kfs}
+            for f_idx, sgn in ((0, -1.0), (1, 0.0), (2, 1.0)):
+                sc.frame_set(f_idx)
+                if sgn == 0.0:
+                    for bn in arm_kfs:
+                        rig.pose.bones[bn].rotation_quaternion = q_mid[bn]
+                    obj.matrix_world = M_obj_final
+                else:
+                    C.apply_pose(rig, q_jit)
+                    C.solve_arm_ik_to_wrist(
+                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d
+                    )
+                    M_w_f = C.wrist_world_matrix(rig).copy()
+                    obj.matrix_world = C.product_matrix_from_grip(obj, g, twist_deg=twist_deg, delta=M_w_f @ M_wrist_ref.inverted())
+                for bn in arm_kfs:
+                    rig.pose.bones[bn].keyframe_insert(data_path="rotation_quaternion", frame=f_idx)
+                obj.keyframe_insert(data_path="location", frame=f_idx)
+                obj.keyframe_insert(data_path="rotation_euler", frame=f_idx)
+            sc.frame_set(1)
+            bpy.context.view_layer.update()
 
         # 5) Render RGB + Optional 16-bit Depth + Instance Mask + Optional Amodal Held-Only Mask
         rgb_path = os.path.join(IMG_DIR, f"rgb_{idx:04d}.png")
         mask_path = os.path.join(RAW_MASK_DIR, f"mask_{idx:04d}.png")
         depth_rel = None
         amodal_rel = None
-        render_rgb(rgb_path)
+        render_rgb(rgb_path, motion_blur_shutter=mb_shutter)
+        if obj.animation_data:
+            obj.animation_data_clear()
+            obj.matrix_world = M_obj_final
         if EXPORT_DEPTH:
             depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
             render_depth_16bit(depth_path)
             depth_rel = f"depth/depth_{idx:04d}.png"
-        vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes)
+        vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes if not o.hide_render)
         render_workbench_mask(mask_path, vis_targets)
 
         if RENDER_AMODAL:
@@ -658,6 +744,9 @@ def main():
                 "twist_deg": float(twist_deg),
             },
             "ik": ik_rec,
+            "stance": stance_rec,
+            "wrist_accessory": acc_name,
+            "motion_blur_shutter": mb_shutter,
             "jitter": jitter_rec,
             "shelf_hidden_count": len(hidden_shelf),
             "hdri": hdri_rec,
@@ -665,7 +754,10 @@ def main():
             "lighting": light_rec,
             "camera_jitter": cam_rec,
         })
-        print(f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) {sku} [{mode_name}] ({inst_name}) hidden_shelf={len(hidden_shelf)} done in {time.time()-t0:.1f}s")
+        print(
+            f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) {sku} [{mode_name}] ({inst_name}) "
+            f"acc={acc_name} mb={mb_shutter} done in {time.time()-t0:.1f}s"
+        )
 
     # Restore baseline camera & lights
     if main_cam and base_cam_mat:
