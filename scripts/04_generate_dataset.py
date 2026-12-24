@@ -64,17 +64,24 @@ SHELF_DROPOUT_RANGE = ARGS.get("shelf_dropout", [0.10, 0.35])  # hide 10-35% of 
 SHELF_POS_JITTER_M = float(ARGS.get("shelf_pos_jitter_m", 0.008))
 SHELF_YAW_JITTER_DEG = float(ARGS.get("shelf_yaw_jitter_deg", 14.0))
 LIGHT_RAND_ENABLED = bool(ARGS.get("light_rand", True))
+HDRI_RAND_ENABLED = bool(ARGS.get("hdri_rand", True))
+HDRI_DIR = ARGS.get("hdri_dir", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "assets", "hdris")))
 CAM_JITTER_DEG = float(ARGS.get("cam_jitter_deg", 1.2))
 CAM_JITTER_M = float(ARGS.get("cam_jitter_m", 0.006))
 RENDER_AMODAL = bool(ARGS.get("amodal_mask", True))
+EXPORT_DEPTH = bool(ARGS.get("export_depth", True))
+DEPTH_RANGE_M = ARGS.get("depth_range_m", [0.25, 3.0])  # ControlNet inverse depth: 0.25m->white, 3.0m->black
 
 IMG_DIR = os.path.join(OUT_DIR, "images")
+DEPTH_DIR = os.path.join(OUT_DIR, "depth")
 RAW_MASK_DIR = os.path.join(OUT_DIR, "_raw_masks")
 RAW_AMODAL_DIR = os.path.join(OUT_DIR, "_raw_amodal")
 os.makedirs(IMG_DIR, exist_ok=True)
 os.makedirs(RAW_MASK_DIR, exist_ok=True)
 if RENDER_AMODAL:
     os.makedirs(RAW_AMODAL_DIR, exist_ok=True)
+if EXPORT_DEPTH:
+    os.makedirs(DEPTH_DIR, exist_ok=True)
 
 grips_data = json.load(open(GRIPS_FILE, encoding="utf-8"))
 BASE_POSE = grips_data["base_pose"]
@@ -178,6 +185,120 @@ S = {
     "exposure": sc.view_settings.exposure,
     "gamma": sc.view_settings.gamma,
 }
+
+
+# Hide broken grey photogrammetry shards if still visible in base blend
+for _bg_nm in ("Object_2", "Object_3", "Object_4"):
+    _bgo = bpy.data.objects.get(_bg_nm)
+    if _bgo:
+        _bgo.hide_render = True
+        _bgo.hide_viewport = True
+
+# Discover CC0 indoor HDRIs
+HDRI_FILES = []
+if HDRI_RAND_ENABLED and os.path.isdir(HDRI_DIR):
+    HDRI_FILES = sorted(
+        os.path.join(HDRI_DIR, f) for f in os.listdir(HDRI_DIR)
+        if f.lower().endswith((".hdr", ".exr"))
+    )
+    print(f"Loaded {len(HDRI_FILES)} indoor HDRIs for environment randomization.")
+
+
+def get_or_create_depth_material():
+    """Create a ControlNet-ready inverse depth override material (near=white, far=black)."""
+    mat = bpy.data.materials.get("_Synth_Depth_Override")
+    if mat is None:
+        mat = bpy.data.materials.new("_Synth_Depth_Override")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    cd = nt.nodes.new("ShaderNodeCameraData")
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.clamp = True
+    mr.inputs["From Min"].default_value = float(DEPTH_RANGE_M[0])
+    mr.inputs["From Max"].default_value = float(DEPTH_RANGE_M[1])
+    mr.inputs["To Min"].default_value = 1.0
+    mr.inputs["To Max"].default_value = 0.0
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Strength"].default_value = 1.0
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(cd.outputs["View Z Depth"], mr.inputs["Value"])
+    nt.links.new(mr.outputs["Result"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+DEPTH_MAT = get_or_create_depth_material() if EXPORT_DEPTH else None
+GLASS_NAMES = {"右侧玻璃门白模", "左侧玻璃门白模"}
+
+
+def randomize_hdri(rng):
+    """Randomly pick a CC0 indoor HDRI + Z-rotation + exposure strength."""
+    if not HDRI_FILES:
+        return {}
+    hp = rng.choice(HDRI_FILES)
+    rot_deg = rng.uniform(0.0, 360.0)
+    strength = rng.uniform(0.55, 1.15)
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("World")
+    w = sc.world
+    w.use_nodes = True
+    nt = w.node_tree
+    mp = nt.nodes.get("HDRI_Mapping")
+    env = nt.nodes.get("HDRI_EnvTex")
+    bg = nt.nodes.get("HDRI_Background")
+    if not (mp and env and bg):
+        nt.nodes.clear()
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        mp = nt.nodes.new("ShaderNodeMapping"); mp.name = "HDRI_Mapping"
+        env = nt.nodes.new("ShaderNodeTexEnvironment"); env.name = "HDRI_EnvTex"
+        bg = nt.nodes.new("ShaderNodeBackground"); bg.name = "HDRI_Background"
+        out = nt.nodes.new("ShaderNodeOutputWorld")
+        nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+        nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+        nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    env.image = bpy.data.images.load(hp, check_existing=True)
+    mp.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(rot_deg))
+    bg.inputs["Strength"].default_value = strength
+    return {"hdri": os.path.basename(hp), "rot_z_deg": round(rot_deg, 1), "strength": round(strength, 2)}
+
+
+def render_depth_16bit(path):
+    """Render 16-bit ControlNet-ready inverse depth PNG (hiding transparent glass panes so hand/shelf depth is crisp)."""
+    vl = bpy.context.view_layer
+    prev_override = vl.material_override
+    prev_glass = {nm: bpy.data.objects[nm].hide_render for nm in GLASS_NAMES if nm in bpy.data.objects}
+    for nm in prev_glass:
+        bpy.data.objects[nm].hide_render = True
+    # Pure black world background (depth = far = 0)
+    prev_bg_str = None
+    if sc.world and sc.world.use_nodes:
+        bg = sc.world.node_tree.nodes.get("HDRI_Background") or next((n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND"), None)
+        if bg:
+            prev_bg_str = bg.inputs["Strength"].default_value
+            bg.inputs["Strength"].default_value = 0.0
+    vl.material_override = DEPTH_MAT
+    sc.render.engine = "BLENDER_EEVEE"
+    sc.eevee.taa_render_samples = 1
+    sc.render.film_transparent = False
+    sc.render.dither_intensity = 0.0
+    sc.view_settings.view_transform = "Raw"
+    sc.view_settings.look = "None"
+    sc.view_settings.exposure = 0.0
+    sc.view_settings.gamma = 1.0
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "BW"
+    sc.render.image_settings.color_depth = "16"
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    vl.material_override = prev_override
+    for nm, hv in prev_glass.items():
+        bpy.data.objects[nm].hide_render = hv
+    if prev_bg_str is not None and sc.world and sc.world.use_nodes:
+        bg = sc.world.node_tree.nodes.get("HDRI_Background") or next((n for n in sc.world.node_tree.nodes if n.type == "BACKGROUND"), None)
+        if bg:
+            bg.inputs["Strength"].default_value = prev_bg_str
 
 
 def render_rgb(path):
@@ -348,7 +469,8 @@ def main():
         t0 = time.time()
         is_empty = (sku is None)
 
-        # Randomize lights & camera
+        # Randomize HDRI, lights & camera
+        hdri_rec = randomize_hdri(rng)
         light_rec = randomize_lights(rng)
         cam_rec = randomize_camera(rng)
 
@@ -368,7 +490,12 @@ def main():
 
             rgb_path = os.path.join(IMG_DIR, f"rgb_{idx:04d}.png")
             mask_path = os.path.join(RAW_MASK_DIR, f"mask_{idx:04d}.png")
+            depth_rel = None
             render_rgb(rgb_path)
+            if EXPORT_DEPTH:
+                depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
+                render_depth_16bit(depth_path)
+                depth_rel = f"depth/depth_{idx:04d}.png"
             vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes)
             render_workbench_mask(mask_path, vis_targets)
 
@@ -377,12 +504,14 @@ def main():
                 "seed": SEED + idx,
                 "is_empty_hand": True,
                 "rgb": f"images/rgb_{idx:04d}.png",
+                "depth": depth_rel,
                 "mask_raw": f"_raw_masks/mask_{idx:04d}.png",
                 "mask_amodal_raw": None,
                 "selected": None,
                 "grip": {"version": 5, "rig": "MPFB_default", "mode": "empty_hand_negative"},
                 "ik": ik_rec,
                 "shelf_hidden_count": len(hidden_shelf),
+                "hdri": hdri_rec,
                 "lighting": light_rec,
                 "camera_jitter": cam_rec,
             })
@@ -443,11 +572,16 @@ def main():
         obj.matrix_world = C.product_matrix_from_grip(obj, g, twist_deg=twist_deg, delta=delta_hand)
         bpy.context.view_layer.update()
 
-        # 5) Render RGB + Instance Mask + Optional Amodal Held-Only Mask
+        # 5) Render RGB + Optional 16-bit Depth + Instance Mask + Optional Amodal Held-Only Mask
         rgb_path = os.path.join(IMG_DIR, f"rgb_{idx:04d}.png")
         mask_path = os.path.join(RAW_MASK_DIR, f"mask_{idx:04d}.png")
+        depth_rel = None
         amodal_rel = None
         render_rgb(rgb_path)
+        if EXPORT_DEPTH:
+            depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
+            render_depth_16bit(depth_path)
+            depth_rel = f"depth/depth_{idx:04d}.png"
         vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes)
         render_workbench_mask(mask_path, vis_targets)
 
@@ -461,6 +595,7 @@ def main():
             "seed": SEED + idx,
             "is_empty_hand": False,
             "rgb": f"images/rgb_{idx:04d}.png",
+            "depth": depth_rel,
             "mask_raw": f"_raw_masks/mask_{idx:04d}.png",
             "mask_amodal_raw": amodal_rel,
             "selected": {
@@ -483,6 +618,7 @@ def main():
             "ik": ik_rec,
             "jitter": jitter_rec,
             "shelf_hidden_count": len(hidden_shelf),
+            "hdri": hdri_rec,
             "lighting": light_rec,
             "camera_jitter": cam_rec,
         })

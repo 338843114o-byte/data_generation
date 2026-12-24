@@ -10,7 +10,8 @@
 mpfb2_v3/
 ├─ README.md                                  # 项目文档与运行指南
 ├─ assets/
-│  └─ Vending_MPFB2_人物底座.blend            # MPFB2 写实人物底座场景（已保留原售货柜与 75 个商品）
+│  ├─ Vending_MPFB2_人物底座.blend            # MPFB2 写实人物底座场景（已升级皮肤/指甲材质、去除破面背景、接入室内 HDRI）
+│  └─ hdris/                                  # 4 张 CC0 真实室内商场/门店 HDRI（Poly Haven）
 ├─ configs/
 │  └─ sku_grips_v5.json                       # 全部 18 类商品 × 39 套多姿态物理握持库（含 DQ 审计指标）
 ├─ scripts/
@@ -69,6 +70,8 @@ python "$dir\scripts\05_postprocess.py" $out --min-vis 0.15 --isp
 - `empty_hand_ratio`：默认 `0.12`（12% 空手伸入负样本，降低上线误报）
 - `shelf_dropout`：默认 `[0.10, 0.35]`（每帧随机隐藏 10%–35% 非手持货架商品，模拟动态缺货）
 - `light_rand`：默认 `true`（随机调整灯带亮度 0.72–1.35× 与色温 3600K–6500K）
+- `hdri_rand`：默认 `true`（自动轮换 `assets/hdris/` 下 4 张 CC0 室内门店 HDRI，随机 Z 轴旋转 0–360° 与环境光强度，彻底替代原灰色破面背景）
+- `export_depth`：默认 `true`（额外导出 `depth/depth_XXXX.png` 16-bit ControlNet 逆深度图，渲染时自动隐藏透明玻璃门，供后续 AI Sim2Real 写实精修直接使用）
 - `amodal_mask`：默认 `true`（自动渲染无遮挡 Mask，在 `samples.json` 与 `coco.json` 中输出精确可见率 `visibility_ratio` 与完整框 `amodal_bbox`）
 - `05_postprocess.py` 参数：`--min-vis 0.15`（标记可见率低于 15% 的极端遮挡样本）、`--isp`（额外输出 `images_isp/` 模拟真实监控相机曝光/轻微模糊/传感器噪声/JPEG 压缩）
 

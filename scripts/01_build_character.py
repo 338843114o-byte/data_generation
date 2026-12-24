@@ -84,22 +84,129 @@ def tint_material(obj, rgb, roughness=None):
                 r_in.default_value = roughness
 
 
+def hide_broken_background():
+    """Hide broken photogrammetry background shards (Object_2/3/4) so real indoor HDRIs provide clean environment."""
+    hid = 0
+    for nm in ("Object_2", "Object_3", "Object_4"):
+        o = bpy.data.objects.get(nm)
+        if o:
+            o.hide_viewport = True
+            o.hide_render = True
+            hid += 1
+    if hid:
+        print(f"Hid {hid} broken grey background shards (Object_2/3/4).")
+
+
+def setup_hdri_world(hdri_path=None, rot_z_deg=0.0, strength=0.85):
+    """Configure Blender World shader with a CC0 indoor HDRI (Mapping Z-rotation + Environment Texture)."""
+    if hdri_path is None:
+        hdir = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "assets", "hdris"))
+        default_hdr = os.path.join(hdir, "gear_store_2k.hdr")
+        if os.path.exists(default_hdr):
+            hdri_path = default_hdr
+    if not hdri_path or not os.path.exists(hdri_path):
+        print("[WARN] No HDRI file found; keeping existing World.")
+        return
+    sc = bpy.context.scene
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("World")
+    w = sc.world
+    w.use_nodes = True
+    nt = w.node_tree
+    nt.nodes.clear()
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.name = "HDRI_Mapping"
+    mp.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(rot_z_deg))
+    env = nt.nodes.new("ShaderNodeTexEnvironment")
+    env.name = "HDRI_EnvTex"
+    env.image = bpy.data.images.load(hdri_path, check_existing=True)
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.name = "HDRI_Background"
+    bg.inputs["Strength"].default_value = strength
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+    nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    print(f"Configured World HDRI: {os.path.basename(hdri_path)} (rotZ={rot_z_deg:.0f} deg, strength={strength:.2f})")
+
+
 def tune_skin_material(basemesh):
-    """Ensure realistic skin shading under EEVEE (avoid plastic shine or dark SSS)."""
+    """Upgrade MPFB2 ENHANCED_SSS skin + dedicated glossy keratin fingernails inside the MPFB2 shader group."""
     for slot in basemesh.material_slots:
         mat = slot.material
         if not mat or not mat.use_nodes:
             continue
-        for node in mat.node_tree.nodes:
-            if node.type == "BSDF_PRINCIPLED":
-                if "Roughness" in node.inputs and not node.inputs["Roughness"].is_linked:
-                    node.inputs["Roughness"].default_value = 0.48
-                if "Specular IOR Level" in node.inputs and not node.inputs["Specular IOR Level"].is_linked:
-                    node.inputs["Specular IOR Level"].default_value = 0.35
-                if "Subsurface Weight" in node.inputs and not node.inputs["Subsurface Weight"].is_linked:
-                    node.inputs["Subsurface Weight"].default_value = 0.18
-                if "Subsurface Scale" in node.inputs and not node.inputs["Subsurface Scale"].is_linked:
-                    node.inputs["Subsurface Scale"].default_value = 0.008
+        is_nail = ("nail" in mat.name.lower())
+        nt = mat.node_tree
+        grp_node = next((n for n in nt.nodes if n.type == "GROUP" and n.node_tree), None)
+
+        if is_nail and grp_node:
+            # Dedicated glossy realistic keratin fingernail look (pink-peach translucent, high clearcoat, smooth)
+            if "Roughness" in grp_node.inputs:
+                grp_node.inputs["Roughness"].default_value = 0.16
+            if "Clearcoat" in grp_node.inputs:
+                grp_node.inputs["Clearcoat"].default_value = 0.85
+            if "Clearcoat Roughness" in grp_node.inputs:
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.08
+            if "Pore strength" in grp_node.inputs:
+                grp_node.inputs["Pore strength"].default_value = 0.02
+            if "colorMixIn" in grp_node.inputs:
+                grp_node.inputs["colorMixIn"].default_value = (0.94, 0.70, 0.65, 1.0)
+            if "colorMixInStrength" in grp_node.inputs:
+                grp_node.inputs["colorMixInStrength"].default_value = 0.28
+            if "SSS strength" in grp_node.inputs:
+                grp_node.inputs["SSS strength"].default_value = 0.28
+            continue
+
+        if grp_node:
+            # Body skin: micro-roughness variation + finer pores + warmer realistic SSS + reduced plastic coat
+            if "Pore scale" in grp_node.inputs:
+                grp_node.inputs["Pore scale"].default_value = 1400.0
+            if "Pore detail" in grp_node.inputs:
+                grp_node.inputs["Pore detail"].default_value = 4.0
+            if "Pore strength" in grp_node.inputs:
+                grp_node.inputs["Pore strength"].default_value = 0.28
+            if "Clearcoat" in grp_node.inputs:
+                grp_node.inputs["Clearcoat"].default_value = 0.04
+            if "Clearcoat Roughness" in grp_node.inputs:
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.35
+            if "SSS strength" in grp_node.inputs:
+                grp_node.inputs["SSS strength"].default_value = 0.34
+            if "SSS radius scale" in grp_node.inputs:
+                grp_node.inputs["SSS radius scale"].default_value = 0.12
+            if "SSS radius R" in grp_node.inputs:
+                grp_node.inputs["SSS radius R"].default_value = 1.0
+            if "SSS radius G" in grp_node.inputs:
+                grp_node.inputs["SSS radius G"].default_value = 0.24
+            if "SSS radius B" in grp_node.inputs:
+                grp_node.inputs["SSS radius B"].default_value = 0.14
+
+            # Inject procedural micro-variation roughness into Roughness input (breaks flat CG plastic shine!)
+            if "Roughness" in grp_node.inputs and not grp_node.inputs["Roughness"].is_linked:
+                tc = nt.nodes.new("ShaderNodeTexCoord")
+                ns = nt.nodes.new("ShaderNodeTexNoise")
+                ns.inputs["Scale"].default_value = 55.0
+                ns.inputs["Detail"].default_value = 6.0
+                ns.inputs["Roughness"].default_value = 0.60
+                mr = nt.nodes.new("ShaderNodeMapRange")
+                mr.inputs["From Min"].default_value = 0.25
+                mr.inputs["From Max"].default_value = 0.75
+                mr.inputs["To Min"].default_value = 0.36
+                mr.inputs["To Max"].default_value = 0.56
+                nt.links.new(tc.outputs["Object"], ns.inputs["Vector"])
+                nt.links.new(ns.outputs["Fac"], mr.inputs["Value"])
+                nt.links.new(mr.outputs["Result"], grp_node.inputs["Roughness"])
+
+            # Tune inner Principled BSDF Specular IOR & Subsurface Scale once
+            gnt = grp_node.node_tree
+            for inner in gnt.nodes:
+                if inner.type == "BSDF_PRINCIPLED":
+                    if "Specular IOR Level" in inner.inputs and not inner.inputs["Specular IOR Level"].is_linked:
+                        inner.inputs["Specular IOR Level"].default_value = 0.36
+                    if "Subsurface Scale" in inner.inputs and not inner.inputs["Subsurface Scale"].is_linked:
+                        inner.inputs["Subsurface Scale"].default_value = 0.006
 
 
 def smooth_and_subdivide(obj, levels=1, render_levels=2, add_subsurf=True):
@@ -433,6 +540,8 @@ def apply_natural_pre_grip_right_hand(rig):
 
 def main():
     hide_old_character()
+    hide_broken_background()
+    setup_hdri_world(ARGS.get("hdri", None), float(ARGS.get("hdri_rot_deg", 25.0)), float(ARGS.get("hdri_strength", 0.85)))
     rig, basemesh, clothes = create_mpfb_character()
 
     # Place MPFB2 character at the exact customer standing position & facing angle of A_Pose_Rig.001
