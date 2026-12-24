@@ -35,6 +35,27 @@ OUT_BLEND = ARGS.get("out_blend", os.path.abspath(os.path.join(SCRIPT_DIR, "..",
 AssetService.update_all_asset_lists()
 
 
+def remove_existing_mpfb_character():
+    """Remove any pre-existing MPFB_Rig / MPFB_Human & child clothes/hair/eyes so this script
+    can run cleanly directly on assets/Vending_MPFB2_人物底座.blend (100% self-contained on Linux!)."""
+    old_rig = bpy.data.objects.get("MPFB_Rig")
+    to_remove = []
+    if old_rig is not None:
+        for o in list(bpy.data.objects):
+            if o == old_rig or o.parent == old_rig:
+                to_remove.append(o)
+    else:
+        for nm in ("MPFB_Human",):
+            o = bpy.data.objects.get(nm)
+            if o is not None:
+                to_remove.append(o)
+    if to_remove:
+        for o in to_remove:
+            bpy.data.objects.remove(o, do_unlink=True)
+        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+        print(f"Removed {len(to_remove)} existing MPFB2 character objects for clean rebuild.")
+
+
 def hide_old_character():
     """Hide original A_Pose_Male / A_Pose_Rig.001 / old held cola non-destructively."""
     old_arm = bpy.data.objects.get("A_Pose_Rig.001")
@@ -543,6 +564,7 @@ def apply_natural_pre_grip_right_hand(rig):
 
 
 def main():
+    remove_existing_mpfb_character()
     hide_old_character()
     hide_broken_background()
     setup_hdri_world(ARGS.get("hdri", None), float(ARGS.get("hdri_rot_deg", 25.0)), float(ARGS.get("hdri_strength", 0.85)))

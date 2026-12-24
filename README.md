@@ -127,7 +127,34 @@ $env:V5_PREV_ARGS = '{"pairs":[["水溶C100","cyl_top_cap_claw"],["魔法士","p
 
 ---
 
-## 4. 环境依赖说明
+## 4. Linux RTX 4090 服务器一键部署与开跑指南
+
+本仓库已实现 **Windows / Linux 全跨平台自包含**：`02_randomize_characters.py` 默认直接基于仓库自带的 `assets/Vending_MPFB2_人物底座.blend` 重建 6 位黄种人角色，**无需从本机额外上传任何大 `.blend` 文件**。
+
+```bash
+# 1. 拉取仓库与 Git LFS 资产（.blend 与 4 张 2K 室内 HDRI）
+git clone https://github.com/338843114o-byte/data_generation.git
+cd data_generation
+git lfs pull
+
+# 2. 一键安装 Blender 5.3 Linux、MPFB2 + 5 套 CC0 资产包与 Python/Diffusers 依赖
+bash scripts/linux_setup_4090.sh
+
+# 3A. 单卡 RTX 4090 开跑（500 张 1080p Cycles OptiX 64 spp + SDXL Depth/Canny 双控精修，约 50-80 分钟）
+N=500 SAMPLES=64 GPUS=0 RUN_AI_REFINE=1 bash scripts/linux_run_4090.sh
+
+# 3B. 多卡 RTX 4090 并行（如 4 卡各自跑 500 张 = 2,000 张，约 1 小时完成）
+N=500 SAMPLES=64 GPUS=0,1,2,3 RUN_AI_REFINE=1 bash scripts/linux_run_4090.sh
+
+# 3C. 快速 720p 纯 Cycles 跑法（跳过 AI 精修，单卡 4090 500 张约 15-25 分钟，显存 < 5.5 GB）
+N=500 RES_X=1280 RES_Y=720 SAMPLES=48 GPUS=0 RUN_AI_REFINE=0 bash scripts/linux_run_4090.sh
+```
+
+> **国内服务器提示**：`linux_run_4090.sh` 默认已设 `HF_ENDPOINT=https://hf-mirror.com` 加速拉取 SDXL / ControlNet 权重；若服务器无法联网装 MPFB2 资产包，可直接将 Windows 下 `%APPDATA%\Blender Foundation\Blender\5.3\extensions\.user\blender_org\mpfb\data` 打包拷到 Linux `~/.config/blender/5.3/extensions/.user/blender_org/mpfb/data`（或先传 `SINGLE_BASE=1` 仅用默认底座直接开跑）。
+
+---
+
+## 5. 环境依赖说明
 
 - **Blender 5.3.0** + 官方扩展 **MPFB2**（已安装启用）
 - 已导入的 5 套 MakeHuman **CC0** 资产包：`makehuman_system_assets`、`skins01`、`hands01`、`shirts01`、`pants01`

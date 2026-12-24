@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Production launcher for Linux RTX 4090 (supports single-GPU or multi-GPU parallel sharding)
+#
+# Examples:
+#   # Single 4090 — 500 frames @ 1080p Cycles OptiX 64 spp + Phase 3 SDXL Dual-CN AI Refine:
+#   N=500 SAMPLES=64 GPUS=0 RUN_AI_REFINE=1 bash scripts/linux_run_4090.sh
+#
+#   # 4x RTX 4090 parallel — 2000 frames total (500 per GPU) in ~1 hour:
+#   N=500 SAMPLES=64 GPUS=0,1,2,3 RUN_AI_REFINE=1 bash scripts/linux_run_4090.sh
+#
+#   # Fast 720p Cycles-only run (skip AI refine):
+#   N=500 RES_X=1280 RES_Y=720 SAMPLES=48 GPUS=0 RUN_AI_REFINE=0 bash scripts/linux_run_4090.sh
+
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+# Configurable parameters (override via env)
+N="${N:-500}"                          # Samples PER GPU
+SAMPLES="${SAMPLES:-64}"               # Cycles OptiX samples (64-96 recommended on 4090)
+ENGINE="${ENGINE:-CYCLES}"             # CYCLES (OptiX) or EEVEE
+RES_X="${RES_X:-1920}"
+RES_Y="${RES_Y:-1080}"
+SEED_BASE="${SEED_BASE:-20261224}"
+OUT_PREFIX="${OUT_PREFIX:-output_4090}"
+GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
+SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
+RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 SDXL Depth+Canny AI refinement
+DENOISE="${DENOISE:-0.36}"
+AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
+
+# Mainland China HuggingFace mirror (override with HF_ENDPOINT=https://huggingface.co if outside China)
+export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+
+# Auto-detect Blender if BLENDER_EXE not explicitly set
+if [ -z "${BLENDER_EXE:-}" ]; then
+  if command -v blender >/dev/null 2>&1; then
+    export BLENDER_EXE="$(command -v blender)"
+  elif [ -x "$HOME/opt/blender-5.3.0/blender" ]; then
+    export BLENDER_EXE="$HOME/opt/blender-5.3.0/blender"
+  elif [ -x "/opt/blender/blender" ]; then
+    export BLENDER_EXE="/opt/blender/blender"
+  fi
+fi
+
+echo "=== RTX 4090 Linux Pipeline ==="
+echo "  BLENDER_EXE   : ${BLENDER_EXE:-auto}"
+echo "  GPUS          : ${GPUS} (N=${N} samples/GPU, ${RES_X}x${RES_Y}, ${ENGINE} ${SAMPLES}spp)"
+echo "  RUN_AI_REFINE : ${RUN_AI_REFINE} (scope=${AI_SCOPE}, denoise=${DENOISE}, HF_ENDPOINT=${HF_ENDPOINT})"
+
+# Step 1: Ensure 6 East Asian DR character .blend files exist (once, ~50s)
+if [ "$SINGLE_BASE" = "0" ] && [ ! -f "$ROOT_DIR/assets/dr_characters/manifest.json" ]; then
+  echo "=== [Step 1] Building 6 East Asian DR character bases (~50s, one-time) ==="
+  python3 "$ROOT_DIR/scripts/02_randomize_characters.py"
+fi
+
+# Step 2 + Step 3: Launch one worker per GPU in parallel
+IFS=',' read -r -a GPU_ARR <<< "$GPUS"
+PIDS=()
+
+run_gpu_worker() {
+  local gid="$1"
+  local idx="$2"
+  local out_dir="${ROOT_DIR}/${OUT_PREFIX}_gpu${gid}"
+  local seed=$((SEED_BASE + idx * 100000))
+  local extra_flags=()
+  if [ "$SINGLE_BASE" = "1" ]; then
+    extra_flags+=(--single-base)
+  fi
+
+  echo "[GPU ${gid}] Starting Blender ${ENGINE} batch (N=${N}, seed=${seed}) -> ${out_dir}"
+  python3 "$ROOT_DIR/scripts/04b_batch_multi_character.py" \
+    --gpu-id "$gid" \
+    --n "$N" \
+    --seed "$seed" \
+    --out "$out_dir" \
+    --engine "$ENGINE" \
+    --samples "$SAMPLES" \
+    --res-x "$RES_X" \
+    --res-y "$RES_Y" \
+    --isp \
+    "${extra_flags[@]}"
+
+  if [ "$RUN_AI_REFINE" = "1" ]; then
+    echo "[GPU ${gid}] Starting Phase 3 SDXL Dual-CN (Depth+Canny) AI Sim2Real -> ${out_dir}/images_ai"
+    CUDA_VISIBLE_DEVICES="$gid" python3 "$ROOT_DIR/scripts/07_ai_refine.py" \
+      "$out_dir" \
+      --backend diffusers \
+      --scope "$AI_SCOPE" \
+      --denoise "$DENOISE" \
+      --cctv-finish
+  fi
+  echo "[GPU ${gid}] ALL DONE -> ${out_dir}"
+}
+
+for idx in "${!GPU_ARR[@]}"; do
+  gid="${GPU_ARR[$idx]}"
+  if [ "${#GPU_ARR[@]}" -eq 1 ]; then
+    run_gpu_worker "$gid" "$idx"
+  else
+    run_gpu_worker "$gid" "$idx" > "${ROOT_DIR}/${OUT_PREFIX}_gpu${gid}.log" 2>&1 &
+    PIDS+=($!)
+    echo "Spawned background worker on GPU ${gid} (PID $!, log: ${OUT_PREFIX}_gpu${gid}.log)"
+  fi
+done
+
+if [ "${#PIDS[@]}" -gt 0 ]; then
+  echo "Waiting for ${#PIDS[@]} GPU workers to finish..."
+  FAIL=0
+  for pid in "${PIDS[@]}"; do
+    if ! wait "$pid"; then
+      FAIL=1
+    fi
+  done
+  if [ "$FAIL" -ne 0 ]; then
+    echo "[ERROR] One or more GPU workers failed! Check ${OUT_PREFIX}_gpu*.log."
+    exit 1
+  fi
+  echo "=== ALL ${#GPU_ARR[@]} RTX 4090 WORKERS COMPLETED CLEANLY ==="
+fi
