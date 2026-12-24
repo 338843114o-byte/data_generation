@@ -143,7 +143,10 @@ palette[str(PERSON_ID)] = {
     "is_cylindrical": False,
 }
 
-# Workbench object-ID colors
+# Workbench object-ID colors (products=1..75, person=100, opaque cabinet/shelf occluders=0)
+for o in bpy.data.objects:
+    if o.type == "MESH":
+        o.color = (0.0, 0.0, 0.0, 1.0)
 for o in products:
     o.color = (prod_id[o.name] / 255.0, 0.0, 0.0, 1.0)
 for pm_obj in person_meshes:
@@ -328,8 +331,12 @@ def render_rgb(path):
     bpy.ops.render.render(write_still=True)
 
 
-def render_workbench_mask(path, visible_obj_names):
-    """Render crisp flat object-ID mask with zero AA & Raw color transform (~0.25s)."""
+def render_workbench_mask(path, visible_obj_names, include_occluders=True):
+    """Render crisp flat object-ID mask with zero AA & Raw color transform (~0.25s).
+
+    When include_occluders=True, opaque cabinet bezels & shelf bars stay visible with ID=0
+    (hiding only transparent glass panes) so occluded shelf products never bleed through walls!
+    """
     sc.render.engine = "BLENDER_WORKBENCH"
     sh = sc.display.shading
     sh.light = "FLAT"
@@ -347,7 +354,16 @@ def render_workbench_mask(path, visible_obj_names):
     prev_hide = {o.name: o.hide_render for o in bpy.data.objects if o.type == "MESH"}
     for o in bpy.data.objects:
         if o.type == "MESH":
-            o.hide_render = (o.name not in visible_obj_names)
+            if include_occluders:
+                if o.name in targets:
+                    o.hide_render = (o.name not in visible_obj_names)
+                elif o.name in GLASS_NAMES:
+                    o.hide_render = True
+                else:
+                    # Keep opaque cabinet/shelf occluders visible as ID=0 if normally rendered
+                    o.hide_render = prev_hide[o.name]
+            else:
+                o.hide_render = (o.name not in visible_obj_names)
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     for o in bpy.data.objects:
@@ -604,7 +620,7 @@ def main():
 
         if RENDER_AMODAL:
             amodal_path = os.path.join(RAW_AMODAL_DIR, f"amodal_{idx:04d}.png")
-            render_workbench_mask(amodal_path, {inst_name})
+            render_workbench_mask(amodal_path, {inst_name}, include_occluders=False)
             amodal_rel = f"_raw_amodal/amodal_{idx:04d}.png"
 
         samples_meta.append({

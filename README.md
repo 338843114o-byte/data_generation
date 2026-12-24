@@ -13,19 +13,27 @@ mpfb2_v3/
 │  ├─ Vending_MPFB2_人物底座.blend            # MPFB2 写实人物底座场景（已升级皮肤/指甲材质、去除破面背景、接入室内 HDRI）
 │  └─ hdris/                                  # 4 张 CC0 真实室内商场/门店 HDRI（Poly Haven）
 ├─ configs/
-│  └─ sku_grips_v5.json                       # 全部 18 类商品 × 39 套多姿态物理握持库（含 DQ 审计指标）
+│  ├─ sku_grips_v5.json                       # 全部 18 类商品 × 39 套男性标准手型多姿态物理握持库（含 ref_wrist_mat 与 DQ 审计）
+│  ├─ sku_grips_v5_female.json                # 全部 18 类商品 × 39 套东亚女性纤细手型专属物理握持库（中位误差 -0.69 mm）
+│  ├─ dr_characters_asian.json                # 6 位黄种人（3 男 + 3 女）多体型/长短袖/服装域随机化角色清单
+│  └─ comfyui_sim2real_depth_inpaint.json     # Step 2B ComfyUI SDXL + ControlNet Depth + Mask 精修工作流模板
 ├─ scripts/
 │  ├─ mpfb_common.py                          # 公共骨骼/姿态/物体 3D 变换模块（供各脚本复用）
-│  ├─ 01_build_character.py                   # [步骤 1] 生成/自定义 MPFB2 写实人物底座（性别/肤色/服装/手型）
-│  ├─ 02_randomize_characters.py              # [步骤 2] 批量人物域随机化（按 seed 批量生成不同外观人物底座）
+│  ├─ 01_build_character.py                   # [步骤 1] 生成/自定义 MPFB2 写实人物底座（性别/肤色/服装/手型/HDRI）
+│  ├─ 02_randomize_characters.py              # [步骤 2A] 按黄种人清单批量生成 6 个不同性别/长短袖/服装的人物底座
 │  ├─ 03_solve_grasps.py                      # [步骤 3] v5 多姿态物理顺序闭合抓握仿真器（支持主动指/自由放松指）
-│  ├─ 04_generate_dataset.py                  # [步骤 4] 批量渲染合成数据（随机抽样 SKU + 抓握模式 + 微抖动 + RGB/Mask）
-│  ├─ 05_postprocess.py                       # [步骤 5] 后处理：解码实例 Mask、可见像素 BBox、导出 YOLO/COCO 与拼图
-│  └─ 06_render_previews.py                   # [工具] 渲染无遮挡多视角握持审计图
+│  ├─ 04_generate_dataset.py                  # [步骤 4] 单人物批量渲染合成数据（RGB + 16-bit Depth + Instance/Amodal Mask）
+│  ├─ 04b_batch_multi_character.py            # [步骤 2A] 多人物批量调度器（自动轮换 6 位黄种人及对应男女抓握库并合并导出）
+│  ├─ 05_postprocess.py                       # [步骤 5] 后处理：解码实例 Mask、可见率、完整框、导出 YOLO/COCO 与 ISP 退化图
+│  ├─ 06_render_previews.py                   # [工具] 渲染无遮挡多视角握持审计图
+│  └─ 07_ai_refine.py                         # [步骤 2B] Mask 保护 AI Sim2Real 精修器（支持 ComfyUI / Diffusers / A1111 / 外部图 / 离线光度）
 └─ previews/
    ├─ MPFB2_v3_效果总览对比.png                # 旧低模手 vs MPFB2 写实手及参考图 #1 对比
    ├─ MPFB2_v4_物理闭合全视角审计.png           # 6 类包装常规握持无遮挡三视角审计
-   └─ MPFB2_v5_多样化手势审计.png              # 6 类新增多样化手势审计（瓶盖顶抓/袋角捏持/盒端捏拉/桶面侧提）
+   ├─ MPFB2_v5_多样化手势审计.png              # 6 类新增多样化手势审计（瓶盖顶抓/袋角捏持/盒端捏拉/桶面侧提）
+   ├─ MPFB2_Step1_HDRI_深度与材质升级预览.png  # Step 1 皮肤/指甲材质升级 + 室内 HDRI + 16-bit 深度图预览
+   ├─ MPFB2_Step2A_多人物黄种人域随机化预览.png # Step 2A 6 位黄种人（3 男 3 女，长短袖/毛衣/夹克）批量渲染对比
+   └─ MPFB2_Step2B_Mask保护精修管线预览.png    # Step 2B 16-bit 深度 + 严格商品像素锁定 Mask 精修管线审计
 ```
 
 ---
@@ -75,22 +83,39 @@ python "$dir\scripts\05_postprocess.py" $out --min-vis 0.15 --isp
 - `amodal_mask`：默认 `true`（自动渲染无遮挡 Mask，在 `samples.json` 与 `coco.json` 中输出精确可见率 `visibility_ratio` 与完整框 `amodal_bbox`）
 - `05_postprocess.py` 参数：`--min-vis 0.15`（标记可见率低于 15% 的极端遮挡样本）、`--isp`（额外输出 `images_isp/` 模拟真实监控相机曝光/轻微模糊/传感器噪声/JPEG 压缩）
 
-### 进阶操作
+### 进阶操作（Step 2A 多人物黄种人域随机化 + Step 2B Mask 保护 AI Sim2Real 精修）
 
 ```powershell
-# A. 自定义人物外观（换性别/肤色/长短袖/衣服颜色）重建人物底座
+# A. Step 2A — 一键构建 6 位黄种人人物底座（3 男 3 女，浅灰/米白/橄榄绿毛衣、短袖 Polo/T恤裸臂、深蓝夹克）
+# 产物保存到 assets/dr_characters/（已加入 .gitignore 不占 Git 空间，可随时复现）
+python "$dir\scripts\02_randomize_characters.py"
+
+# B. Step 2A — 多人物批量生成合成数据（自动匹配男女专属抓握库 + 合并导出 YOLO/COCO/16-bit Depth/ISP）
+$out_multi = "$dir\output_multi_char"
+python "$dir\scripts\04b_batch_multi_character.py" --n 60 --seed 20261224 --out $out_multi --engine EEVEE --samples 20 --isp
+
+# C. Step 2B — Mask 保护 AI Sim2Real 精修（严格锁定全部商品像素 1..99，仅精修人手/衣物/背景，确保标签与包装文字 100% 不变形）
+# C1. 在 A800/4090 GPU 服务器直接用 PyTorch Diffusers（SDXL + ControlNet Depth + Mask，免装 ComfyUI）：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend diffusers --scope person_and_bg --denoise 0.38 --compare
+
+# C2. 或连接本地/SSH 转发的 ComfyUI（使用 configs/comfyui_sim2real_depth_inpaint.json）：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend comfyui --server http://127.0.0.1:8188 --denoise 0.38 --compare
+
+# C3. 或连接 A1111/Forge WebUI：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend a1111 --server http://127.0.0.1:7860 --denoise 0.38 --compare
+
+# C4. 无 GPU 时可先用离线光度模式快速验证 Mask 锁定与羽化融合流程：
+python "$dir\scripts\07_ai_refine.py" $out_multi --backend local_photofx --save-masks --compare
+
+# D. 自定义单个人物外观（换性别/服装/颜色）重建默认人物底座
 $env:MPFB_ARGS = '{"gender":0.0,"skin":"Young asian female","top":"Toigo basic tucked t-shirt","top_color":[0.25,0.35,0.48]}'
 & $blender -b $orig --python "$dir\scripts\01_build_character.py"
 
-# B. 批量域随机化：一次性生成 5 个不同性别/肤色/手型/服装的人物底座到 assets/dr_characters/
-$env:DR_ARGS = '{"count":5,"seed":42}'
-python "$dir\scripts\02_randomize_characters.py"
-
-# C. 重新求解某款商品的特定抓握模式（合并写入 configs/sku_grips_v5.json）
+# E. 重新求解某款商品的特定抓握模式（合并写入 configs/sku_grips_v5.json）
 $env:SIM5_ARGS = '{"plan":{"水溶C100":["cyl_side_wrap","cyl_top_cap_claw"]},"iters":4,"merge":true}'
 & $blender -b $blend --python "$dir\scripts\03_solve_grasps.py"
 
-# D. 渲染指定商品与模式的无遮挡三视角审计图
+# F. 渲染指定商品与模式的无遮挡三视角审计图
 $env:V5_PREV_ARGS = '{"pairs":[["水溶C100","cyl_top_cap_claw"],["魔法士","pouch_corner_pinch"]],"samples":10}'
 & $blender -b $blend --python "$dir\scripts\06_render_previews.py"
 ```
@@ -101,4 +126,5 @@ $env:V5_PREV_ARGS = '{"pairs":[["水溶C100","cyl_top_cap_claw"],["魔法士","p
 
 - **Blender 5.3.0** + 官方扩展 **MPFB2**（已安装启用）
 - 已导入的 5 套 MakeHuman **CC0** 资产包：`makehuman_system_assets`、`skins01`、`hands01`、`shirts01`、`pants01`
-- 系统 Python（运行 `02_randomize_characters.py` / `05_postprocess.py`）：需 `numpy` + `Pillow`
+- 系统 Python（运行 `02_randomize_characters.py` / `04b_batch_multi_character.py` / `05_postprocess.py` / `07_ai_refine.py`）：需 `numpy` + `Pillow` + `opencv-python`
+- 可选 Step 2B AI 精修 GPU 依赖：GPU 服务器安装 `torch` + `diffusers` + `transformers` + `accelerate`（或运行 ComfyUI / A1111）

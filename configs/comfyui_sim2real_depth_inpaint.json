@@ -1,0 +1,122 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": { "title": "Load_SDXL_Checkpoint" },
+    "inputs": {
+      "ckpt_name": "juggernautXL_ragnarokBy.safetensors"
+    }
+  },
+  "2": {
+    "class_type": "ControlNetLoader",
+    "_meta": { "title": "Load_ControlNet_Depth" },
+    "inputs": {
+      "control_net_name": "diffusers_xl_depth_mid.safetensors"
+    }
+  },
+  "3": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Input_RGB" },
+    "inputs": {
+      "image": "sim_rgb_0000.png"
+    }
+  },
+  "4": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Input_Depth" },
+    "inputs": {
+      "image": "sim_depth_0000.png"
+    }
+  },
+  "5": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "Input_EditMask" },
+    "inputs": {
+      "image": "sim_mask_0000.png"
+    }
+  },
+  "6": {
+    "class_type": "ImageToMask",
+    "_meta": { "title": "Convert_EditMask" },
+    "inputs": {
+      "image": ["5", 0],
+      "channel": "red"
+    }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "_meta": { "title": "Positive_Prompt" },
+    "inputs": {
+      "text": "realistic top-down surveillance camera photograph inside an unmanned convenience store vending fridge, natural East Asian customer hand and arm with realistic skin pores, subtle knuckle creases, natural fingernails, realistic fabric weave on sleeve, authentic retail floor reflections, soft LED cabinet illumination, candid CCTV color grading, sharp focus",
+      "clip": ["1", 1]
+    }
+  },
+  "8": {
+    "class_type": "CLIPTextEncode",
+    "_meta": { "title": "Negative_Prompt" },
+    "inputs": {
+      "text": "3d render, cgi, plastic skin, doll hand, smooth wax skin, extra fingers, deformed hand, cartoon, anime, blurry, overexposed, watermark, text distortion",
+      "clip": ["1", 1]
+    }
+  },
+  "9": {
+    "class_type": "ControlNetApplyAdvanced",
+    "_meta": { "title": "ControlNet_Depth_Apply" },
+    "inputs": {
+      "positive": ["7", 0],
+      "negative": ["8", 0],
+      "control_net": ["2", 0],
+      "image": ["4", 0],
+      "strength": 0.8,
+      "start_percent": 0.0,
+      "end_percent": 0.85
+    }
+  },
+  "10": {
+    "class_type": "VAEEncode",
+    "_meta": { "title": "Encode_Base_RGB" },
+    "inputs": {
+      "pixels": ["3", 0],
+      "vae": ["1", 2]
+    }
+  },
+  "11": {
+    "class_type": "SetLatentNoiseMask",
+    "_meta": { "title": "Apply_Inpaint_Mask" },
+    "inputs": {
+      "samples": ["10", 0],
+      "mask": ["6", 0]
+    }
+  },
+  "12": {
+    "class_type": "KSampler",
+    "_meta": { "title": "KSampler_Sim2Real" },
+    "inputs": {
+      "seed": 20261224,
+      "steps": 24,
+      "cfg": 5.5,
+      "sampler_name": "dpmpp_2m_sde",
+      "scheduler": "karras",
+      "denoise": 0.38,
+      "model": ["1", 0],
+      "positive": ["9", 0],
+      "negative": ["9", 1],
+      "latent_image": ["11", 0]
+    }
+  },
+  "13": {
+    "class_type": "VAEDecode",
+    "_meta": { "title": "Decode_Refined" },
+    "inputs": {
+      "samples": ["12", 0],
+      "vae": ["1", 2]
+    }
+  },
+  "14": {
+    "class_type": "SaveImage",
+    "_meta": { "title": "Save_Sim2Real_Output" },
+    "inputs": {
+      "filename_prefix": "mpfb2_sim2real",
+      "images": ["13", 0]
+    }
+  }
+}
