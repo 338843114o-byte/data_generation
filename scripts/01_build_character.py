@@ -67,14 +67,18 @@ def tint_material(obj, rgb, roughness=None):
             bc = bsdf.inputs.get("Base Color")
             if bc:
                 if bc.is_linked:
-                    # Insert a Multiply MixRGB so fabric weave texture is preserved!
+                    # Desaturate original fabric texture to preserve weave/knit luminance, then tint with target rgb!
                     src_socket = bc.links[0].from_socket
+                    hsv = nt.nodes.new("ShaderNodeHueSaturation")
+                    hsv.inputs["Saturation"].default_value = 0.10
+                    hsv.inputs["Value"].default_value = 1.35
                     mix = nt.nodes.new("ShaderNodeMix")
                     mix.data_type = "RGBA"
                     mix.blend_type = "MULTIPLY"
-                    mix.inputs["Factor"].default_value = 0.85
+                    mix.inputs["Factor"].default_value = 0.92
                     mix.inputs["B"].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
-                    nt.links.new(src_socket, mix.inputs["A"])
+                    nt.links.new(src_socket, hsv.inputs["Color"])
+                    nt.links.new(hsv.outputs["Color"], mix.inputs["A"])
                     nt.links.new(mix.outputs["Result"], bc)
                 else:
                     bc.default_value = (rgb[0], rgb[1], rgb[2], 1.0)

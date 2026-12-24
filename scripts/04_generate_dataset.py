@@ -22,7 +22,7 @@ import math
 import time
 import random
 import numpy as np
-from mathutils import Vector, Matrix, Euler
+from mathutils import Vector, Matrix, Euler, Quaternion
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -31,6 +31,9 @@ import mpfb_common as C
 
 ARGS = json.loads(os.environ.get("SYNTH_ARGS", "{}"))
 N = int(ARGS.get("n", 18))
+START_IDX = int(ARGS.get("start_idx", 0))
+CHAR_ID = str(ARGS.get("character_id", os.path.splitext(os.path.basename(bpy.data.filepath))[0]))
+RAW_META_OUT = ARGS.get("raw_meta_out", None)
 SEED = int(ARGS.get("seed", 20261224))
 OUT_DIR = ARGS.get("out", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "output_dataset")))
 GRIPS_FILE = ARGS.get("grips", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "configs", "sku_grips_v5.json")))
@@ -100,8 +103,8 @@ person_meshes = C.person_objects()
 products = C.product_objects()
 assert len(products) == 75, f"Expected 75 cabinet products, got {len(products)}"
 
-# Baseline wrist position for 3D IK trajectory box
-C.apply_pose(rig, BASE_POSE)
+# Baseline pose & wrist position for THIS loaded character (handles any yaw/height safely!)
+CHAR_BASE_POSE = C.snapshot_pose(rig)
 WRIST_BASE_POS = (rig.matrix_world @ rig.pose.bones["wrist.R"].head).copy()
 
 # SKU catalog & palette (consistent IDs with 05_postprocess.py)
@@ -465,7 +468,8 @@ def main():
     samples_meta = []
     t_all = time.time()
 
-    for idx, sku in enumerate(schedule):
+    for local_idx, sku in enumerate(schedule):
+        idx = START_IDX + local_idx
         t0 = time.time()
         is_empty = (sku is None)
 
@@ -477,7 +481,7 @@ def main():
         if is_empty:
             # --- Hard Negative: Empty Hand Reaching Into Cabinet ---
             hidden_shelf = randomize_shelf(rng, held_name=None)
-            q_empty = C.build_empty_hand_pose(BASE_POSE, rng)
+            q_empty = C.build_empty_hand_pose(CHAR_BASE_POSE, rng)
             C.apply_pose(rig, q_empty)
             ik_rec = {}
             if IK_TRAJ_ENABLED:
@@ -501,6 +505,7 @@ def main():
 
             samples_meta.append({
                 "sample_id": idx,
+                "character_id": CHAR_ID,
                 "seed": SEED + idx,
                 "is_empty_hand": True,
                 "rgb": f"images/rgb_{idx:04d}.png",
@@ -515,7 +520,7 @@ def main():
                 "lighting": light_rec,
                 "camera_jitter": cam_rec,
             })
-            print(f"[{idx+1}/{N}] EMPTY_HAND (negative) done in {time.time()-t0:.1f}s")
+            print(f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) EMPTY_HAND (negative) done in {time.time()-t0:.1f}s")
             continue
 
         # --- Positive Sample: Multi-Mode Grasp + 3D IK Trajectory ---
@@ -533,15 +538,27 @@ def main():
         obj = bpy.data.objects[inst_name]
         hidden_shelf = randomize_shelf(rng, held_name=inst_name)
 
-        # 1) Apply clean solved grip pose to measure baseline wrist matrix
-        q_clean = dict(BASE_POSE)
-        q_clean.update(g["quats"])
+        # 1) Build mode pose on top of THIS character's own standing/arm pose (preserving relative forearm roll!)
+        mode_quats = {}
+        for bn, qv in g["quats"].items():
+            if bn == "lowerarm01.R" and bn in BASE_POSE and bn in CHAR_BASE_POSE:
+                dq = Quaternion(BASE_POSE[bn]).inverted() @ Quaternion(qv)
+                qn = (Quaternion(CHAR_BASE_POSE[bn]) @ dq).normalized()
+                mode_quats[bn] = [qn.w, qn.x, qn.y, qn.z]
+            else:
+                mode_quats[bn] = qv
+
+        q_clean = dict(CHAR_BASE_POSE)
+        q_clean.update(mode_quats)
         C.apply_pose(rig, q_clean)
-        M_wrist_base = C.wrist_world_matrix(rig).copy()
+        if "ref_wrist_mat" in g:
+            M_wrist_ref = Matrix(g["ref_wrist_mat"])
+        else:
+            M_wrist_ref = C.wrist_world_matrix(rig).copy()
 
         # 2) Micro-jitter fingers (subtle, keeps contact intact)
         q_jit, jitter_rec = C.build_jittered_pose(
-            BASE_POSE, g["quats"], rng,
+            CHAR_BASE_POSE, mode_quats, rng,
             finger_jitter_deg=FINGER_JITTER,
             thumb_jitter_deg=THUMB_JITTER,
             arm_spec_deg=None,
@@ -563,7 +580,7 @@ def main():
             }
 
         M_wrist_final = C.wrist_world_matrix(rig).copy()
-        delta_hand = M_wrist_final @ M_wrist_base.inverted()
+        delta_hand = M_wrist_final @ M_wrist_ref.inverted()
 
         # 4) Rigidly place held object following delta_hand (zero relative slip!)
         is_cyl = ("obj_quat" not in g)
@@ -592,6 +609,7 @@ def main():
 
         samples_meta.append({
             "sample_id": idx,
+            "character_id": CHAR_ID,
             "seed": SEED + idx,
             "is_empty_hand": False,
             "rgb": f"images/rgb_{idx:04d}.png",
@@ -622,7 +640,7 @@ def main():
             "lighting": light_rec,
             "camera_jitter": cam_rec,
         })
-        print(f"[{idx+1}/{N}] {sku} [{mode_name}] ({inst_name}) hidden_shelf={len(hidden_shelf)} done in {time.time()-t0:.1f}s")
+        print(f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) {sku} [{mode_name}] ({inst_name}) hidden_shelf={len(hidden_shelf)} done in {time.time()-t0:.1f}s")
 
     # Restore baseline camera & lights
     if main_cam and base_cam_mat:
@@ -650,10 +668,12 @@ def main():
         "palette": palette,
         "samples": samples_meta,
     }
-    with open(os.path.join(OUT_DIR, "samples_raw.json"), "w", encoding="utf-8") as f:
+    meta_path = RAW_META_OUT if RAW_META_OUT else os.path.join(OUT_DIR, "samples_raw.json")
+    with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(out_raw, f, ensure_ascii=False, indent=1)
-    with open(os.path.join(OUT_DIR, "run_config.json"), "w", encoding="utf-8") as f:
-        json.dump(out_raw["meta"], f, ensure_ascii=False, indent=1)
+    if not RAW_META_OUT:
+        with open(os.path.join(OUT_DIR, "run_config.json"), "w", encoding="utf-8") as f:
+            json.dump(out_raw["meta"], f, ensure_ascii=False, indent=1)
     print(f"MPFB2 v5 batch complete ({N} samples, {len(empty_indices)} empty-hand negatives, {time.time()-t_all:.1f}s) -> {OUT_DIR}")
 
 

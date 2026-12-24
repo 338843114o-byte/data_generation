@@ -797,11 +797,16 @@ def simulate_mode(key, mode, instances, sdf_cache):
     for m in bm.modifiers:
         m.show_viewport = mod_orig[m.name][0]
 
+    # Record exact reference wrist world matrix for cross-character transfer safety
+    mw_ref = C.wrist_world_matrix(rig)
+    ref_wrist_mat = [[float(mw_ref[r][c]) for c in range(4)] for r in range(4)]
+
     return {
         "mode": mode,
         "active_digits": sorted(list(active)),
         "center": [float(x) for x in Cpos],
         "obj_quat": rotmat_to_quat_wxyz(Rmat),
+        "ref_wrist_mat": ref_wrist_mat,
         "quats": {k: [float(x) for x in (v.tolist() if isinstance(v, np.ndarray) else v)] for k, v in q_full.items()},
         "cost": float(bc),
         "dq_audit": {"whole_min_mm": round(float(sd_dq.min()), 2), "palm_min_mm": round(dq_palm, 2), "tips_mm": dq_tips, "digit_mins_mm": dq_mins},
