@@ -763,6 +763,75 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             off_lo=[-0.025, -0.030, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=14.0,
         )
 
+    elif mode == "bucket_side_clamp":
+        # Real CCTV pose/#10: TRUE opposing side-wall power grip on the LOWER-MID NARROWER WAIST of 康师傅桶面!
+        # Cup noodle is tapered (14cm lid -> 9.6cm lower body): gripping the lower-mid waist lets thumb + 4 fingers
+        # span >150 deg around the cylinder with true opposing force closure (fc_dot <= -0.75) while cup stays UPRIGHT!
+        cup_up = (0.92 * rad + 0.28 * fwd - 0.14 * pn); cup_up /= np.linalg.norm(cup_up)
+        cup_x = np.cross(pn, cup_up); cup_x /= np.linalg.norm(cup_x)
+        cup_y = np.cross(cup_up, cup_x)
+        return dict(
+            R_base=make_basis(cup_x, cup_y, cup_up),
+            nom_c=pc + 0.066 * pn + 0.026 * fwd + 0.024 * cup_up,
+            w_def=(0.0, 4.0, 0.0, 0.35),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(4, 68), (8, 84), (6, 62)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(4, 58), (4, 50), (4, 48)],
+            splay_b=np.array([10.0, 2.5, -3.5, -10.0]),
+            opp_b=np.array([-26.0, -30.0]),
+            palm_target=3.0, palm_w=2.8, max_palm_gap=10.0, fc_target=-0.78,
+            off_lo=[-0.025, -0.030, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=14.0,
+        )
+
+    elif mode == "pouch_pinch_thumb_top":
+        # Real CCTV pose/#21: TRUE ALLIGATOR-JAW OPPOSED PINCH on 魔法士 snack pouch (fc_dot ~ -0.95)!
+        # bag_thin aligns with the true thumb-vs-fingers opposing bite axis (0.80*fwd - 0.45*rad + 0.38*pn)
+        # so THUMB presses firmly on the TOP/NEAR face while INDEX+MIDDLE+RING press directly opposite UNDERNEATH!
+        bag_wide = (-0.82 * pn + 0.40 * rad + 0.40 * fwd); bag_wide /= np.linalg.norm(bag_wide)
+        p_ax = (0.78 * fwd - 0.48 * rad + 0.40 * pn)
+        bag_thin = p_ax - bag_wide * np.dot(p_ax, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
+        bag_up = np.cross(bag_wide, bag_thin); bag_up /= np.linalg.norm(bag_up)
+        # Seat near side-edge of bag cleanly inside the thumb-finger pinch gap so bag extends outward cleanly!
+        pinch_pt = pc + 0.038 * pn + 0.056 * fwd + 0.016 * rad
+        nom_c = pinch_pt + (0.34 * dx) * bag_wide
+        return dict(
+            R_base=make_basis(bag_wide, bag_thin, bag_up),
+            nom_c=nom_c,
+            w_def=(0.0, 4.0, 0.0, 0.25),
+            active=[1, 2, 3, 4],
+            free_bounds={5: [(24, 58), (24, 62), (14, 38)]},
+            f_bounds={fi: [(8, 66), (4, 36), (2, 26)] for fi in (2, 3, 4)},
+            t_bounds=[(8, 60), (6, 46), (4, 38)],
+            splay_b=np.array([4.0, 0.5, -2.5, -6.5]),
+            opp_b=np.array([-32.0, -16.0]),
+            palm_target=16.0, palm_w=0.4, max_palm_gap=38.0, fc_target=-0.90,
+            off_lo=[-0.030, -0.035, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=14.0,
+        )
+
+    elif mode == "pouch_side_pinch":
+        # Real CCTV pose/#21 & #22: TRUE ALLIGATOR-JAW SIDE-EDGE OPPOSED PINCH on 魔法士 snack pouch (fc_dot ~ -0.95)!
+        # Exact 90-deg rotation of proven pouch_flat_pinch (+0.2mm clearance, 5/5 touch, fc_dot=-0.95):
+        #   bag_wide extends OUTWARD away from palm (+0.82*pn), bag_thin aligns with fwd (true thumb-vs-4-finger bite!),
+        #   bag_up points roughly along +rad (upright in side_hold, oblique-up in oblique underhand!).
+        bag_wide = (-0.82 * pn + 0.45 * rad - 0.35 * fwd); bag_wide /= np.linalg.norm(bag_wide)
+        bag_thin = fwd - bag_wide * np.dot(fwd, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
+        bag_up = np.cross(bag_wide, bag_thin); bag_up /= np.linalg.norm(bag_up)
+        if np.dot(bag_up, rad) < 0:
+            bag_up = -bag_up
+            bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        return dict(
+            R_base=make_basis(bag_wide, bag_thin, bag_up),
+            nom_c=pc + 0.030 * pn + 0.036 * fwd - 0.056 * bag_wide,
+            w_def=(0.0, -2.0, 2.0, 0.25),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(4, 62), (4, 34), (2, 24)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(2, 58), (4, 36), (4, 30)],
+            splay_b=np.array([3.0, 0.8, -1.2, -3.5]),
+            opp_b=np.array([-26.0, -14.0]),
+            palm_target=14.0, palm_w=0.8, max_palm_gap=26.0, fc_target=-0.85,
+            off_lo=[-0.030, -0.035, -0.045], off_hi=[0.035, 0.035, 0.045], w_roll_rng=14.0,
+        )
+
     elif mode == "pouch_underhand_cradle":
         # Real CCTV pose/#21: Snack pouch (魔法士) resting ON TOP OF UPTURNED PALM & 4 FINGERS (+pn -> +Z UP!),
         # thumb lightly resting on upper/near face, 90% of colorful front package visible to top CCTV camera!

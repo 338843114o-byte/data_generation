@@ -386,13 +386,15 @@ def solve_arm_ik_to_wrist(
         if target_palm_world is not None:
             t_palm = Vector(target_palm_world).normalized()
         elif hand_orient == "underhand":
-            # Palm UP (+Z) & gently inward cradling item on top of palm/fingers!
-            t_palm = (Vector((0.0, 0.0, 0.91)) + inward_fa * 0.34).normalized()
+            # Natural oblique underhand power-wrap (pose/#08,#11,#14,#15,#17,#21,#28):
+            # Palm angled ~42-55 deg up-inward (NEVER flat 90 deg waiter tray!) so BOTH opposing thumb & curled
+            # fingers visibly clamp the product from below/side while product sits above the hand!
+            t_palm = (Vector((0.0, 0.0, 0.64)) + inward_fa * 0.77).normalized()
         elif hand_orient == "side_hold":
-            # Palm facing INWARD perpendicular to forearm -> thumb points straight UP (+Z)!
-            t_palm = (inward_fa * 0.96 + Vector((0.0, 0.0, -0.10))).normalized()
+            # Palm facing INWARD perpendicular to forearm -> thumb points straight UP (+Z) (pose/#02,#06,#10,#22,#24)!
+            t_palm = (inward_fa * 0.96 + Vector((0.0, 0.0, -0.05))).normalized()
         else:
-            # Overhand: palm DOWN (-Z) & gently inward/forward -> back of hand faces top CCTV camera!
+            # Overhand: palm DOWN (-Z) & gently inward/forward -> back of hand faces top CCTV camera (pose/#00,#01,#07,#27)!
             t_palm = (Vector((0.0, 0.0, -0.94)) + inward_fa * 0.24).normalized()
 
         p_cur = palm_cur - fa_axis * palm_cur.dot(fa_axis)

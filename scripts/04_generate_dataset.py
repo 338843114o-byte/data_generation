@@ -505,8 +505,9 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
         palm_n = hf["palm_normal"]
         radial = hf["radial"]
         if hand_orient == "underhand":
-            if palm_n.z < 0.35:
-                return False, f"underhand_not_palm_up:{palm_n.z:.2f}"
+            # Oblique underhand power-wrap (pose/#08,#11,#14,#15,#17,#21,#28): palm angled ~35-68 deg up-inward
+            if palm_n.z < 0.22:
+                return False, f"underhand_not_oblique_up:{palm_n.z:.2f}"
         elif hand_orient == "side_hold":
             if palm_n.z < -0.58 or palm_n.z > 0.58 or radial.z < 0.35:
                 return False, f"side_hold_bad_orient:pz={palm_n.z:.2f},rz={radial.z:.2f}"
@@ -521,17 +522,12 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
         pkg = _sku_packaging_group(sku)
         R_obj = obj.matrix_world.to_3x3().normalized()
         obj_z_w = (R_obj @ Vector((0.0, 0.0, 1.0))).normalized()
-        obj_y_w = (R_obj @ Vector((0.0, 1.0, 0.0))).normalized()
-        if pkg == "bucket" or mode_name in ("can_top_spider_claw", "can_underhand_cup"):
+        if pkg == "bucket" or mode_name in ("can_top_spider_claw",):
             if obj_z_w.z < 0.25:
                 return False, f"gravity_upright_fail:{obj_z_w.z:.2f}"
         elif pkg == "pouch":
-            if mode_name == "pouch_underhand_cradle":
-                if abs(obj_y_w.z) < 0.30:
-                    return False, f"pouch_cradle_edge_on:{obj_y_w.z:.2f}"
-            else:
-                if obj_z_w.z < 0.20:
-                    return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
+            if mode_name in ("pouch_corner_pinch", "pouch_flat_pinch") and obj_z_w.z < 0.15:
+                return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
         elif pkg == "bottle":
             if obj_z_w.z < -0.35:
                 return False, f"bottle_upside_down:{obj_z_w.z:.2f}"
@@ -807,24 +803,24 @@ def _sku_packaging_group(sku):
     return "bottle"
 
 
-# Physically gravity-consistent pairing between each solved grasp mode and real-CCTV hand orientation:
+# Physically liftable, high-force-closure (fc_dot <= -0.75) pairing between solved grasp modes & CCTV orientations!
+# Strictly EXCLUDES un-liftable flat-palm waiter-tray modes (bucket_underhand_cup / can_underhand_cup / pouch_underhand_cradle / box_underhand_cradle).
 #   overhand  : 手在上/手背朝上 (pose/#00,#01,#05,#07,#13,#20,#23,#27)
-#   side_hold : 手在侧/大拇指朝上 (pose/#02,#04,#10,#12,#17,#22,#24,#25,#26)
-#   underhand : 手在下托物/掌心朝上 (pose/#03,#06,#08,#09,#11,#14,#15,#16,#18,#19,#21,#28,#29)
+#   side_hold : 手在侧/大拇指朝上 (pose/#02,#04,#06,#10,#12,#22,#24,#25,#26)
+#   underhand : 手在斜下紧握/物品在上 (oblique 45-55 deg power-wrap with visible thumb+fingers clamping! pose/#08,#11,#14,#15,#17,#21,#28)
 MODE_VALID_ORIENTS = {
+    # True opposing-clamp oblique underhand & side-hold modes
     "bottle_underhand_cradle": ["underhand"],
-    "can_underhand_cup":       ["underhand"],
-    "bucket_underhand_cup":    ["underhand"],
-    "box_underhand_cradle":    ["underhand"],
-    "pouch_underhand_cradle":  ["underhand"],
-    "pouch_side_hold":         ["side_hold"],
+    "pouch_side_pinch":        ["side_hold", "underhand"],
+    # Overhand & top-rim modes
     "cyl_top_cap_claw":        ["overhand"],
     "bottle_neck_hang":        ["overhand", "side_hold"],
     "can_top_spider_claw":     ["overhand"],
     "bucket_top_rim":          ["overhand"],
-    "pouch_corner_pinch":      ["overhand"],
+    "pouch_corner_pinch":      ["overhand", "side_hold"],
     "pouch_flat_pinch":        ["overhand"],
     "box_end_pinch":           ["overhand"],
+    # True opposing cylindrical & box power-wraps (firm thumb+4-finger clamp across orientations!)
     "cyl_side_wrap":           ["overhand", "side_hold", "underhand"],
     "cyl_precision_3finger":   ["overhand", "side_hold", "underhand"],
     "bottle_horiz_mid":        ["overhand", "underhand"],
@@ -834,29 +830,26 @@ MODE_VALID_ORIENTS = {
     "bucket_side_rim":         ["overhand", "side_hold"],
 }
 
-DEDICATED_UNDERHAND_MODES = {
-    "bottle_underhand_cradle", "can_underhand_cup", "bucket_underhand_cup",
-    "box_underhand_cradle", "pouch_underhand_cradle",
-}
+DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "pouch_side_pinch"}
 
 
 def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
-    """Balanced real-CCTV sampling across Overhand (~36%), Side-Hold (~26%), and Underhand Cradle (~38%)."""
+    """Balanced real-CCTV sampling across Overhand (~40%), Side-Hold (~30%), and Oblique-Underhand (~30%)."""
     if "modes" not in sku_entry:
         return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "overhand", sku_entry["instances"]
 
-    all_modes = list(sku_entry["modes"].keys())
-    # Exclude weak/awkward end-pinch on long Oreo boxes (long_box_wrap gives clean lateral grip in both overhand & underhand!)
+    all_modes = [m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS]
+    # Exclude weak/awkward end-pinch on long Oreo boxes
     if sku in ("奥利奥原味", "奥利奥草莓"):
-        all_modes = [m for m in all_modes if m not in ("box_end_pinch", "box_underhand_cradle")] or all_modes
+        all_modes = [m for m in all_modes if m != "box_end_pinch"] or all_modes
 
     # Map each orientation to its compatible available modes for this SKU
     orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
     for m in all_modes:
-        for ori in MODE_VALID_ORIENTS.get(m, ["overhand"]):
+        for ori in MODE_VALID_ORIENTS[m]:
             orient_to_modes[ori].append(m)
 
-    orient_weights = {"overhand": 0.36, "side_hold": 0.26, "underhand": 0.38}
+    orient_weights = {"overhand": 0.40, "side_hold": 0.30, "underhand": 0.30}
     avail_orients = [o for o in ("overhand", "side_hold", "underhand") if orient_to_modes[o]]
     if forced_orient in avail_orients:
         hand_orient = forced_orient
@@ -865,8 +858,7 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
 
     cand_modes = orient_to_modes[hand_orient]
     if hand_orient == "underhand":
-        # Favor dedicated underhand cradle modes (65%) while still mixing wrap cradles (35%)
-        ws = [2.2 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
+        ws = [1.8 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
         mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
     elif sku == "康师傅桶面" and hand_orient == "overhand" and "bucket_side_rim" in cand_modes and "bucket_top_rim" in cand_modes:
         mode_name = rng.choices(["bucket_side_rim", "bucket_top_rim"], weights=[0.65, 0.35], k=1)[0]
