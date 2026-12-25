@@ -1561,46 +1561,57 @@ def randomize_customer_stance_and_left_arm(
     """
     from mathutils import Quaternion
 
-    # Choose stations compatible with current glass door opening angle so customer stands naturally!
-    cands = ["far_left_side", "center_close_lean", "center_back_upright"]
-    weights = [0.24, 0.26, 0.20]
-    if door_angle_deg < 76.0:
-        cands.append("half_open_door_side"); weights.append(0.30)
-    if door_angle_deg >= 78.0:
-        cands.append("far_right_reach"); weights.append(0.24)
-    if door_angle_deg >= 92.0:
-        cands.append("wide_open_step"); weights.append(0.22)
+    # Choose stations compatible with current glass door opening angle & grasping hand!
+    # When grasping with Left hand ('L'), avoid standing far to -X (right of image) where left arm would flail outside the open doorway!
+    if grasp_side == "L":
+        cands = ["center_close_lean", "center_back_upright"]
+        weights = [0.35, 0.25]
+        if door_angle_deg >= 74.0:
+            cands.append("far_right_reach"); weights.append(0.25)
+        if door_angle_deg >= 90.0:
+            cands.append("wide_open_step"); weights.append(0.20)
+        if door_angle_deg < 76.0:
+            cands.append("half_open_door_side"); weights.append(0.20)
+    else:
+        cands = ["far_left_side", "center_close_lean", "center_back_upright"]
+        weights = [0.24, 0.26, 0.20]
+        if door_angle_deg < 76.0:
+            cands.append("half_open_door_side"); weights.append(0.30)
+        if door_angle_deg >= 78.0:
+            cands.append("far_right_reach"); weights.append(0.24)
+        if door_angle_deg >= 92.0:
+            cands.append("wide_open_step"); weights.append(0.22)
 
     stance_name = rng.choices(cands, weights=weights, k=1)[0]
 
     # Note world axes for cabinet doorway:
-    #   +X = toward LEFT of camera image (toward right door hinge at X=+0.575)
-    #   -X = toward RIGHT of camera image (open aisle outside left closed door)
+    #   +X = toward LEFT of camera image (open right doorway is X in [0.0, +0.575])
+    #   -X = toward RIGHT of camera image (closed left door is X in [-0.575, 0.0])
     #   +Y = closer to cabinet shelves; -Y = farther back away from cabinet
     if stance_name == "far_left_side":
-        dx = rng.uniform(-0.34, -0.14)
-        dy = rng.uniform(-0.18, 0.04)
-        dyaw_deg = rng.uniform(-44.0, -16.0)
-    elif stance_name == "far_right_reach":
-        dx = rng.uniform(0.12, 0.30)
-        dy = rng.uniform(-0.18, 0.02)
-        dyaw_deg = rng.uniform(14.0, 42.0)
-    elif stance_name == "center_close_lean":
-        dx = rng.uniform(-0.14, 0.14)
-        dy = rng.uniform(0.02, 0.11)
-        dyaw_deg = rng.uniform(-20.0, 20.0)
-    elif stance_name == "center_back_upright":
-        dx = rng.uniform(-0.18, 0.16)
-        dy = rng.uniform(-0.24, -0.09)
-        dyaw_deg = rng.uniform(-26.0, 26.0)
-    elif stance_name == "half_open_door_side":
-        dx = rng.uniform(-0.26, 0.02)
+        dx = rng.uniform(-0.30, -0.10)
         dy = rng.uniform(-0.16, 0.04)
-        dyaw_deg = rng.uniform(-36.0, 8.0)
+        dyaw_deg = rng.uniform(-42.0, -16.0)
+    elif stance_name == "far_right_reach":
+        dx = rng.uniform(0.10, 0.28)
+        dy = rng.uniform(-0.16, 0.02)
+        dyaw_deg = rng.uniform(14.0, 38.0)
+    elif stance_name == "center_close_lean":
+        dx = rng.uniform(-0.08 if grasp_side == "L" else -0.14, 0.16)
+        dy = rng.uniform(0.02, 0.11)
+        dyaw_deg = rng.uniform(-18.0, 20.0)
+    elif stance_name == "center_back_upright":
+        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.16, 0.18)
+        dy = rng.uniform(-0.22, -0.08)
+        dyaw_deg = rng.uniform(-22.0, 24.0)
+    elif stance_name == "half_open_door_side":
+        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.24, 0.06)
+        dy = rng.uniform(-0.14, 0.04)
+        dyaw_deg = rng.uniform(-30.0, 10.0)
     else:  # wide_open_step
-        dx = rng.uniform(-0.22, 0.24)
-        dy = rng.uniform(-0.18, 0.05)
-        dyaw_deg = rng.uniform(-34.0, 34.0)
+        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.20, 0.24)
+        dy = rng.uniform(-0.16, 0.05)
+        dyaw_deg = rng.uniform(-30.0, 32.0)
 
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"

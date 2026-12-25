@@ -289,11 +289,10 @@ def solve_arm_ik_to_wrist(
     L1 = (E0 - S).length
     L2 = (W0 - E0).length
 
-    # Compute rig-relative natural elbow pole (outward + slightly back + downward)
+    # Compute rig-relative natural anatomical elbow pole (predominantly downward -Z, subtle 14% outward!)
     if pole_dir_world is None:
         R_rig = rig.matrix_world.to_3x3().normalized()
-        # In MPFB rig local space: -X is character's right, +X is character's left, -Y is front, +Y is back, +Z is up
-        out_local = Vector((-0.55 if side == "R" else 0.55, 0.22, -0.82)).normalized()
+        out_local = Vector((-0.14 if side == "R" else 0.14, 0.05, -0.985)).normalized()
         p = (R_rig @ out_local).normalized()
     else:
         p = Vector(pole_dir_world)

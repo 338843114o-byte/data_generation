@@ -461,19 +461,43 @@ def _point_to_seg_dist(p, a, b):
 
 
 def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R"):
-    """Prevent arm-into-torso, product-into-chest/thigh/other-arm clipping & over-stretched IK."""
+    """Prevent arm-into-torso, product-into-chest/thigh/other-arm clipping, over-stretched IK & broken wrist/elbow hooks."""
     if not CLEAR_CHECK_ENABLED:
         return True, "disabled"
     if (w_actual - wt_desired).length > 0.030:
         return False, "ik_unreachable"
 
-    # Reaching wrist must stay clearly in front of reaching shoulder along rig's forward direction
-    sh_pb = rig.pose.bones.get(f"upperarm01.{side}")
-    if sh_pb is not None:
-        sh_w = rig.matrix_world @ sh_pb.head
+    # Keep reaching wrist inside or right beside the open right doorway (never flailing way over to closed left door!)
+    if w_actual.x < -0.10 or w_actual.x > 0.50:
+        return False, "outside_open_doorway_x"
+
+    # Anatomical elbow & wrist sanity check (prevents rubber-noodle chicken-wing elbow or broken backward wrist!)
+    ua_pb = rig.pose.bones.get(f"upperarm01.{side}")
+    la_pb = rig.pose.bones.get(f"lowerarm01.{side}")
+    wr_pb = rig.pose.bones.get(f"wrist.{side}")
+    f3_pb = rig.pose.bones.get(f"finger3-1.{side}")
+    if ua_pb and la_pb and wr_pb:
+        S_w = rig.matrix_world @ ua_pb.head
+        E_w = rig.matrix_world @ la_pb.head
+        W_w = rig.matrix_world @ wr_pb.head
+        # Wrist must stay clearly in front of shoulder along rig's forward direction
         fwd_w = (rig.matrix_world.to_3x3().normalized() @ Vector((0.0, -1.0, 0.0))).normalized()
-        if (w_actual - sh_w).dot(fwd_w) < 0.14:
+        if (W_w - S_w).dot(fwd_w) < 0.16:
             return False, "wrist_behind_shoulder"
+        # Elbow bend angle: between 14 deg and 122 deg (natural human reach, never locked or collapsed)
+        v_up = (E_w - S_w).normalized()
+        v_lo = (W_w - E_w).normalized()
+        cos_el = max(-1.0, min(1.0, v_up.dot(v_lo)))
+        elbow_bend_deg = math.degrees(math.acos(cos_el))
+        if elbow_bend_deg < 12.0 or elbow_bend_deg > 120.0:
+            return False, f"awkward_elbow:{elbow_bend_deg:.0f}"
+        # Wrist continuity: hand forward direction must not snap > 58 deg away from forearm direction!
+        if f3_pb is not None:
+            H_w = rig.matrix_world @ f3_pb.head
+            v_hand = (H_w - W_w).normalized()
+            wrist_bend_deg = math.degrees(math.acos(max(-1.0, min(1.0, v_lo.dot(v_hand)))))
+            if wrist_bend_deg > 58.0:
+                return False, f"awkward_wrist:{wrist_bend_deg:.0f}"
 
     other = "L" if side == "R" else "R"
     _corners, sample_pts = _bbox_sample_points_world(obj)
@@ -805,8 +829,9 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
             uln_d = rng.uniform(-u_lim, u_lim)
 
         target = S_w + fwd_w * d_fwd + right_w * d_lat + up_w * d_up
-        # Clamp loosely inside reachable open cabinet doorway world Z
-        target.z = max(0.70, min(1.48, target.z))
+        # Keep wrist inside open right cabinet doorway corridor (X in [-0.08, 0.46], never outside left closed door!)
+        target.x = max(-0.08, min(0.46, target.x))
+        target.z = max(0.74, min(1.42, target.z))
         return target, roll_d, ext_d, uln_d
 
     # Fallback to baseline box
@@ -983,7 +1008,7 @@ def main():
             obj.animation_data_clear()
         hidden_shelf = randomize_shelf(rng, held_name=inst_name)
 
-        # 1) Build mode pose on reaching hand (R directly, or exact sagittal mirror onto L!)
+        # 1) Build mode pose on reaching hand (R directly, or FULL exact sagittal mirror of raised arm + hand onto L!)
         if grasp_side == "R":
             mode_quats = {}
             for bn, qv in g["quats"].items():
@@ -994,7 +1019,13 @@ def main():
                 else:
                     mode_quats[bn] = qv
         else:
-            mode_quats = C.mirror_hand_quats_r_to_l(g["quats"])
+            # CRITICAL: Mirror the FULL raised right arm chain from CHAR_BASE_POSE onto .L BEFORE applying
+            # mirrored hand/wrist quats so upperarm01.L & lowerarm01.L start in natural anatomical twist!
+            mode_quats = {}
+            for bn_r in ("clavicle.R", "shoulder01.R", "upperarm01.R", "upperarm02.R", "lowerarm01.R", "lowerarm02.R", "wrist.R"):
+                if bn_r in CHAR_BASE_POSE:
+                    mode_quats[bn_r[:-2] + ".L"] = C.mirror_quat_r_to_l(CHAR_BASE_POSE[bn_r])
+            mode_quats.update(C.mirror_hand_quats_r_to_l(g["quats"]))
 
         q_clean = dict(cur_base_pose)
         q_clean.update(mode_quats)
