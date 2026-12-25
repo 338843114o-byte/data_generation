@@ -271,80 +271,89 @@ def solve_arm_ik_to_wrist(
     wrist_ulnar_delta_deg=0.0,
     side="R",
 ):
-    """Analytical 2-bone IK moving right or left wrist to wrist_target_world while keeping the hand's solved finger grip intact.
+    """True 1-DOF anatomical hinge 2-bone IK for Right or Left arm (0.00 deg elbow dislocation!).
 
-    Dynamically adapts the elbow pole vector to the rig's current world facing direction so elbows bend
-    naturally outward & downward at any customer yaw angle (-50..+50 deg) on both Right and Left arms.
+    Instead of unconstrained 3D aiming on lowerarm01 (which causes sideways/backward elbow dislocation
+    and candy-wrapper twist), this solver:
+      1) Bisects the EXACT pure +X hinge flexion angle theta on lowerarm01 (ry=0, rz=0 always!) so
+         |wrist - shoulder| matches |target - shoulder| to <0.01mm (accounting for MPFB2 rest-pose offsets).
+      2) Applies ONE rigid 3D rotation to upperarm01 aligning (S->W) to (S->T) and rolling the elbow bend
+         direction cleanly to the natural downward anatomical pole.
+      3) Applies forearm pronation/supination strictly on lowerarm02 (never twisting the elbow joint!).
     """
-    bpy.context.view_layer.update()
     ua1 = f"upperarm01.{side}"
     ua2 = f"upperarm02.{side}"
     la1 = f"lowerarm01.{side}"
     la2 = f"lowerarm02.{side}"
     wr = f"wrist.{side}"
 
-    S = rig.matrix_world @ rig.pose.bones[ua1].head
-    E0 = rig.matrix_world @ rig.pose.bones[la1].head
-    W0 = rig.matrix_world @ rig.pose.bones[wr].head
-    L1 = (E0 - S).length
-    L2 = (W0 - E0).length
-
-    # Compute rig-relative natural anatomical elbow pole (predominantly downward -Z, subtle 14% outward!)
-    if pole_dir_world is None:
-        R_rig = rig.matrix_world.to_3x3().normalized()
-        out_local = Vector((-0.14 if side == "R" else 0.14, 0.05, -0.985)).normalized()
-        p = (R_rig @ out_local).normalized()
-    else:
-        p = Vector(pole_dir_world)
-
-    T = Vector(wrist_target_world)
-    ST = T - S
-    d = ST.length
-    max_d = (L1 + L2) * 0.96
-    min_d = abs(L1 - L2) + 0.06
-    if d > max_d:
-        T = S + ST.normalized() * max_d
-        ST = T - S
-        d = max_d
-    elif d < min_d:
-        T = S + ST.normalized() * min_d
-        ST = T - S
-        d = min_d
-
-    u = ST.normalized()
-    p = p - u * p.dot(u)
-    if p.length < 1e-4:
-        p = Vector((0.0, 0.0, -1.0))
-        p = p - u * p.dot(u)
-    p.normalize()
-
-    cos_a = max(-1.0, min(1.0, (L1 * L1 + d * d - L2 * L2) / (2.0 * L1 * d)))
-    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
-    E_target = S + u * (L1 * cos_a) + p * (L1 * sin_a)
-
-    # Save solved lowerarm02 & wrist local rotations so we keep hand mode's forearm twist intact
+    # Save solved lowerarm02 & wrist local rotations so hand grasp orientation stays intact
     q_la2_saved = rig.pose.bones[la2].rotation_quaternion.copy()
     q_wr_saved = rig.pose.bones[wr].rotation_quaternion.copy()
 
-    _aim_bone_toward(rig, ua1, E_target)
     rig.pose.bones[ua2].rotation_mode = "QUATERNION"
     rig.pose.bones[ua2].rotation_quaternion = Quaternion()
-    bpy.context.view_layer.update()
-
-    _aim_bone_toward(rig, la1, T)
+    rig.pose.bones[la1].rotation_mode = "QUATERNION"
     rig.pose.bones[la2].rotation_mode = "QUATERNION"
     rig.pose.bones[la2].rotation_quaternion = q_la2_saved
     rig.pose.bones[wr].rotation_mode = "QUATERNION"
     rig.pose.bones[wr].rotation_quaternion = q_wr_saved
     bpy.context.view_layer.update()
 
-    # Optional smooth forearm roll & wrist angle variation (flip Y/Z sign for mirrored Left arm)
+    S = (rig.matrix_world @ rig.pose.bones[ua1].head).copy()
+    T = Vector(wrist_target_world)
+
+    def _dist_at(theta_rad):
+        rig.pose.bones[la1].rotation_quaternion = Euler((theta_rad, 0.0, 0.0), "XYZ").to_quaternion()
+        bpy.context.view_layer.update()
+        return ((rig.matrix_world @ rig.pose.bones[wr].head) - S).length
+
+    lo_ang, hi_ang = math.radians(10.0), math.radians(122.0)
+    d_max = _dist_at(lo_ang)
+    d_min = _dist_at(hi_ang)
+    ST = T - S
+    d_des = max(d_min + 0.005, min(d_max - 0.005, ST.length))
+    T_clamped = S + ST.normalized() * d_des
+
+    # 1) Exact 1D bisection for pure +X elbow hinge flexion angle
+    lo, hi = lo_ang, hi_ang
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        if _dist_at(mid) > d_des:
+            lo = mid
+        else:
+            hi = mid
+    theta = 0.5 * (lo + hi)
+    rig.pose.bones[la1].rotation_quaternion = Euler((theta, 0.0, 0.0), "XYZ").to_quaternion()
+    bpy.context.view_layer.update()
+
+    # 2) Single rigid rotation on upperarm01 aligning shoulder->wrist & natural downward elbow pole
+    W_cur = rig.matrix_world @ rig.pose.bones[wr].head
+    u_cur = (W_cur - S).normalized()
+    u_des = (T_clamped - S).normalized()
+    _set_world_bone_rot(rig, ua1, u_cur.rotation_difference(u_des).to_matrix())
+
+    E_now = rig.matrix_world @ rig.pose.bones[la1].head
+    el_cur = (E_now - S) - u_des * (E_now - S).dot(u_des)
+    if pole_dir_world is None:
+        R_rig = rig.matrix_world.to_3x3().normalized()
+        pole_w = (R_rig @ Vector((-0.18 if side == "R" else 0.18, 0.12, -0.97))).normalized()
+    else:
+        pole_w = Vector(pole_dir_world).normalized()
+    el_des = pole_w - u_des * pole_w.dot(u_des)
+    if el_cur.length > 1e-4 and el_des.length > 1e-4:
+        el_cur.normalize()
+        el_des.normalize()
+        sin_r = u_des.dot(el_cur.cross(el_des))
+        cos_r = max(-1.0, min(1.0, el_cur.dot(el_des)))
+        _set_world_bone_rot(rig, ua1, Matrix.Rotation(math.atan2(sin_r, cos_r), 3, u_des))
+
+    # 3) Optional smooth forearm pronation/supination ONLY on lowerarm02 (keeps elbow 0.0deg twist!)
     sgn = 1.0 if side == "R" else -1.0
     if abs(forearm_roll_delta_deg) > 1e-3:
-        for bn, frac in [(la1, 0.4), (la2, 0.6)]:
-            pb = rig.pose.bones[bn]
-            dq = Euler((0.0, math.radians(forearm_roll_delta_deg * frac * sgn), 0.0), "XYZ").to_quaternion()
-            pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
+        pb = rig.pose.bones[la2]
+        dq = Euler((0.0, math.radians(forearm_roll_delta_deg * sgn), 0.0), "XYZ").to_quaternion()
+        pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
     if abs(wrist_ext_delta_deg) > 1e-3 or abs(wrist_ulnar_delta_deg) > 1e-3:
         pb = rig.pose.bones[wr]
         dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(wrist_ulnar_delta_deg * sgn)), "XYZ").to_quaternion()

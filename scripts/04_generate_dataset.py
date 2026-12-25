@@ -1148,9 +1148,13 @@ def main():
                 obj.matrix_world = M_obj_final
                 bpy.context.view_layer.update()
             if mb_ok:
-                mb_shutter = round(rng.uniform(0.20, 0.36), 3)
-                arm_kfs = (f"upperarm01.{grasp_side}", f"lowerarm01.{grasp_side}", f"lowerarm02.{grasp_side}", f"wrist.{grasp_side}")
+                mb_shutter = round(rng.uniform(0.18, 0.32), 3)
+                arm_kfs = (f"upperarm01.{grasp_side}", f"upperarm02.{grasp_side}", f"lowerarm01.{grasp_side}", f"lowerarm02.{grasp_side}", f"wrist.{grasp_side}")
                 q_mid = {bn: rig.pose.bones[bn].rotation_quaternion.copy() for bn in arm_kfs}
+                prev_obj_rot_mode = obj.rotation_mode
+                obj.rotation_mode = "QUATERNION"
+                prev_arm_q = {}
+                prev_obj_q = None
                 for f_idx, sgn in ((0, -1.0), (1, 0.0), (2, 1.0)):
                     sc.frame_set(f_idx)
                     if sgn == 0.0:
@@ -1164,10 +1168,27 @@ def main():
                         )
                         M_w_f = C.wrist_world_matrix(rig, side=grasp_side).copy()
                         obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_f, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)
+                    # Enforce shortest-path quaternion hemisphere so shutter interpolation never spins/detaches!
                     for bn in arm_kfs:
+                        q_now = rig.pose.bones[bn].rotation_quaternion.copy()
+                        if bn in prev_arm_q and q_now.dot(prev_arm_q[bn]) < 0.0:
+                            q_now = -q_now
+                            rig.pose.bones[bn].rotation_quaternion = q_now
+                        prev_arm_q[bn] = q_now
                         rig.pose.bones[bn].keyframe_insert(data_path="rotation_quaternion", frame=f_idx)
+                    oq = obj.rotation_quaternion.copy()
+                    if prev_obj_q is not None and oq.dot(prev_obj_q) < 0.0:
+                        oq = -oq
+                        obj.rotation_quaternion = oq
+                    prev_obj_q = oq
                     obj.keyframe_insert(data_path="location", frame=f_idx)
-                    obj.keyframe_insert(data_path="rotation_euler", frame=f_idx)
+                    obj.keyframe_insert(data_path="rotation_quaternion", frame=f_idx)
+                # Force LINEAR interpolation on motion-blur fcurves so arm and held object track identically!
+                for ad in (rig.animation_data, obj.animation_data):
+                    if ad and ad.action:
+                        for fc in getattr(ad.action, "fcurves", []):
+                            for kp in fc.keyframe_points:
+                                kp.interpolation = "LINEAR"
                 sc.frame_set(1)
                 bpy.context.view_layer.update()
 
@@ -1179,6 +1200,7 @@ def main():
         render_rgb(rgb_path, motion_blur_shutter=mb_shutter)
         if obj.animation_data:
             obj.animation_data_clear()
+            obj.rotation_mode = "XYZ"
             obj.matrix_world = M_obj_final
         if EXPORT_DEPTH:
             depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
