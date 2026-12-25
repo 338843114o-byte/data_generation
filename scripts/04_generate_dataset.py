@@ -460,9 +460,9 @@ def _point_to_seg_dist(p, a, b):
     return (p - (a + ab * t)).length
 
 
-def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode_name=""):
+def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode_name="", hand_orient="overhand"):
     """Prevent arm-into-torso, product-into-chest/thigh/other-arm clipping, stiff straight arms,
-    unnatural palm-up waiter-tray wrists, and gravity-violating product orientations!"""
+    unnatural wrist/forearm twists, and gravity-violating product orientations across all 3 real CCTV orientations!"""
     if not CLEAR_CHECK_ENABLED:
         return True, "disabled"
     if (w_actual - wt_desired).length > 0.030:
@@ -472,7 +472,7 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
     if w_actual.x < -0.10 or w_actual.x > 0.50:
         return False, "outside_open_doorway_x"
 
-    # Anatomical elbow, wrist & overhand-hand sanity check
+    # Anatomical elbow, wrist & orientation-matched hand sanity check
     ua_pb = rig.pose.bones.get(f"upperarm01.{side}")
     la_pb = rig.pose.bones.get(f"lowerarm01.{side}")
     wr_pb = rig.pose.bones.get(f"wrist.{side}")
@@ -500,28 +500,42 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
             if wrist_bend_deg > 55.0:
                 return False, f"awkward_wrist:{wrist_bend_deg:.0f}"
 
-        # Real CCTV hand realism guard: back-of-hand must angle upward/outward (NEVER palm-up waiter tray!)
+        # Orientation-matched hand realism guard (matches pose/#00..#29 overhand / side_hold / underhand!)
         hf = C.hand_frame_world_side(rig, side=side)
         palm_n = hf["palm_normal"]
-        if palm_n.z > -0.35:
-            return False, f"palm_up_unnatural:{palm_n.z:.2f}"
-        if palm_n.dot(-fwd_w) > 0.65:
-            return False, f"palm_backward:{palm_n.dot(-fwd_w):.2f}"
+        radial = hf["radial"]
+        if hand_orient == "underhand":
+            if palm_n.z < 0.35:
+                return False, f"underhand_not_palm_up:{palm_n.z:.2f}"
+        elif hand_orient == "side_hold":
+            if palm_n.z < -0.58 or palm_n.z > 0.58 or radial.z < 0.35:
+                return False, f"side_hold_bad_orient:pz={palm_n.z:.2f},rz={radial.z:.2f}"
+        else:
+            if palm_n.z > -0.35:
+                return False, f"palm_up_unnatural:{palm_n.z:.2f}"
+            if palm_n.dot(-fwd_w) > 0.65:
+                return False, f"palm_backward:{palm_n.dot(-fwd_w):.2f}"
 
     # Gravity-consistent product orientation guard (matches pose/#00..#29 real CCTV holds!)
     if obj is not None and sku:
         pkg = _sku_packaging_group(sku)
-        obj_z_w = (obj.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))).normalized()
-        if pkg == "bucket" or mode_name in ("can_top_spider_claw",):
-            if obj_z_w.z < 0.30:
+        R_obj = obj.matrix_world.to_3x3().normalized()
+        obj_z_w = (R_obj @ Vector((0.0, 0.0, 1.0))).normalized()
+        obj_y_w = (R_obj @ Vector((0.0, 1.0, 0.0))).normalized()
+        if pkg == "bucket" or mode_name in ("can_top_spider_claw", "can_underhand_cup"):
+            if obj_z_w.z < 0.25:
                 return False, f"gravity_upright_fail:{obj_z_w.z:.2f}"
         elif pkg == "pouch":
-            if obj_z_w.z < 0.25:
-                return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
+            if mode_name == "pouch_underhand_cradle":
+                if abs(obj_y_w.z) < 0.30:
+                    return False, f"pouch_cradle_edge_on:{obj_y_w.z:.2f}"
+            else:
+                if obj_z_w.z < 0.20:
+                    return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
         elif pkg == "bottle":
             if obj_z_w.z < -0.35:
                 return False, f"bottle_upside_down:{obj_z_w.z:.2f}"
-            if mode_name in ("cyl_side_wrap", "bottle_horiz_mid", "cyl_precision_3finger", "large_bottle_shoulder") and obj_z_w.z > 0.82:
+            if hand_orient == "overhand" and mode_name in ("cyl_side_wrap", "bottle_horiz_mid", "cyl_precision_3finger", "large_bottle_shoulder") and obj_z_w.z > 0.82:
                 return False, f"bottle_vertical_dot:{obj_z_w.z:.2f}"
 
     other = "L" if side == "R" else "R"
@@ -793,7 +807,76 @@ def _sku_packaging_group(sku):
     return "bottle"
 
 
-def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None, side="R"):
+# Physically gravity-consistent pairing between each solved grasp mode and real-CCTV hand orientation:
+#   overhand  : 手在上/手背朝上 (pose/#00,#01,#05,#07,#13,#20,#23,#27)
+#   side_hold : 手在侧/大拇指朝上 (pose/#02,#04,#10,#12,#17,#22,#24,#25,#26)
+#   underhand : 手在下托物/掌心朝上 (pose/#03,#06,#08,#09,#11,#14,#15,#16,#18,#19,#21,#28,#29)
+MODE_VALID_ORIENTS = {
+    "bottle_underhand_cradle": ["underhand"],
+    "can_underhand_cup":       ["underhand"],
+    "bucket_underhand_cup":    ["underhand"],
+    "box_underhand_cradle":    ["underhand"],
+    "pouch_underhand_cradle":  ["underhand"],
+    "pouch_side_hold":         ["side_hold"],
+    "cyl_top_cap_claw":        ["overhand"],
+    "bottle_neck_hang":        ["overhand", "side_hold"],
+    "can_top_spider_claw":     ["overhand"],
+    "bucket_top_rim":          ["overhand"],
+    "pouch_corner_pinch":      ["overhand"],
+    "pouch_flat_pinch":        ["overhand"],
+    "box_end_pinch":           ["overhand"],
+    "cyl_side_wrap":           ["overhand", "side_hold", "underhand"],
+    "cyl_precision_3finger":   ["overhand", "side_hold", "underhand"],
+    "bottle_horiz_mid":        ["overhand", "underhand"],
+    "large_bottle_shoulder":   ["overhand", "side_hold"],
+    "box_side_wrap":           ["overhand", "side_hold", "underhand"],
+    "long_box_wrap":           ["overhand", "underhand"],
+    "bucket_side_rim":         ["overhand", "side_hold"],
+}
+
+DEDICATED_UNDERHAND_MODES = {
+    "bottle_underhand_cradle", "can_underhand_cup", "bucket_underhand_cup",
+    "box_underhand_cradle", "pouch_underhand_cradle",
+}
+
+
+def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
+    """Balanced real-CCTV sampling across Overhand (~36%), Side-Hold (~26%), and Underhand Cradle (~38%)."""
+    if "modes" not in sku_entry:
+        return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "overhand", sku_entry["instances"]
+
+    all_modes = list(sku_entry["modes"].keys())
+    # Exclude weak/awkward end-pinch on long Oreo boxes (long_box_wrap gives clean lateral grip in both overhand & underhand!)
+    if sku in ("奥利奥原味", "奥利奥草莓"):
+        all_modes = [m for m in all_modes if m not in ("box_end_pinch", "box_underhand_cradle")] or all_modes
+
+    # Map each orientation to its compatible available modes for this SKU
+    orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
+    for m in all_modes:
+        for ori in MODE_VALID_ORIENTS.get(m, ["overhand"]):
+            orient_to_modes[ori].append(m)
+
+    orient_weights = {"overhand": 0.36, "side_hold": 0.26, "underhand": 0.38}
+    avail_orients = [o for o in ("overhand", "side_hold", "underhand") if orient_to_modes[o]]
+    if forced_orient in avail_orients:
+        hand_orient = forced_orient
+    else:
+        hand_orient = rng.choices(avail_orients, weights=[orient_weights[o] for o in avail_orients], k=1)[0]
+
+    cand_modes = orient_to_modes[hand_orient]
+    if hand_orient == "underhand":
+        # Favor dedicated underhand cradle modes (65%) while still mixing wrap cradles (35%)
+        ws = [2.2 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
+        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
+    elif sku == "康师傅桶面" and hand_orient == "overhand" and "bucket_side_rim" in cand_modes and "bucket_top_rim" in cand_modes:
+        mode_name = rng.choices(["bucket_side_rim", "bucket_top_rim"], weights=[0.65, 0.35], k=1)[0]
+    else:
+        mode_name = rng.choice(cand_modes)
+
+    return mode_name, sku_entry["modes"][mode_name], hand_orient, sku_entry["instances"]
+
+
+def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None, side="R", hand_orient="overhand"):
     """Sample wrist target RELATIVE to the customer's OWN arm length & shoulder across the full doorway!
 
     Dynamically scales reach to 62%-87% of the character's actual arm length so BOTH female and male
@@ -801,14 +884,31 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
     with asymmetric pronation-biased forearm roll matching real CCTV poses in pose/#00..#29.
     """
     pkg = _sku_packaging_group(sku) if sku else "bottle"
-    # Asymmetric roll around analytic overhand (negative = slightly more pronated, positive = slightly neutral; NEVER palm-up!)
-    ang_lim = {
-        "bottle": ((-24.0, 18.0), (-14.0, 16.0), 10.0),
-        "can":    ((-20.0, 14.0), (-12.0, 14.0),  8.0),
-        "box":    ((-20.0, 14.0), (-12.0, 12.0),  8.0),
-        "bucket": ((-16.0, 12.0), (-10.0, 10.0),  6.0),
-        "pouch":  ((-18.0, 14.0), (-12.0, 12.0),  8.0),
-    }[pkg]
+    # Subtle roll variation around the chosen orientation (overhand / side_hold / underhand)
+    if hand_orient == "underhand":
+        ang_lim = {
+            "bottle": ((-16.0, 16.0), (-10.0, 14.0), 8.0),
+            "can":    ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+            "box":    ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+            "bucket": ((-12.0, 12.0), (-8.0, 10.0),  6.0),
+            "pouch":  ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+        }[pkg]
+    elif hand_orient == "side_hold":
+        ang_lim = {
+            "bottle": ((-16.0, 16.0), (-12.0, 14.0), 8.0),
+            "can":    ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+            "box":    ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+            "bucket": ((-12.0, 12.0), (-8.0, 10.0),  6.0),
+            "pouch":  ((-14.0, 14.0), (-10.0, 12.0), 6.0),
+        }[pkg]
+    else:
+        ang_lim = {
+            "bottle": ((-22.0, 16.0), (-14.0, 16.0), 10.0),
+            "can":    ((-18.0, 14.0), (-12.0, 14.0),  8.0),
+            "box":    ((-18.0, 14.0), (-12.0, 12.0),  8.0),
+            "bucket": ((-14.0, 12.0), (-10.0, 10.0),  6.0),
+            "pouch":  ((-16.0, 14.0), (-12.0, 12.0),  8.0),
+        }[pkg]
     (r_lo, r_hi), (e_lo, e_hi), u_lim = ang_lim
 
     # Compute current reaching shoulder world position & character exact arm length
@@ -1045,23 +1145,10 @@ def main():
             print(f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) EMPTY_HAND({grasp_side}) door={door_rec['right_door_deg']}deg done in {time.time()-t0:.1f}s")
             continue
 
-        # --- Positive Sample: Multi-Mode Grasp (R or True 3D L!) + Dynamic Door + Full-Frame Reach ---
+        # --- Positive Sample: Multi-Mode & Multi-Orientation Grasp (Overhand / Side-Hold / Underhand Cradle!) ---
         sku_entry = SKUS_GRIPS[sku]
-        if "modes" in sku_entry:
-            mode_names = list(sku_entry["modes"].keys())
-            # Prefer anatomically cleanest, most natural real-CCTV grasp modes per packaging type
-            if sku in ("奥利奥原味", "奥利奥草莓") and "long_box_wrap" in mode_names:
-                mode_name = "long_box_wrap"
-            elif sku == "康师傅桶面" and "bucket_side_rim" in mode_names and "bucket_top_rim" in mode_names:
-                mode_name = rng.choices(["bucket_side_rim", "bucket_top_rim"], weights=[0.65, 0.35], k=1)[0]
-            else:
-                mode_name = rng.choice(mode_names)
-            g = sku_entry["modes"][mode_name]
-            inst_list = sku_entry["instances"]
-        else:
-            mode_name = sku_entry.get("archetype", "cyl_wrap")
-            g = sku_entry
-            inst_list = g["instances"]
+        forced_ori = ARGS.get("force_hand_orient", None)
+        mode_name, g, hand_orient, inst_list = pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=forced_ori)
 
         inst_name = rng.choice(inst_list)
         obj = bpy.data.objects[inst_name]
@@ -1123,10 +1210,10 @@ def main():
             C.apply_pose(rig, q_jit)
             if IK_TRAJ_ENABLED:
                 wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(
-                    rng, attempt=_att, stance_name=stance_rec.get("stance", ""), sku=sku, rig_ref=rig, side=grasp_side
+                    rng, attempt=_att, stance_name=stance_rec.get("stance", ""), sku=sku, rig_ref=rig, side=grasp_side, hand_orient=hand_orient
                 )
                 w_actual = C.solve_arm_ik_to_wrist(
-                    rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side
+                    rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
                 )
             else:
                 w_actual = rig.matrix_world @ rig.pose.bones[f"wrist.{grasp_side}"].head
@@ -1142,7 +1229,7 @@ def main():
                 clear_ok, clear_reason = check_hand_clear(rig, clearance_m=0.012, side=grasp_side)
             if clear_ok:
                 clear_ok, clear_reason = check_body_self_clear(
-                    rig, obj, wt, w_actual, side=grasp_side, sku=sku, mode_name=mode_name
+                    rig, obj, wt, w_actual, side=grasp_side, sku=sku, mode_name=mode_name, hand_orient=hand_orient
                 )
             clear_attempts = _att + 1
             if clear_ok:
@@ -1151,6 +1238,7 @@ def main():
         if IK_TRAJ_ENABLED:
             ik_rec = {
                 "grasp_side": grasp_side,
+                "hand_orient": hand_orient,
                 "wrist_world": [round(x, 4) for x in w_actual],
                 "roll_deg": round(roll_d, 1),
                 "ext_deg": round(ext_d, 1),
@@ -1160,7 +1248,7 @@ def main():
                 "clear_reason": clear_reason,
             }
         if not clear_ok:
-            # Safe fallback: reset rig stance to baseline doorway & right hand so held product is NEVER off-frustum!
+            # Safe fallback: reset rig stance to baseline doorway & right hand while preserving hand_orient!
             grasp_side = "R"
             rig.location = RIG_BASE_LOC.copy()
             rig.rotation_euler = RIG_BASE_ROT.copy()
@@ -1172,13 +1260,13 @@ def main():
             wt = WRIST_BASE_POS.copy()
             roll_d = ext_d = uln_d = 0.0
             if IK_TRAJ_ENABLED:
-                w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R")
+                w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R", hand_orient=hand_orient)
             M_wrist_final = C.wrist_world_matrix(rig, side="R").copy()
             M_obj_final = C.product_matrix_from_grip_side(obj, g, M_wrist_final, M_wrist_ref_R, side="R", twist_deg=0.0)
             obj.matrix_world = M_obj_final
             bpy.context.view_layer.update()
             clear_ok, clear_reason = check_held_pose_clear(obj, main_cam)
-            print(f"  [FALLBACK] id={idx:04d} ({sku}) reverted to safe doorway pose -> clear_ok={clear_ok} ({clear_reason})")
+            print(f"  [FALLBACK] id={idx:04d} ({sku}/{hand_orient}) reverted to safe doorway pose -> clear_ok={clear_ok} ({clear_reason})")
 
         # 4) Fingertip pad compression strictly on the active grasping hand (R or L)
         if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
@@ -1194,7 +1282,7 @@ def main():
                 for sgn in (-1.0, 1.0):
                     C.apply_pose(rig, q_jit)
                     C.solve_arm_ik_to_wrist(
-                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side
+                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
                     )
                     M_w_t = C.wrist_world_matrix(rig, side=grasp_side).copy()
                     obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_t, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)
@@ -1206,7 +1294,7 @@ def main():
                 C.apply_pose(rig, q_jit)
                 if IK_TRAJ_ENABLED:
                     C.solve_arm_ik_to_wrist(
-                        rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side
+                        rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
                     )
                 obj.matrix_world = M_obj_final
                 bpy.context.view_layer.update()
@@ -1227,7 +1315,7 @@ def main():
                     else:
                         C.apply_pose(rig, q_jit)
                         C.solve_arm_ik_to_wrist(
-                            rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side
+                            rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
                         )
                         M_w_f = C.wrist_world_matrix(rig, side=grasp_side).copy()
                         obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_f, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)
@@ -1300,6 +1388,7 @@ def main():
                 "rig": "MPFB_default",
                 "mode": mode_name,
                 "grasp_side": grasp_side,
+                "hand_orient": hand_orient,
                 "active_digits": g.get("active_digits", [1, 2, 3, 4, 5]),
                 "center": g["center"],
                 "axis": g.get("axis"),
@@ -1320,7 +1409,7 @@ def main():
             "camera_jitter": cam_rec,
         })
         print(
-            f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) {sku} [{mode_name}/{grasp_side}] "
+            f"[{local_idx+1}/{N}] (id={idx:04d}, {CHAR_ID}) {sku} [{mode_name}/{grasp_side}/{hand_orient}] "
             f"door={door_rec['right_door_deg']}deg stance={stance_rec.get('stance')} ({inst_name}) "
             f"acc={acc_name} mb={mb_shutter} done in {time.time()-t0:.1f}s"
         )

@@ -270,16 +270,22 @@ def solve_arm_ik_to_wrist(
     side="R",
     auto_pronate_overhand=True,
     target_palm_world=None,
+    hand_orient="overhand",
 ):
-    """True 1-DOF anatomical hinge 2-bone IK + analytic overhand forearm pronation (0.00 deg elbow dislocation!).
+    """True 1-DOF anatomical hinge 2-bone IK + 3-orientation natural forearm biomechanics (0.00 deg elbow dislocation!).
+
+    Supports all 3 real-world CCTV hand orientations observed in pose/#00..#29 without bare-arm distortion:
+      - 'overhand'  : 手在上/手背朝上 (elbow pole gently outward-down, forearm pronated)
+      - 'side_hold' : 手在侧/大拇指朝上 (elbow pole neutral-down, palm facing inward perpendicular to forearm)
+      - 'underhand' : 手在下托物/掌心朝上 (elbow pole dropped & gently inward toward waist so shoulder external
+                      rotation contributes ~30-35 deg, keeping lowerarm02 supination comfortably within [-86, +86] deg!)
 
     1) Bisects the EXACT pure +X hinge flexion angle theta on lowerarm01 (ry=0, rz=0 always!) so
        |wrist - shoulder| matches |target - shoulder| to <0.01mm.
     2) Applies ONE rigid 3D rotation to upperarm01 aligning (S->W) to (S->T) and rolling the elbow bend
-       direction cleanly to the natural downward/slightly-outward anatomical pole.
-    3) Analytically solves lowerarm02.Y forearm pronation so the back of the hand naturally faces UP/OUTWARD
-       toward the top-down CCTV camera (palm_normal pointing down/slightly forward, matching 26/30 real
-       CCTV grasps in pose/), then adds subtle mode-specific forearm_roll_delta_deg within anatomical limits.
+       direction cleanly to the orientation-matched anatomical pole.
+    3) Analytically solves lowerarm02.Y forearm pronation/supination strictly within physiological bounds
+       so the bare forearm / sweater sleeve NEVER candy-wraps!
     """
     ua1 = f"upperarm01.{side}"
     ua2 = f"upperarm02.{side}"
@@ -287,7 +293,7 @@ def solve_arm_ik_to_wrist(
     la2 = f"lowerarm02.{side}"
     wr = f"wrist.{side}"
 
-    # Save wrist local rotation (fine grasp adjustment); reset lowerarm02 when auto-pronating
+    # Save wrist local rotation (fine grasp adjustment); reset lowerarm02 when auto-orienting forearm
     q_la2_saved = rig.pose.bones[la2].rotation_quaternion.copy()
     q_wr_saved = rig.pose.bones[wr].rotation_quaternion.copy()
 
@@ -327,18 +333,27 @@ def solve_arm_ik_to_wrist(
     rig.pose.bones[la1].rotation_quaternion = Euler((theta, 0.0, 0.0), "XYZ").to_quaternion()
     bpy.context.view_layer.update()
 
-    # 2) Single rigid rotation on upperarm01 aligning shoulder->wrist & natural downward-outward elbow pole
+    # 2) Single rigid rotation on upperarm01 aligning shoulder->wrist & anatomy-matched elbow pole
     W_cur = rig.matrix_world @ rig.pose.bones[wr].head
     u_cur = (W_cur - S).normalized()
     u_des = (T_clamped - S).normalized()
     _set_world_bone_rot(rig, ua1, u_cur.rotation_difference(u_des).to_matrix())
 
+    sgn = 1.0 if side == "R" else -1.0
     E_now = rig.matrix_world @ rig.pose.bones[la1].head
     el_cur = (E_now - S) - u_des * (E_now - S).dot(u_des)
     if pole_dir_world is None:
         R_rig = rig.matrix_world.to_3x3().normalized()
-        # Slightly outward & downward natural human elbow hang (matches real pose/#01,#07,#10,#17,#27)
-        pole_w = (R_rig @ Vector((-0.26 if side == "R" else 0.26, 0.16, -0.95))).normalized()
+        if hand_orient == "underhand":
+            # Elbow drops naturally down & slightly inward toward waist for comfortable palm-up cradle!
+            pole_loc = Vector((0.22 * sgn, 0.22, -0.95))
+        elif hand_orient == "side_hold":
+            # Neutral downward elbow hang for thumb-up side grip
+            pole_loc = Vector((-0.08 * sgn, 0.18, -0.98))
+        else:
+            # Slightly outward-downward elbow hang for natural overhand reach
+            pole_loc = Vector((-0.26 * sgn, 0.16, -0.95))
+        pole_w = (R_rig @ pole_loc).normalized()
     else:
         pole_w = Vector(pole_dir_world).normalized()
     el_des = pole_w - u_des * pole_w.dot(u_des)
@@ -349,8 +364,7 @@ def solve_arm_ik_to_wrist(
         cos_r = max(-1.0, min(1.0, el_cur.dot(el_des)))
         _set_world_bone_rot(rig, ua1, Matrix.Rotation(math.atan2(sin_r, cos_r), 3, u_des))
 
-    # 3) Analytic natural overhand forearm pronation on lowerarm02 (keeps elbow 0.0deg twist!)
-    sgn = 1.0 if side == "R" else -1.0
+    # 3) Analytic forearm pronation/supination strictly on lowerarm02 (keeps elbow 0.0deg twist!)
     pb_la2 = rig.pose.bones[la2]
     if auto_pronate_overhand:
         bpy.context.view_layer.update()
@@ -359,14 +373,27 @@ def solve_arm_ik_to_wrist(
         fa_axis = (fa_t - fa_h).normalized()
         hf = hand_frame_world_side(rig, side=side)
         palm_cur = hf["palm_normal"]
-        if target_palm_world is None:
-            # Natural overhand reaching palm: strongly DOWN (-Z) and gently INWARD/FORWARD toward cabinet
-            R_rig = rig.matrix_world.to_3x3().normalized()
-            fwd_rig = (R_rig @ Vector((0.0, -1.0, 0.0))).normalized()
-            inw_rig = (R_rig @ Vector((0.18 if side == "R" else -0.18, 0.0, 0.0)))
-            t_palm = (Vector((0.0, 0.0, -0.92)) + fwd_rig * 0.28 + inw_rig).normalized()
+
+        # Forearm-relative horizontal inward vector (100% invariant to customer yaw & cross-body reach!)
+        up_w = Vector((0.0, 0.0, 1.0))
+        fa_right = fa_axis.cross(up_w)
+        if fa_right.length < 1e-3:
+            fa_right = Vector((1.0, 0.0, 0.0))
         else:
+            fa_right.normalize()
+        inward_fa = (-fa_right if side == "R" else fa_right)
+
+        if target_palm_world is not None:
             t_palm = Vector(target_palm_world).normalized()
+        elif hand_orient == "underhand":
+            # Palm UP (+Z) & gently inward cradling item on top of palm/fingers!
+            t_palm = (Vector((0.0, 0.0, 0.91)) + inward_fa * 0.34).normalized()
+        elif hand_orient == "side_hold":
+            # Palm facing INWARD perpendicular to forearm -> thumb points straight UP (+Z)!
+            t_palm = (inward_fa * 0.96 + Vector((0.0, 0.0, -0.10))).normalized()
+        else:
+            # Overhand: palm DOWN (-Z) & gently inward/forward -> back of hand faces top CCTV camera!
+            t_palm = (Vector((0.0, 0.0, -0.94)) + inward_fa * 0.24).normalized()
 
         p_cur = palm_cur - fa_axis * palm_cur.dot(fa_axis)
         p_des = t_palm - fa_axis * t_palm.dot(fa_axis)
@@ -379,9 +406,9 @@ def solve_arm_ik_to_wrist(
             alpha_align = math.atan2(sin_a, cos_a)
 
         total_y = alpha_align + math.radians(forearm_roll_delta_deg * sgn)
-        # Clamp strictly within comfortable human forearm pronation/supination ([-35 deg supin, +88 deg pronat])
+        # Strict physiological forearm rotation limits ([-88 deg supin, +88 deg pronat] -> ZERO candy-wrap!)
         pronate_rad = -total_y * sgn
-        pronate_rad = max(math.radians(-35.0), min(math.radians(88.0), pronate_rad))
+        pronate_rad = max(math.radians(-86.0), min(math.radians(88.0), pronate_rad))
         total_y = -pronate_rad * sgn
         pb_la2.rotation_quaternion = Euler((0.0, total_y, 0.0), "XYZ").to_quaternion()
     elif abs(forearm_roll_delta_deg) > 1e-3:
