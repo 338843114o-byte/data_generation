@@ -1,4 +1,4 @@
-﻿"""Post-process Workbench object-ID masks into clean instance masks, visible + amodal bboxes,
+"""Post-process Workbench object-ID masks into clean instance masks, visible + amodal bboxes,
 visibility ratios, YOLO labels, COCO annotations, empty-hand negatives, and optional camera ISP degradation.
 
 Run with system Python (numpy + Pillow):
@@ -13,6 +13,7 @@ import argparse
 import io
 import random
 import numpy as np
+import cv2
 from PIL import Image, ImageEnhance, ImageFilter
 
 DEFAULT_OUT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "output_dataset"))
@@ -23,9 +24,31 @@ def parse_args():
     ap.add_argument("out_dir", nargs="?", default=DEFAULT_OUT, help="Dataset output directory")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Visibility ratio threshold below which held item is flagged heavily occluded")
     ap.add_argument("--isp", action="store_true", help="Also generate realistic camera-ISP degraded images in images_isp/ (exposure/noise/blur/JPEG)")
-    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Probability [0..1] to horizontally mirror image, mask, depth & bboxes (left/right hand & door coverage; note: flips packaging text)")
+    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Probability [0..1] to horizontally mirror image, mask, depth & bboxes (default 0.0: flips packaging text; prefer 3D symmetry for SKU OCR)")
+    ap.add_argument("--fisheye-prob", type=float, default=0.0, help="Probability [0..1] to apply synchronized zero-drift OpenCV barrel distortion to RGB, Depth & Masks")
+    ap.add_argument("--fisheye-k1", type=float, default=0.18, help="Max barrel distortion strength k1 (>0 pulls corners in / bulges center; e.g. 0.12-0.25)")
     ap.add_argument("--keep-raw", action="store_true", help="Keep raw Workbench mask folders for debugging")
     return ap.parse_args()
+
+
+def build_barrel_distortion_maps(W, H, k1):
+    """Build synchronized OpenCV barrel-distortion remap tables with zero black borders.
+
+    Uses cv2.initUndistortRectifyMap so RGB/Depth (INTER_LINEAR) and Instance/Amodal Masks
+    (INTER_NEAREST) warp with identical pixel-exact geometry (zero GT drift!).
+    For a pinhole source image, k1 > 0 samples farther outward at the edges, producing realistic
+    wide-angle surveillance barrel distortion; zooming K slightly keeps all corners valid.
+    """
+    f = float(max(W, H)) * 0.85
+    cx, cy = W * 0.5, H * 0.5
+    K = np.array([[f, 0.0, cx], [0.0, f, cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+    # Compute corner normalized radius so we can zoom slightly and avoid any black edge fill
+    rn_corner = float(np.hypot((W * 0.5) / f, (H * 0.5) / f))
+    scale_valid = 1.0 + float(k1) * (rn_corner ** 2)
+    K_new = np.array([[f * scale_valid, 0.0, cx], [0.0, f * scale_valid, cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+    dist = np.array([float(k1), 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    map1, map2 = cv2.initUndistortRectifyMap(K, dist, None, K_new, (W, H), cv2.CV_32FC1)
+    return map1, map2
 
 
 def apply_camera_isp(pil_im, rng):
@@ -96,6 +119,7 @@ def main():
     heavily_occluded_count = 0
     empty_count = 0
     mirrored_count = 0
+    fisheye_count = 0
 
     for s in raw["samples"]:
         i = s["sample_id"]
@@ -105,6 +129,12 @@ def main():
         do_mirror = (args.mirror_prob > 0.0 and random.Random(s["seed"] + 54321).random() < args.mirror_prob)
         if do_mirror:
             mirrored_count += 1
+        fe_rng = random.Random(s["seed"] + 77777)
+        do_fisheye = (args.fisheye_prob > 0.0 and args.fisheye_k1 > 1e-4 and fe_rng.random() < args.fisheye_prob)
+        fisheye_k1_used = round(fe_rng.uniform(args.fisheye_k1 * 0.5, args.fisheye_k1), 4) if do_fisheye else 0.0
+        fe_maps = build_barrel_distortion_maps(W, H, fisheye_k1_used) if do_fisheye else None
+        if do_fisheye:
+            fisheye_count += 1
 
         raw_path = os.path.join(OUT, s["mask_raw"])
         im = np.array(Image.open(raw_path).convert("RGBA"))
@@ -120,6 +150,21 @@ def main():
                 d_path = os.path.join(OUT, s["depth"])
                 if os.path.exists(d_path):
                     Image.open(d_path).transpose(Image.FLIP_LEFT_RIGHT).save(d_path)
+        if do_fisheye:
+            map1, map2 = fe_maps
+            ids = cv2.remap(ids, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            rgb_path = os.path.join(OUT, s["rgb"])
+            if os.path.exists(rgb_path):
+                rgb_arr = np.asarray(Image.open(rgb_path).convert("RGB"))
+                rgb_warp = cv2.remap(rgb_arr, map1, map2, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                Image.fromarray(rgb_warp, mode="RGB").save(rgb_path)
+            if s.get("depth"):
+                d_path = os.path.join(OUT, s["depth"])
+                if os.path.exists(d_path):
+                    d_arr = cv2.imdecode(np.fromfile(d_path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+                    if d_arr is not None:
+                        d_warp = cv2.remap(d_arr, map1, map2, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                        cv2.imencode(".png", d_warp)[1].tofile(d_path)
 
         Image.fromarray(ids, mode="L").save(os.path.join(OUT, "masks", f"instance_{i:04d}.png"))
         Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
@@ -134,6 +179,12 @@ def main():
                 am_mask = (am_im[:, :, 3] > 128) & (am_im[:, :, 0] == s["selected"]["palette_id"])
                 if do_mirror:
                     am_mask = np.fliplr(am_mask)
+                if do_fisheye:
+                    map1, map2 = fe_maps
+                    am_mask = cv2.remap(
+                        am_mask.astype(np.uint8), map1, map2,
+                        interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0,
+                    ) > 0
                 if am_mask.any():
                     arows, acols = np.where(am_mask)
                     ax0, ax1 = int(acols.min()), int(acols.max())
@@ -231,6 +282,7 @@ def main():
             "seed": s["seed"],
             "is_empty_hand": is_empty,
             "is_mirrored": do_mirror,
+            "fisheye_k1": fisheye_k1_used,
             "held_visibility_ratio": held_vis_ratio,
         })
 
@@ -238,6 +290,7 @@ def main():
         s2.pop("mask_raw", None)
         s2.pop("mask_amodal_raw", None)
         s2["is_mirrored"] = do_mirror
+        s2["fisheye_k1"] = fisheye_k1_used
         s2["mask_instance"] = f"masks/instance_{i:04d}.png"
         s2["mask_color"] = f"masks/color_{i:04d}.png"
         s2["label_yolo"] = f"labels/yolo_{i:04d}.txt"
@@ -257,6 +310,8 @@ def main():
             "empty_hand_negatives": empty_count,
             "mirrored_samples": mirrored_count,
             "mirror_prob": args.mirror_prob,
+            "fisheye_samples": fisheye_count,
+            "fisheye_prob": args.fisheye_prob,
             "heavily_occluded_held": heavily_occluded_count,
             "min_vis_threshold": args.min_vis,
         },

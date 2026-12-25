@@ -267,34 +267,32 @@ def tune_cabinet_lights_phase1():
             if hasattr(L, "spread"):
                 L.spread = math.radians(110.0)
             tuned += 1
-    # Also ensure visible LED strip mesh emission isn't excessively blown out + add LED dot-matrix pattern
+    # Also ensure visible LED strip mesh emission isn't excessively blown out + subtle LED bead modulation
     em_mat = bpy.data.materials.get("柜内灯带")
     if em_mat and em_mat.use_nodes:
         nt_em = em_mat.node_tree
         em_node = next((n for n in nt_em.nodes if n.type == "EMISSION"), None)
         if em_node is not None:
-            em_node.inputs["Strength"].default_value = min(float(em_node.inputs["Strength"].default_value), 4.0)
+            base_strength = min(float(em_node.inputs["Strength"].default_value), 4.0)
+            em_node.inputs["Strength"].default_value = base_strength
             if nt_em.nodes.get("_Sim2Real_LED_Dots") is None:
                 tc_em = nt_em.nodes.new("ShaderNodeTexCoord")
-                sep_em = nt_em.nodes.new("ShaderNodeSeparateXYZ")
                 wave = nt_em.nodes.new("ShaderNodeTexWave")
                 wave.name = "_Sim2Real_LED_Dots"
                 wave.wave_type = "BANDS"
                 wave.bands_direction = "Z"
-                wave.inputs["Scale"].default_value = 28.0
+                wave.wave_profile = "SIN"
+                wave.inputs["Scale"].default_value = 65.0
                 wave.inputs["Distortion"].default_value = 0.0
-                ramp = nt_em.nodes.new("ShaderNodeValToRGB")
-                ramp.color_ramp.elements[0].position = 0.28
-                ramp.color_ramp.elements[0].color = (0.18, 0.18, 0.18, 1.0)
-                ramp.color_ramp.elements[1].position = 0.52
-                ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
-                mul_em = nt_em.nodes.new("ShaderNodeMath")
-                mul_em.operation = "MULTIPLY"
-                mul_em.inputs[1].default_value = min(float(em_node.inputs["Strength"].default_value), 4.0)
-                nt_em.links.new(tc_em.outputs["Object"], wave.inputs["Vector"])
-                nt_em.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-                nt_em.links.new(ramp.outputs["Color"], mul_em.inputs[0])
-                nt_em.links.new(mul_em.outputs["Value"], em_node.inputs["Strength"])
+                mr_em = nt_em.nodes.new("ShaderNodeMapRange")
+                mr_em.clamp = True
+                mr_em.inputs["From Min"].default_value = 0.0
+                mr_em.inputs["From Max"].default_value = 1.0
+                mr_em.inputs["To Min"].default_value = base_strength * 0.78
+                mr_em.inputs["To Max"].default_value = base_strength * 1.15
+                nt_em.links.new(tc_em.outputs["Generated"], wave.inputs["Vector"])
+                nt_em.links.new(wave.outputs["Fac"], mr_em.inputs["Value"])
+                nt_em.links.new(mr_em.outputs["Result"], em_node.inputs["Strength"])
     print(f"[Phase 1] Tuned {tuned} cabinet LED lights (narrow 85 deg beam, dot-matrix LED emission).")
 
 
@@ -373,11 +371,14 @@ def _detect_character_shoe_z():
     min_z = None
     if rig:
         for o in bpy.data.objects:
-            if o.type == "MESH" and o.parent == rig and not o.hide_render:
-                for corner in o.bound_box:
-                    wz = (o.matrix_world @ Vector(corner)).z
-                    if min_z is None or wz < min_z:
-                        min_z = wz
+            if o.type != "MESH" or o.parent != rig or o.hide_render:
+                continue
+            if o.parent_type == "BONE" or o.name.startswith("Acc_"):
+                continue
+            for corner in o.bound_box:
+                wz = (o.matrix_world @ Vector(corner)).z
+                if min_z is None or wz < min_z:
+                    min_z = wz
     if min_z is None:
         return -0.056
     return float(min_z)
@@ -391,7 +392,11 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
     All store meshes get color=(0,0,0,1) so instance masks treat them as background ID=0.
     """
     if floor_z is None:
-        floor_z = _detect_character_shoe_z()
+        existing_floor = bpy.data.objects.get("Store_Floor_Proxy")
+        if existing_floor is not None:
+            floor_z = float(existing_floor.location.z)
+        else:
+            floor_z = _detect_character_shoe_z()
 
     # Reuse or create collection
     col = bpy.data.collections.get("Store_Environment")
@@ -836,6 +841,36 @@ def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
     print(f"[Phase 2] Applied Cycles fabric Sheen on {cnt} clothing materials.")
 
 
+def randomize_winter_sleeve_bulk(person_meshes, basemesh, rng, prob=0.25):
+    """Approximate thick winter fleece/puffer sleeves on existing long-sleeve tops via outward Solidify + high Sheen."""
+    enable = (rng.random() < prob)
+    thick = round(rng.uniform(0.003, 0.0055), 4) if enable else 0.0
+    applied = []
+    for o in person_meshes:
+        if o == basemesh:
+            continue
+        lname = o.name.lower()
+        if not any(k in lname for k in ("sweater", "jacket", "suit", "hoodie", "coat")):
+            continue
+        mod = o.modifiers.get("_Sim2Real_WinterBulk")
+        if mod is None:
+            mod = o.modifiers.new(name="_Sim2Real_WinterBulk", type="SOLIDIFY")
+            mod.offset = 1.0  # strictly outward so body mesh never clips through
+            mod.use_even_offset = True
+        mod.thickness = thick if enable else 0.0
+        mod.show_viewport = enable
+        mod.show_render = enable
+        for slot in o.material_slots:
+            mat = slot.material
+            if mat and mat.use_nodes:
+                for n in mat.node_tree.nodes:
+                    if n.type == "BSDF_PRINCIPLED" and "Sheen Weight" in n.inputs:
+                        n.inputs["Sheen Weight"].default_value = 0.96 if enable else 0.85
+        if enable:
+            applied.append(o.name)
+    return {"enabled": bool(applied), "thickness_m": thick if applied else 0.0}
+
+
 # ---------------------------------------------------------------------------
 # Phase 2.3: Fingertip Soft-Tissue Compression (Shrinkwrap Pad Flattening)
 # ---------------------------------------------------------------------------
@@ -1088,26 +1123,47 @@ def randomize_wrist_accessory(acc_objs, rng, prob=0.45):
 
 
 def build_left_hand_phone_prop(rig, person_id=100):
-    """Build a lightweight low-poly smartphone parented to left hand ('wrist.L') for non-grasping hand realism."""
+    """Build a lightweight low-poly smartphone snugly aligned to the left palm ('wrist.L' bone-child space)."""
     import bmesh as _bmesh
+    from mathutils import Matrix
 
     existing = bpy.data.objects.get("Acc_Left_Phone")
     if existing and existing.parent == rig:
         return existing
-    if rig.pose.bones.get("wrist.L") is None:
+    pb_wl = rig.pose.bones.get("wrist.L")
+    if pb_wl is None:
         return None
 
+    # Measure exact left palm frame in world space -> transform into wrist.L bone-child space (origin at bone tail)
+    p_w = rig.matrix_world @ pb_wl.head
+    p_idx = rig.matrix_world @ rig.pose.bones["finger2-1.L"].head
+    p_pnk = rig.matrix_world @ rig.pose.bones["finger5-1.L"].head
+    p_f2tip = rig.matrix_world @ rig.pose.bones["finger2-3.L"].tail
+    hand_fwd = ((p_idx + p_pnk) * 0.5 - p_w).normalized()
+    radial = (p_idx - p_pnk).normalized()
+    palm_n = radial.cross(hand_fwd).normalized()
+    if (p_f2tip - p_idx).dot(palm_n) < 0:
+        palm_n = -palm_n
+    # Re-orthogonalize basis: X=radial (phone width), Y=hand_fwd (phone length), Z=palm_n (screen normal)
+    radial = hand_fwd.cross(palm_n).normalized()
+    palm_center_w = (p_idx + p_pnk) * 0.5 + hand_fwd * 0.006 + palm_n * 0.013
+    R_phone_w = Matrix((radial, hand_fwd, palm_n)).transposed().to_4x4()
+    M_phone_w = Matrix.Translation(palm_center_w) @ R_phone_w
+
+    M_wl = rig.matrix_world @ pb_wl.matrix
+    M_bone_child = M_wl @ Matrix.Translation((0.0, pb_wl.length, 0.0))
+    M_phone_child = M_bone_child.inverted() @ M_phone_w
+
     bm_o = _bmesh.new()
-    # Standard ~150 x 72 x 8.5 mm smartphone body
+    # Standard ~145 x 71 x 8.5 mm smartphone body centered in palm frame
     ret = _bmesh.ops.create_cube(bm_o, size=1.0)
     for v in ret["verts"]:
-        v.co = Vector((v.co.x * 0.072, v.co.y * 0.150, v.co.z * 0.0085))
-        # Shift slightly into palm front of wrist.L tail
-        v.co += Vector((0.0, 0.058, 0.024))
+        v.co = Vector((v.co.x * 0.071, v.co.y * 0.145, v.co.z * 0.0085))
     for f in bm_o.faces:
         f.material_index = 1 if f.normal.z > 0.7 else 0
+    _bmesh.ops.transform(bm_o, matrix=M_phone_child, verts=bm_o.verts)
 
-    m_body = _make_simple_mat("_Acc_PhoneBody", (0.04, 0.042, 0.048), metallic=0.55, roughness=0.28, coat=0.6)
+    m_body = _make_simple_mat("_Acc_PhoneBody", (0.06, 0.065, 0.075), metallic=0.65, roughness=0.26, coat=0.6)
     m_screen = bpy.data.materials.get("_Acc_PhoneScreen")
     if m_screen is None:
         m_screen = bpy.data.materials.new("_Acc_PhoneScreen")
@@ -1140,7 +1196,7 @@ def build_left_hand_phone_prop(rig, person_id=100):
     obj.color = (person_id / 255.0, 0.0, 0.0, 1.0)
     obj.hide_viewport = True
     obj.hide_render = True
-    print("[Sim2Real] Built low-poly left-hand smartphone prop (Acc_Left_Phone).")
+    print("[Sim2Real] Built palm-aligned left-hand smartphone prop (Acc_Left_Phone).")
     return obj
 
 
@@ -1203,10 +1259,14 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
     _mul_euler("neck01", rng.uniform(-6.0, 7.0), rng.uniform(-8.0, 8.0), 0.0)
 
     if stance_name == "phone_hold":
-        # Natural elbow bend (45-70 deg) holding smartphone at waist/chest level
-        _mul_euler("upperarm01.L", rng.uniform(-22, -10), rng.uniform(-6, 6), rng.uniform(-14, -4))
-        _mul_euler("lowerarm01.L", rng.uniform(-68, -45), 0.0, 0.0)
-        _mul_euler("wrist.L", rng.uniform(-10, 10), rng.uniform(-15, 15), 0.0)
+        # Natural forward elbow flexion (+X bends lowerarm01.L forward/up) + forearm supination so phone screen faces up
+        _mul_euler("upperarm01.L", rng.uniform(8, 18), rng.uniform(-8, 4), rng.uniform(-8, 4))
+        _mul_euler("lowerarm01.L", rng.uniform(50, 70), 0.0, 0.0)
+        _mul_euler("lowerarm02.L", 0.0, rng.uniform(55, 75), 0.0)
+        _mul_euler("wrist.L", rng.uniform(-8, 8), rng.uniform(-10, 10), 0.0)
+        for fi in (2, 3, 4, 5):
+            _mul_euler(f"finger{fi}-1.L", 26.0, 0.0, 0.0)
+            _mul_euler(f"finger{fi}-2.L", 40.0, 0.0, 0.0)
     elif stance_name == "relaxed_down":
         _mul_euler("upperarm01.L", rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(-6, 6))
         _mul_euler("lowerarm01.L", rng.uniform(-8, 10), 0.0, 0.0)

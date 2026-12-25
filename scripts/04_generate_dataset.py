@@ -53,6 +53,7 @@ GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
 PHASE2_CHAR_REALISM = bool(ARGS.get("phase2_char_realism", True))
 WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.45))
 PHONE_PROB = float(ARGS.get("phone_prob", 0.45))
+WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.25))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
 PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))
@@ -716,6 +717,10 @@ def main():
         cam_rec = randomize_camera(rng)
         acc_name = SR.randomize_wrist_accessory(ACC_OBJS, rng, prob=WRIST_ACC_PROB) if ACC_OBJS else None
         phone_state = SR.randomize_left_hand_phone(PHONE_OBJ, rng, prob=PHONE_PROB) if PHONE_OBJ else None
+        winter_rec = (
+            SR.randomize_winter_sleeve_bulk(person_meshes, bm, rng, prob=WINTER_SLEEVE_PROB)
+            if (PHASE2_CHAR_REALISM and WINTER_SLEEVE_PROB > 0) else {}
+        )
 
         if STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM:
             cur_base_pose, stance_rec = SR.randomize_customer_stance_and_left_arm(
@@ -785,6 +790,7 @@ def main():
                 "stance": stance_rec,
                 "wrist_accessory": acc_name,
                 "left_hand_phone": phone_state,
+                "winter_sleeve": winter_rec,
                 "shelf_hidden_count": len(hidden_shelf),
                 "hdri": hdri_rec,
                 "store_env": store_rec,
@@ -991,6 +997,7 @@ def main():
             "stance": stance_rec,
             "wrist_accessory": acc_name,
             "left_hand_phone": phone_state,
+            "winter_sleeve": winter_rec,
             "motion_blur_shutter": mb_shutter,
             "jitter": jitter_rec,
             "shelf_hidden_count": len(hidden_shelf),

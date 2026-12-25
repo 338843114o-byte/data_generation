@@ -78,7 +78,15 @@ echo "=== [4/4] Installing Python dependencies (Postprocess + Phase 3 SDXL Dual-
 python3 -m pip install --upgrade pip
 python3 -m pip install numpy pillow opencv-python-headless
 if [ "$SKIP_AI_DEPS" = "0" ]; then
-  python3 -m pip install diffusers transformers accelerate safetensors
+  TORCH_VER="$(python3 -c 'import torch; print(torch.__version__)' 2>/dev/null || echo 'none')"
+  echo "Detected PyTorch: ${TORCH_VER}"
+  if [[ "$TORCH_VER" == 2.0.* ]] || [[ "$TORCH_VER" == 2.1.* ]]; then
+    echo "Pinning tested SDXL + ControlNet + LoRA versions compatible with PyTorch ${TORCH_VER} (avoiding Flux/PyTorch>=2.3 API mismatches)..."
+    python3 -m pip install "diffusers==0.27.2" "transformers==4.39.3" "peft==0.10.0" "accelerate==0.29.3" safetensors
+  else
+    python3 -m pip install diffusers transformers peft accelerate safetensors
+  fi
+  echo "[TIP] For multi-GPU production servers, isolating 07_ai_refine.py in a dedicated conda env (torch>=2.3+cu121) is recommended."
 fi
 
 echo ""

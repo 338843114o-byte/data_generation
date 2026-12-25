@@ -72,7 +72,10 @@ def parse_args():
     ap.add_argument("--motion-blur-prob", type=float, default=-1.0, help="3D motion blur probability (-1 = auto: 0.25 in Cycles, 0 in EEVEE)")
     ap.add_argument("--wrist-acc-prob", type=float, default=0.45, help="Wrist accessory probability (watch/smartband/hairtie)")
     ap.add_argument("--phone-prob", type=float, default=0.45, help="Left-hand smartphone probability")
-    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Horizontal mirror probability in postprocess (0.5 = 1:1 L/R; note: flips text)")
+    ap.add_argument("--winter-sleeve-prob", type=float, default=0.25, help="Thickened winter sleeve Solidify+Sheen probability")
+    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Horizontal mirror probability in postprocess (default 0.0: flips packaging text)")
+    ap.add_argument("--fisheye-prob", type=float, default=0.0, help="Synchronized zero-drift OpenCV barrel distortion probability in postprocess")
+    ap.add_argument("--fisheye-k1", type=float, default=0.18, help="Max OpenCV barrel distortion k1 strength")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Post-process heavy occlusion threshold")
     ap.add_argument("--isp", action="store_true", help="Also generate camera-ISP degraded images in images_isp/")
     ap.add_argument("--no-depth", action="store_true", help="Disable 16-bit ControlNet depth export")
@@ -154,6 +157,7 @@ def main():
             "empty_hand_ratio": args.empty_ratio,
             "wrist_acc_prob": args.wrist_acc_prob,
             "phone_prob": args.phone_prob,
+            "winter_sleeve_prob": args.winter_sleeve_prob,
             "export_depth": not args.no_depth,
         }
         if args.motion_blur_prob >= 0.0:
@@ -203,6 +207,8 @@ def main():
     post_cmd = [sys.executable, POST_SCRIPT, args.out, "--min-vis", str(args.min_vis)]
     if args.mirror_prob > 0.0:
         post_cmd.extend(["--mirror-prob", str(args.mirror_prob)])
+    if args.fisheye_prob > 0.0:
+        post_cmd.extend(["--fisheye-prob", str(args.fisheye_prob), "--fisheye-k1", str(args.fisheye_k1)])
     if args.isp:
         post_cmd.append("--isp")
     if args.keep_raw:
