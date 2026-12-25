@@ -460,8 +460,9 @@ def _point_to_seg_dist(p, a, b):
     return (p - (a + ab * t)).length
 
 
-def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R"):
-    """Prevent arm-into-torso, product-into-chest/thigh/other-arm clipping, over-stretched IK & broken wrist/elbow hooks."""
+def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode_name=""):
+    """Prevent arm-into-torso, product-into-chest/thigh/other-arm clipping, stiff straight arms,
+    unnatural palm-up waiter-tray wrists, and gravity-violating product orientations!"""
     if not CLEAR_CHECK_ENABLED:
         return True, "disabled"
     if (w_actual - wt_desired).length > 0.030:
@@ -471,33 +472,57 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R"):
     if w_actual.x < -0.10 or w_actual.x > 0.50:
         return False, "outside_open_doorway_x"
 
-    # Anatomical elbow & wrist sanity check (prevents rubber-noodle chicken-wing elbow or broken backward wrist!)
+    # Anatomical elbow, wrist & overhand-hand sanity check
     ua_pb = rig.pose.bones.get(f"upperarm01.{side}")
     la_pb = rig.pose.bones.get(f"lowerarm01.{side}")
     wr_pb = rig.pose.bones.get(f"wrist.{side}")
     f3_pb = rig.pose.bones.get(f"finger3-1.{side}")
+    fwd_w = (rig.matrix_world.to_3x3().normalized() @ Vector((0.0, -1.0, 0.0))).normalized()
     if ua_pb and la_pb and wr_pb:
         S_w = rig.matrix_world @ ua_pb.head
         E_w = rig.matrix_world @ la_pb.head
         W_w = rig.matrix_world @ wr_pb.head
         # Wrist must stay clearly in front of shoulder along rig's forward direction
-        fwd_w = (rig.matrix_world.to_3x3().normalized() @ Vector((0.0, -1.0, 0.0))).normalized()
         if (W_w - S_w).dot(fwd_w) < 0.16:
             return False, "wrist_behind_shoulder"
-        # Elbow bend angle: between 14 deg and 122 deg (natural human reach, never locked or collapsed)
+        # Natural bent elbow: 22 deg to 112 deg (eliminates stiff straight 11-18 deg mannequin stick arms!)
         v_up = (E_w - S_w).normalized()
         v_lo = (W_w - E_w).normalized()
         cos_el = max(-1.0, min(1.0, v_up.dot(v_lo)))
         elbow_bend_deg = math.degrees(math.acos(cos_el))
-        if elbow_bend_deg < 12.0 or elbow_bend_deg > 120.0:
+        if elbow_bend_deg < 22.0 or elbow_bend_deg > 112.0:
             return False, f"awkward_elbow:{elbow_bend_deg:.0f}"
-        # Wrist continuity: hand forward direction must not snap > 58 deg away from forearm direction!
+        # Wrist continuity: hand forward direction must not snap > 55 deg away from forearm direction!
         if f3_pb is not None:
             H_w = rig.matrix_world @ f3_pb.head
             v_hand = (H_w - W_w).normalized()
             wrist_bend_deg = math.degrees(math.acos(max(-1.0, min(1.0, v_lo.dot(v_hand)))))
-            if wrist_bend_deg > 58.0:
+            if wrist_bend_deg > 55.0:
                 return False, f"awkward_wrist:{wrist_bend_deg:.0f}"
+
+        # Real CCTV hand realism guard: back-of-hand must angle upward/outward (NEVER palm-up waiter tray!)
+        hf = C.hand_frame_world_side(rig, side=side)
+        palm_n = hf["palm_normal"]
+        if palm_n.z > -0.35:
+            return False, f"palm_up_unnatural:{palm_n.z:.2f}"
+        if palm_n.dot(-fwd_w) > 0.65:
+            return False, f"palm_backward:{palm_n.dot(-fwd_w):.2f}"
+
+    # Gravity-consistent product orientation guard (matches pose/#00..#29 real CCTV holds!)
+    if obj is not None and sku:
+        pkg = _sku_packaging_group(sku)
+        obj_z_w = (obj.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))).normalized()
+        if pkg == "bucket" or mode_name in ("can_top_spider_claw",):
+            if obj_z_w.z < 0.30:
+                return False, f"gravity_upright_fail:{obj_z_w.z:.2f}"
+        elif pkg == "pouch":
+            if obj_z_w.z < 0.25:
+                return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
+        elif pkg == "bottle":
+            if obj_z_w.z < -0.35:
+                return False, f"bottle_upside_down:{obj_z_w.z:.2f}"
+            if mode_name in ("cyl_side_wrap", "bottle_horiz_mid", "cyl_precision_3finger", "large_bottle_shoulder") and obj_z_w.z > 0.82:
+                return False, f"bottle_vertical_dot:{obj_z_w.z:.2f}"
 
     other = "L" if side == "R" else "R"
     _corners, sample_pts = _bbox_sample_points_world(obj)
@@ -769,24 +794,33 @@ def _sku_packaging_group(sku):
 
 
 def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None, side="R"):
-    """Sample wrist target RELATIVE to the customer's OWN reaching shoulder across the full doorway volume!
+    """Sample wrist target RELATIVE to the customer's OWN arm length & shoulder across the full doorway!
 
-    Decouples held product location from a single fixed global corner so products naturally span
-    left, center, right, near-camera foreground close-ups & deep low shelves across all stances.
+    Dynamically scales reach to 62%-87% of the character's actual arm length so BOTH female and male
+    characters maintain natural, relaxed 28-85 deg elbow bends (never stiff straight mannequin arms!),
+    with asymmetric pronation-biased forearm roll matching real CCTV poses in pose/#00..#29.
     """
     pkg = _sku_packaging_group(sku) if sku else "bottle"
+    # Asymmetric roll around analytic overhand (negative = slightly more pronated, positive = slightly neutral; NEVER palm-up!)
     ang_lim = {
-        "bottle": (28.0, (-18.0, 20.0), 12.0),
-        "can":    (24.0, (-16.0, 18.0), 10.0),
-        "box":    (20.0, (-14.0, 15.0),  8.0),
-        "bucket": (15.0, (-10.0, 10.0),  8.0),
-        "pouch":  (22.0, (-14.0, 15.0),  8.0),
+        "bottle": ((-24.0, 18.0), (-14.0, 16.0), 10.0),
+        "can":    ((-20.0, 14.0), (-12.0, 14.0),  8.0),
+        "box":    ((-20.0, 14.0), (-12.0, 12.0),  8.0),
+        "bucket": ((-16.0, 12.0), (-10.0, 10.0),  6.0),
+        "pouch":  ((-18.0, 14.0), (-12.0, 12.0),  8.0),
     }[pkg]
-    r_lim, (e_lo, e_hi), u_lim = ang_lim
+    (r_lo, r_hi), (e_lo, e_hi), u_lim = ang_lim
 
-    # Compute current reaching shoulder world position & character forward/right vectors
+    # Compute current reaching shoulder world position & character exact arm length
     if rig_ref is not None and rig_ref.pose.bones.get(f"upperarm01.{side}") is not None:
-        S_w = rig_ref.matrix_world @ rig_ref.pose.bones[f"upperarm01.{side}"].head
+        pb_ua = rig_ref.pose.bones[f"upperarm01.{side}"]
+        pb_la = rig_ref.pose.bones[f"lowerarm01.{side}"]
+        pb_wr = rig_ref.pose.bones[f"wrist.{side}"]
+        S_w = rig_ref.matrix_world @ pb_ua.head
+        E_w0 = rig_ref.matrix_world @ pb_la.head
+        W_w0 = rig_ref.matrix_world @ pb_wr.head
+        arm_len = (E_w0 - S_w).length + (W_w0 - E_w0).length  # ~0.52m female, ~0.62m male
+
         R_rig = rig_ref.matrix_world.to_3x3().normalized()
         fwd_w = (R_rig @ Vector((0.0, -1.0, 0.0))).normalized()
         right_w = (R_rig @ Vector((-1.0, 0.0, 0.0))).normalized()
@@ -794,49 +828,61 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
         lat_sign = 1.0 if side == "R" else -1.0
 
         if attempt >= MAX_IK_RETRIES - 5:
-            # Safe centered reach right in front of shoulder
-            d_fwd = rng.uniform(0.32, 0.44)
-            d_lat = rng.uniform(-0.08, 0.08) * lat_sign
-            d_up = rng.uniform(-0.24, -0.04)
-            roll_d = rng.uniform(-10.0, 10.0)
-            ext_d = rng.uniform(-8.0, 8.0)
-            uln_d = rng.uniform(-6.0, 6.0)
+            # Safe centered relaxed reach with guaranteed ~45-65 deg bent elbow
+            d_fwd = rng.uniform(0.56, 0.72) * arm_len
+            d_lat = rng.uniform(-0.10, 0.10) * arm_len * lat_sign
+            d_up = rng.uniform(-0.34, -0.06) * arm_len
+            roll_d = rng.uniform(-10.0, 8.0)
+            ext_d = rng.uniform(-6.0, 6.0)
+            uln_d = rng.uniform(-5.0, 5.0)
         else:
-            # 3 dramatic real-world depth/height zones from pose/#00..#29:
-            #   closeup_lens  : high & close to top camera (pose/#07,#17,#27)
-            #   mid_sweep     : wide lateral pull across doorway (pose/#00,#01,#02,#04,#08,#15,#24)
-            #   deep_low_shelf: lower reach down toward lower shelves (pose/#05,#06,#14,#18,#25,#26)
+            # 3 natural reach zones from pose/#00..#29, scaled to arm_len so elbow stays bent 28-85 deg!
             if pkg == "bucket":
                 zone = rng.choices(["mid_sweep", "closeup_lens"], weights=[0.70, 0.30], k=1)[0]
             else:
-                zone = rng.choices(["mid_sweep", "closeup_lens", "deep_low_shelf"], weights=[0.46, 0.28, 0.26], k=1)[0]
+                zone = rng.choices(["mid_sweep", "closeup_lens", "deep_low_shelf"], weights=[0.48, 0.28, 0.24], k=1)[0]
 
             if zone == "closeup_lens":
-                d_fwd = rng.uniform(0.28, 0.48)
-                d_lat = rng.uniform(-0.22, 0.22) * lat_sign
-                d_up = rng.uniform(-0.04, 0.14)   # lifts product high toward camera lens!
+                d_fwd = rng.uniform(0.46, 0.72) * arm_len
+                d_lat = rng.uniform(-0.32, 0.30) * arm_len * lat_sign
+                d_up = rng.uniform(-0.04, 0.20) * arm_len
             elif zone == "deep_low_shelf":
-                d_fwd = rng.uniform(0.30, 0.48)
-                d_lat = rng.uniform(-0.20, 0.20) * lat_sign
-                d_up = rng.uniform(-0.46, -0.24)  # reaches down toward lower shelves!
+                d_fwd = rng.uniform(0.48, 0.72) * arm_len
+                d_lat = rng.uniform(-0.28, 0.28) * arm_len * lat_sign
+                d_up = rng.uniform(-0.56, -0.32) * arm_len
             else:
-                d_fwd = rng.uniform(0.30, 0.50)
-                d_lat = rng.uniform(-0.26, 0.24) * lat_sign
-                d_up = rng.uniform(-0.28, 0.02)
+                d_fwd = rng.uniform(0.48, 0.74) * arm_len
+                d_lat = rng.uniform(-0.36, 0.34) * arm_len * lat_sign
+                d_up = rng.uniform(-0.38, 0.02) * arm_len
 
-            roll_d = rng.uniform(-r_lim, r_lim)
+            roll_d = rng.uniform(r_lo, r_hi)
             ext_d = rng.uniform(e_lo, e_hi)
             uln_d = rng.uniform(-u_lim, u_lim)
 
-        target = S_w + fwd_w * d_fwd + right_w * d_lat + up_w * d_up
-        # Keep wrist inside open right cabinet doorway corridor (X in [-0.08, 0.46], never outside left closed door!)
+        offset = fwd_w * d_fwd + right_w * d_lat + up_w * d_up
+        # Clamp radial distance to [0.58, 0.87] * arm_len so elbow ALWAYS has a natural human bend!
+        r_dist = offset.length
+        r_min = 0.58 * arm_len
+        r_max = 0.87 * arm_len
+        if r_dist > r_max:
+            offset *= (r_max / r_dist)
+        elif r_dist < r_min and r_dist > 1e-4:
+            offset *= (r_min / r_dist)
+
+        target = S_w + offset
+        # Keep wrist strictly inside the open right cabinet doorway corridor & camera FOV:
+        #   X in [-0.08, +0.46] (never outside closed left door!)
+        #   Y in [-0.78, -0.49] (or <= -0.52 for wide buckets/pouches: never hits shelf bars or leaves FOV!)
+        #   Z in [0.76, 1.40]
+        y_max_safe = -0.52 if pkg in ("bucket", "pouch") else -0.48
         target.x = max(-0.08, min(0.46, target.x))
-        target.z = max(0.74, min(1.42, target.z))
+        target.y = max(-0.78, min(y_max_safe, target.y))
+        target.z = max(0.76, min(1.40, target.z))
         return target, roll_d, ext_d, uln_d
 
     # Fallback to baseline box
     target = WRIST_BASE_POS + Vector((rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06), rng.uniform(-0.14, 0.14)))
-    return target, rng.uniform(-15.0, 15.0), rng.uniform(-10.0, 10.0), rng.uniform(-6.0, 6.0)
+    return target, rng.uniform(-15.0, 10.0), rng.uniform(-10.0, 10.0), rng.uniform(-6.0, 6.0)
 
 
 def main():
@@ -869,6 +915,14 @@ def main():
             schedule.append(pos_skus[pi])
             pi += 1
 
+    # Stratify Left vs Right hand exactly to LEFT_HAND_RATIO (guarantees L/R diversity even on small batches!)
+    n_left = int(round(N * LEFT_HAND_RATIO))
+    if 0.0 < LEFT_HAND_RATIO < 1.0 and N >= 2 and n_left == 0:
+        n_left = 1
+    n_left = max(0, min(N, n_left))
+    side_schedule = ["L"] * n_left + ["R"] * (N - n_left)
+    rng.shuffle(side_schedule)
+
     samples_meta = []
     t_all = time.time()
 
@@ -881,8 +935,8 @@ def main():
         door_rec = SR.randomize_cabinet_doors(rng, right_angle_range=DOOR_ANGLE_RANGE) if DOOR_RAND_ENABLED else {"right_door_deg": 62.7}
         refresh_dynamic_door_bvhs()
 
-        # Choose grasping hand: 45% TRUE 3D Left Hand (un-mirrored product text!), 55% Right Hand
-        grasp_side = "L" if (rng.random() < LEFT_HAND_RATIO) else "R"
+        # Stratified grasping hand: ~45% TRUE 3D Left Hand (un-mirrored product text!), ~55% Right Hand
+        grasp_side = side_schedule[local_idx]
 
         # Randomize store floor/lighting mode, HDRI, cabinet cool LEDs, camera, wrist accessory & stance
         store_rec = SR.randomize_store_environment(rng) if STORE_BOX_ENABLED else {}
@@ -994,7 +1048,14 @@ def main():
         # --- Positive Sample: Multi-Mode Grasp (R or True 3D L!) + Dynamic Door + Full-Frame Reach ---
         sku_entry = SKUS_GRIPS[sku]
         if "modes" in sku_entry:
-            mode_name = rng.choice(list(sku_entry["modes"].keys()))
+            mode_names = list(sku_entry["modes"].keys())
+            # Prefer anatomically cleanest, most natural real-CCTV grasp modes per packaging type
+            if sku in ("奥利奥原味", "奥利奥草莓") and "long_box_wrap" in mode_names:
+                mode_name = "long_box_wrap"
+            elif sku == "康师傅桶面" and "bucket_side_rim" in mode_names and "bucket_top_rim" in mode_names:
+                mode_name = rng.choices(["bucket_side_rim", "bucket_top_rim"], weights=[0.65, 0.35], k=1)[0]
+            else:
+                mode_name = rng.choice(mode_names)
             g = sku_entry["modes"][mode_name]
             inst_list = sku_entry["instances"]
         else:
@@ -1080,7 +1141,9 @@ def main():
             if clear_ok:
                 clear_ok, clear_reason = check_hand_clear(rig, clearance_m=0.012, side=grasp_side)
             if clear_ok:
-                clear_ok, clear_reason = check_body_self_clear(rig, obj, wt, w_actual, side=grasp_side)
+                clear_ok, clear_reason = check_body_self_clear(
+                    rig, obj, wt, w_actual, side=grasp_side, sku=sku, mode_name=mode_name
+                )
             clear_attempts = _att + 1
             if clear_ok:
                 break

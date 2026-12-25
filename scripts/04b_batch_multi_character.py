@@ -69,6 +69,7 @@ def parse_args():
     ap.add_argument("--res-x", type=int, default=1920, help="Render width")
     ap.add_argument("--res-y", type=int, default=1080, help="Render height")
     ap.add_argument("--empty-ratio", type=float, default=0.12, help="Empty-hand hard negative ratio")
+    ap.add_argument("--left-hand-ratio", type=float, default=0.45, help="True 3D Left-Hand grasp ratio (un-mirrored text, default 0.45)")
     ap.add_argument("--motion-blur-prob", type=float, default=-1.0, help="3D motion blur probability (-1 = auto: 0.25 in Cycles, 0 in EEVEE)")
     ap.add_argument("--wrist-acc-prob", type=float, default=0.45, help="Wrist accessory probability (watch/smartband/hairtie)")
     ap.add_argument("--phone-prob", type=float, default=0.0, help="Left-hand smartphone probability (default 0.0: disabled)")
@@ -155,6 +156,7 @@ def main():
             "res_x": args.res_x,
             "res_y": args.res_y,
             "empty_hand_ratio": args.empty_ratio,
+            "left_hand_ratio": args.left_hand_ratio,
             "wrist_acc_prob": args.wrist_acc_prob,
             "phone_prob": args.phone_prob,
             "winter_sleeve_prob": args.winter_sleeve_prob,

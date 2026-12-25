@@ -1588,30 +1588,31 @@ def randomize_customer_stance_and_left_arm(
     #   +X = toward LEFT of camera image (open right doorway is X in [0.0, +0.575])
     #   -X = toward RIGHT of camera image (closed left door is X in [-0.575, 0.0])
     #   +Y = closer to cabinet shelves; -Y = farther back away from cabinet
+    # Real customers in pose/#00..#29 stand comfortably close to the open doorway so elbows bend 30-80 deg!
     if stance_name == "far_left_side":
-        dx = rng.uniform(-0.30, -0.10)
-        dy = rng.uniform(-0.16, 0.04)
-        dyaw_deg = rng.uniform(-42.0, -16.0)
+        dx = rng.uniform(-0.26, -0.06)
+        dy = rng.uniform(-0.08, 0.10)
+        dyaw_deg = rng.uniform(-40.0, -14.0)
     elif stance_name == "far_right_reach":
-        dx = rng.uniform(0.10, 0.28)
-        dy = rng.uniform(-0.16, 0.02)
-        dyaw_deg = rng.uniform(14.0, 38.0)
+        dx = rng.uniform(0.08, 0.26)
+        dy = rng.uniform(-0.08, 0.10)
+        dyaw_deg = rng.uniform(12.0, 36.0)
     elif stance_name == "center_close_lean":
-        dx = rng.uniform(-0.08 if grasp_side == "L" else -0.14, 0.16)
-        dy = rng.uniform(0.02, 0.11)
+        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.14, 0.16)
+        dy = rng.uniform(0.06, 0.16)
         dyaw_deg = rng.uniform(-18.0, 20.0)
     elif stance_name == "center_back_upright":
-        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.16, 0.18)
-        dy = rng.uniform(-0.22, -0.08)
-        dyaw_deg = rng.uniform(-22.0, 24.0)
+        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.16, 0.16)
+        dy = rng.uniform(-0.14, -0.02)
+        dyaw_deg = rng.uniform(-20.0, 22.0)
     elif stance_name == "half_open_door_side":
-        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.24, 0.06)
-        dy = rng.uniform(-0.14, 0.04)
-        dyaw_deg = rng.uniform(-30.0, 10.0)
+        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.22, 0.08)
+        dy = rng.uniform(-0.06, 0.10)
+        dyaw_deg = rng.uniform(-28.0, 10.0)
     else:  # wide_open_step
-        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.20, 0.24)
-        dy = rng.uniform(-0.16, 0.05)
-        dyaw_deg = rng.uniform(-30.0, 32.0)
+        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.18, 0.22)
+        dy = rng.uniform(-0.08, 0.10)
+        dyaw_deg = rng.uniform(-28.0, 30.0)
 
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
