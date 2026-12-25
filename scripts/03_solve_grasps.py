@@ -47,16 +47,16 @@ OUTER_ITERS = int(ARGS.get("iters", 4))
 
 # Default multi-mode plan for every SKU
 SKU_MODES_DEFAULT = {
-    "水溶C100": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger"],
-    "可口可乐": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger"],
-    "中沃体质能量": ["cyl_side_wrap", "cyl_top_cap_claw"],
-    "外星人电解质": ["cyl_side_wrap", "cyl_top_cap_claw"],
-    "百岁山": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger"],
-    "茶π": ["cyl_side_wrap", "cyl_top_cap_claw"],
-    "东鹏特饮": ["cyl_side_wrap", "cyl_precision_3finger"],
-    "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger"],
-    "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger"],
-    "冰红茶": ["large_bottle_shoulder"],
+    "水溶C100": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid"],
+    "可口可乐": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid"],
+    "中沃体质能量": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid"],
+    "外星人电解质": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid"],
+    "百岁山": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid"],
+    "茶π": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid"],
+    "东鹏特饮": ["cyl_side_wrap", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid"],
+    "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger", "can_top_spider_claw"],
+    "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger", "can_top_spider_claw"],
+    "冰红茶": ["large_bottle_shoulder", "bottle_horiz_mid"],
     "王老吉": ["box_side_wrap", "box_end_pinch"],
     "酸酸乳原味": ["box_side_wrap", "box_end_pinch"],
     "酸酸乳草莓": ["box_side_wrap", "box_end_pinch"],
@@ -432,6 +432,71 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             opp_b=np.array([-26.0, -24.0]),
             palm_target=6.0, palm_w=2.0, max_palm_gap=14.0, fc_target=-0.52,
             off_lo=[-0.025, -0.045, -0.035], off_hi=[0.035, 0.040, 0.035], w_roll_rng=18.0,
+        )
+
+    elif mode == "bottle_neck_hang":
+        # Real CCTV pose/#05,#12,#20,#25,#26: Hand pinches/wraps upper neck/collar while bottle hangs DOWN/OBLIQUELY!
+        # Bottle +Z (cap) points toward radial/up-back (+0.62*rad - 0.58*pn - 0.52*fwd) so body hangs cleanly down!
+        bot_z = (0.58 * rad - 0.62 * pn - 0.52 * fwd); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(fwd, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        shift_down = dz * 0.5 - 0.048  # grip near upper neck/shoulder, 4.8cm below cap top
+        return dict(
+            R_base=make_basis(bot_x, bot_y, bot_z),
+            nom_c=pc + 0.032 * pn + 0.018 * fwd - shift_down * bot_z,
+            w_def=(28.0, 10.0, -8.0, 0.50),
+            active=[1, 2, 3, 4],
+            free_bounds={5: [(20, 62), (22, 66), (12, 42)]},
+            f_bounds={
+                2: [(10, 68), (12, 76), (8, 52)],
+                3: [(12, 72), (14, 80), (8, 54)],
+                4: [(14, 72), (14, 78), (8, 52)],
+            },
+            t_bounds=[(6, 56), (6, 50), (4, 44)],
+            splay_b=np.array([4.0, 0.0, -4.0, -7.0]),
+            opp_b=np.array([-30.0, -24.0]),
+            palm_target=6.0, palm_w=1.8, max_palm_gap=18.0, fc_target=-0.58,
+            off_lo=[-0.025, -0.035, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=20.0,
+        )
+
+    elif mode == "bottle_horiz_mid":
+        # Real CCTV pose/#00,#07,#17,#27: Overhand 5-finger wrap over the MIDDLE of a horizontal bottle
+        # (bottle runs laterally across camera lens perpendicular to forearm; palm faces down/inward!)
+        r_mid = 0.25 * (dx + dy)
+        bot_z = (0.94 * rad + 0.28 * fwd - 0.18 * pn); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        return dict(
+            R_base=make_basis(bot_x, bot_y, bot_z),
+            nom_c=pc + (r_mid + 0.018) * pn + 0.020 * fwd,
+            w_def=(-28.0, 6.0, 4.0, 0.72),  # pronated overhand palm-down grip!
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(8, 76), (10, 88), (6, 62)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(4, 56), (4, 48), (4, 46)],
+            splay_b=np.array([3.5, 0.5, -1.5, -4.5]),
+            opp_b=np.array([-30.0, -22.0]),
+            palm_target=3.0, palm_w=3.0, max_palm_gap=10.0, fc_target=-0.55,
+            off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=18.0,
+        )
+
+    elif mode == "can_top_spider_claw":
+        # Real CCTV pose/#04,#06,#09,#28: 5-finger spider claw over the TOP LID RIM of a can / porridge tin
+        # (palm above top lid, fingers wrapping top rim/upper wall so cylinder side & bottom face camera!)
+        bot_z = (-0.92 * pn - 0.34 * fwd - 0.18 * rad); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(rad, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        shift_can = dz * 0.5 - 0.022
+        return dict(
+            R_base=make_basis(bot_x, bot_y, bot_z),
+            nom_c=pc + 0.024 * pn + 0.016 * fwd - shift_can * bot_z,
+            w_def=(-20.0, -10.0, 0.0, 0.45),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(6, 62), (8, 74), (6, 54)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(4, 54), (4, 48), (4, 44)],
+            splay_b=np.array([10.0, 2.5, -4.0, -11.0]),
+            opp_b=np.array([-24.0, -28.0]),
+            palm_target=5.0, palm_w=2.0, max_palm_gap=14.0, fc_target=-0.45,
+            off_lo=[-0.025, -0.035, -0.030], off_hi=[0.035, 0.035, 0.030], w_roll_rng=18.0,
         )
 
     elif mode == "cyl_precision_3finger":

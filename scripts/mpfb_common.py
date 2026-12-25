@@ -88,10 +88,41 @@ def apply_pose(rig, quats):
     bpy.context.view_layer.update()
 
 
-def wrist_world_matrix(rig):
-    """Return 4x4 world matrix of wrist.R pose bone."""
+def wrist_world_matrix(rig, side="R"):
+    """Return 4x4 world matrix of wrist.R or wrist.L pose bone."""
     bpy.context.view_layer.update()
-    return rig.matrix_world @ rig.pose.bones["wrist.R"].matrix
+    return rig.matrix_world @ rig.pose.bones[f"wrist.{side}"].matrix
+
+
+def mirror_quat_r_to_l(q):
+    """Exact sagittal X-plane mirror of a local MPFB bone quaternion (.R -> .L)."""
+    return [float(q[0]), float(q[1]), float(-q[2]), float(-q[3])]
+
+
+def mirror_hand_quats_r_to_l(quats):
+    """Mirror right-arm/hand bone local quaternions (*.R) cleanly onto left-arm/hand (*.L)."""
+    out = {}
+    for bn, qv in quats.items():
+        if bn.endswith(".R"):
+            out[bn[:-2] + ".L"] = mirror_quat_r_to_l(qv)
+    return out
+
+
+def product_matrix_from_grip_side(obj, grip, M_wrist_final, M_wrist_ref_R, side="R", twist_deg=0.0):
+    """Place product relative to either Right or Left wrist with det=+1 (NEVER mirrors 3D mesh/text!).
+
+    For side='L', reflects the relative wrist->product-center transform via S=diag(-1,1,1,1):
+      M_rel_L = S @ M_rel_R @ S  (exact det=+1 -> 100% readable un-mirrored packaging logos!).
+    """
+    if side == "R":
+        delta = M_wrist_final @ M_wrist_ref_R.inverted()
+        return product_matrix_from_grip(obj, grip, twist_deg=twist_deg, delta=delta)
+    M_obj_R = product_matrix_from_grip(obj, grip, twist_deg=twist_deg, delta=None)
+    T_c = Matrix.Translation(Vector(grip["c_loc"]))
+    M_rel_R = M_wrist_ref_R.inverted() @ (M_obj_R @ T_c)
+    S = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
+    M_rel_L = S @ M_rel_R @ S
+    return M_wrist_final @ M_rel_L @ T_c.inverted()
 
 
 def hand_frame_world(rig):
@@ -177,19 +208,20 @@ def qmul(a, b):
     ]
 
 
-def build_jittered_pose(base_quats, grip_quats, rng, finger_jitter_deg=1.8, thumb_jitter_deg=1.0, arm_spec_deg=None):
-    """Apply small anatomically clean local jitter on top of solved grip_quats + arm chain."""
+def build_jittered_pose(base_quats, grip_quats, rng, finger_jitter_deg=1.8, thumb_jitter_deg=1.0, arm_spec_deg=None, side="R"):
+    """Apply small anatomically clean local jitter on top of solved grip_quats + arm chain (.R or .L)."""
     q = dict(base_quats)
     q.update(grip_quats)
-    rec = {"finger_jitter_deg": finger_jitter_deg, "thumb_jitter_deg": thumb_jitter_deg, "arm": {}}
+    rec = {"finger_jitter_deg": finger_jitter_deg, "thumb_jitter_deg": thumb_jitter_deg, "side": side, "arm": {}}
 
-    for bn in FOUR_FINGER_BONES:
+    four_bones = [f"finger{fi}-{j}.{side}" for fi in FINGER_IDS for j in (1, 2, 3)]
+    for bn in four_bones:
         if bn in q and finger_jitter_deg > 0:
             deg = float(rng.uniform(-finger_jitter_deg, finger_jitter_deg))
             dq = Euler((math.radians(deg), 0.0, 0.0), "XYZ").to_quaternion()
             q[bn] = qmul(q[bn], [dq.w, dq.x, dq.y, dq.z])
 
-    for bn in ["finger1-1.R", "finger1-2.R"]:
+    for bn in [f"finger1-1.{side}", f"finger1-2.{side}"]:
         if bn in q and thumb_jitter_deg > 0:
             deg = float(rng.uniform(-thumb_jitter_deg, thumb_jitter_deg))
             dq = Euler((math.radians(deg), 0.0, 0.0), "XYZ").to_quaternion()
@@ -233,23 +265,38 @@ def _aim_bone_toward(rig, bname, target_world):
 def solve_arm_ik_to_wrist(
     rig,
     wrist_target_world,
-    pole_dir_world=(0.55, -0.15, -0.82),
+    pole_dir_world=None,
     forearm_roll_delta_deg=0.0,
     wrist_ext_delta_deg=0.0,
     wrist_ulnar_delta_deg=0.0,
+    side="R",
 ):
-    """Analytical 2-bone IK moving right wrist to wrist_target_world while keeping the hand's solved finger grip intact.
+    """Analytical 2-bone IK moving right or left wrist to wrist_target_world while keeping the hand's solved finger grip intact.
 
-    Preserves the solved lowerarm02.R / wrist.R / hand bone local rotations relative to the new forearm,
-    and optionally adds natural forearm pronation/supination & wrist extension/ulnar variation.
-    Returns actual achieved wrist world position (Vector).
+    Dynamically adapts the elbow pole vector to the rig's current world facing direction so elbows bend
+    naturally outward & downward at any customer yaw angle (-50..+50 deg) on both Right and Left arms.
     """
     bpy.context.view_layer.update()
-    S = rig.matrix_world @ rig.pose.bones["upperarm01.R"].head
-    E0 = rig.matrix_world @ rig.pose.bones["lowerarm01.R"].head
-    W0 = rig.matrix_world @ rig.pose.bones["wrist.R"].head
+    ua1 = f"upperarm01.{side}"
+    ua2 = f"upperarm02.{side}"
+    la1 = f"lowerarm01.{side}"
+    la2 = f"lowerarm02.{side}"
+    wr = f"wrist.{side}"
+
+    S = rig.matrix_world @ rig.pose.bones[ua1].head
+    E0 = rig.matrix_world @ rig.pose.bones[la1].head
+    W0 = rig.matrix_world @ rig.pose.bones[wr].head
     L1 = (E0 - S).length
     L2 = (W0 - E0).length
+
+    # Compute rig-relative natural elbow pole (outward + slightly back + downward)
+    if pole_dir_world is None:
+        R_rig = rig.matrix_world.to_3x3().normalized()
+        # In MPFB rig local space: -X is character's right, +X is character's left, -Y is front, +Y is back, +Z is up
+        out_local = Vector((-0.55 if side == "R" else 0.55, 0.22, -0.82)).normalized()
+        p = (R_rig @ out_local).normalized()
+    else:
+        p = Vector(pole_dir_world)
 
     T = Vector(wrist_target_world)
     ST = T - S
@@ -266,7 +313,6 @@ def solve_arm_ik_to_wrist(
         d = min_d
 
     u = ST.normalized()
-    p = Vector(pole_dir_world)
     p = p - u * p.dot(u)
     if p.length < 1e-4:
         p = Vector((0.0, 0.0, -1.0))
@@ -277,68 +323,72 @@ def solve_arm_ik_to_wrist(
     sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
     E_target = S + u * (L1 * cos_a) + p * (L1 * sin_a)
 
-    # Save solved lowerarm02.R & wrist.R local rotations so we keep hand mode's forearm twist intact
-    q_la2_saved = rig.pose.bones["lowerarm02.R"].rotation_quaternion.copy()
-    q_wr_saved = rig.pose.bones["wrist.R"].rotation_quaternion.copy()
+    # Save solved lowerarm02 & wrist local rotations so we keep hand mode's forearm twist intact
+    q_la2_saved = rig.pose.bones[la2].rotation_quaternion.copy()
+    q_wr_saved = rig.pose.bones[wr].rotation_quaternion.copy()
 
-    _aim_bone_toward(rig, "upperarm01.R", E_target)
-    rig.pose.bones["upperarm02.R"].rotation_mode = "QUATERNION"
-    rig.pose.bones["upperarm02.R"].rotation_quaternion = Quaternion()
+    _aim_bone_toward(rig, ua1, E_target)
+    rig.pose.bones[ua2].rotation_mode = "QUATERNION"
+    rig.pose.bones[ua2].rotation_quaternion = Quaternion()
     bpy.context.view_layer.update()
 
-    _aim_bone_toward(rig, "lowerarm01.R", T)
-    rig.pose.bones["lowerarm02.R"].rotation_mode = "QUATERNION"
-    rig.pose.bones["lowerarm02.R"].rotation_quaternion = q_la2_saved
-    rig.pose.bones["wrist.R"].rotation_mode = "QUATERNION"
-    rig.pose.bones["wrist.R"].rotation_quaternion = q_wr_saved
+    _aim_bone_toward(rig, la1, T)
+    rig.pose.bones[la2].rotation_mode = "QUATERNION"
+    rig.pose.bones[la2].rotation_quaternion = q_la2_saved
+    rig.pose.bones[wr].rotation_mode = "QUATERNION"
+    rig.pose.bones[wr].rotation_quaternion = q_wr_saved
     bpy.context.view_layer.update()
 
-    # Optional smooth forearm roll & wrist angle variation
+    # Optional smooth forearm roll & wrist angle variation (flip Y/Z sign for mirrored Left arm)
+    sgn = 1.0 if side == "R" else -1.0
     if abs(forearm_roll_delta_deg) > 1e-3:
-        for bn, frac in [("lowerarm01.R", 0.4), ("lowerarm02.R", 0.6)]:
+        for bn, frac in [(la1, 0.4), (la2, 0.6)]:
             pb = rig.pose.bones[bn]
-            dq = Euler((0.0, math.radians(forearm_roll_delta_deg * frac), 0.0), "XYZ").to_quaternion()
+            dq = Euler((0.0, math.radians(forearm_roll_delta_deg * frac * sgn), 0.0), "XYZ").to_quaternion()
             pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
     if abs(wrist_ext_delta_deg) > 1e-3 or abs(wrist_ulnar_delta_deg) > 1e-3:
-        pb = rig.pose.bones["wrist.R"]
-        dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(wrist_ulnar_delta_deg)), "XYZ").to_quaternion()
+        pb = rig.pose.bones[wr]
+        dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(wrist_ulnar_delta_deg * sgn)), "XYZ").to_quaternion()
         pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
     bpy.context.view_layer.update()
-    return (rig.matrix_world @ rig.pose.bones["wrist.R"].head).copy()
+    return (rig.matrix_world @ rig.pose.bones[wr].head).copy()
 
 
-def build_empty_hand_pose(base_quats, rng):
-    """Build a natural relaxed open/reaching empty-hand pose (for Hard Negative samples)."""
+def build_empty_hand_pose(base_quats, rng, side="R"):
+    """Build a natural relaxed open/reaching empty-hand pose (.R or .L) for Hard Negative samples."""
     q = dict(base_quats)
-    openness = rng.uniform(0.55, 1.25)  # 0.55=half-open reaching, 1.25=relaxed curved
+    sgn = 1.0 if side == "R" else -1.0
+    openness = rng.uniform(0.55, 1.25)
     arch = rng.uniform(0.25, 0.65)
     for bn, rx0, rz0 in [
-        ("metacarpal1.R", 2.0, -1.5),
-        ("metacarpal2.R", 4.0, 0.0),
-        ("metacarpal3.R", 7.0, 1.5),
-        ("metacarpal4.R", 10.0, 3.0),
+        (f"metacarpal1.{side}", 2.0, -1.5),
+        (f"metacarpal2.{side}", 4.0, 0.0),
+        (f"metacarpal3.{side}", 7.0, 1.5),
+        (f"metacarpal4.{side}", 10.0, 3.0),
     ]:
-        e = Euler((math.radians(rx0 * arch), 0.0, math.radians(rz0 * arch)), "XYZ").to_quaternion()
+        e = Euler((math.radians(rx0 * arch), 0.0, math.radians(rz0 * arch * sgn)), "XYZ").to_quaternion()
         q[bn] = [e.w, e.x, e.y, e.z]
 
-    # Natural finger cascade (index slightly straighter -> pinky slightly more curled)
     for k, fi in enumerate(FINGER_IDS):
         casc = 1.0 + 0.14 * k
         mcp = (16.0 * casc * openness) + rng.uniform(-4.0, 4.0)
         pip = (22.0 * casc * openness) + rng.uniform(-5.0, 5.0)
         dip = (12.0 * casc * openness) + rng.uniform(-3.0, 3.0)
-        splay = (3.5 - 2.3 * k) + rng.uniform(-2.5, 2.5)
+        splay = ((3.5 - 2.3 * k) + rng.uniform(-2.5, 2.5)) * sgn
         for j, (rx, rz) in enumerate([(mcp, splay), (pip, 0.0), (dip, 0.0)], start=1):
             e = Euler((math.radians(rx), 0.0, math.radians(rz)), "XYZ").to_quaternion()
-            q[f"finger{fi}-{j}.R"] = [e.w, e.x, e.y, e.z]
+            q[f"finger{fi}-{j}.{side}"] = [e.w, e.x, e.y, e.z]
 
-    # Relaxed thumb
-    t1 = Euler((math.radians(rng.uniform(10, 24)), math.radians(rng.uniform(-26, -12)), math.radians(rng.uniform(-22, -8))), "XYZ").to_quaternion()
+    t1 = Euler((
+        math.radians(rng.uniform(10, 24)),
+        math.radians(rng.uniform(-26, -12) * sgn),
+        math.radians(rng.uniform(-22, -8) * sgn),
+    ), "XYZ").to_quaternion()
     t2 = Euler((math.radians(rng.uniform(8, 22)), 0.0, 0.0), "XYZ").to_quaternion()
     t3 = Euler((math.radians(rng.uniform(6, 20)), 0.0, 0.0), "XYZ").to_quaternion()
-    q["finger1-1.R"] = [t1.w, t1.x, t1.y, t1.z]
-    q["finger1-2.R"] = [t2.w, t2.x, t2.y, t2.z]
-    q["finger1-3.R"] = [t3.w, t3.x, t3.y, t3.z]
+    q[f"finger1-1.{side}"] = [t1.w, t1.x, t1.y, t1.z]
+    q[f"finger1-2.{side}"] = [t2.w, t2.x, t2.y, t2.z]
+    q[f"finger1-3.{side}"] = [t3.w, t3.x, t3.y, t3.z]
     return q
 
 
