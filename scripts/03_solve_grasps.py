@@ -1,4 +1,4 @@
-﻿"""Multi-Mode Physical Grasp Simulator v5 for MPFB2 'default' rig.
+"""Multi-Mode Physical Grasp Simulator v5 for MPFB2 'default' rig.
 
 Implements a true Human Grasp Taxonomy (multi-pose per packaging type):
   - Active vs Free (relaxed, collision-free) digit separation:
@@ -56,7 +56,7 @@ SKU_MODES_DEFAULT = {
     "东鹏特饮": ["cyl_side_wrap", "cyl_precision_3finger"],
     "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger"],
     "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger"],
-    "冰红茶": ["large_bottle_shoulder", "cyl_top_cap_claw"],
+    "冰红茶": ["large_bottle_shoulder"],
     "王老吉": ["box_side_wrap", "box_end_pinch"],
     "酸酸乳原味": ["box_side_wrap", "box_end_pinch"],
     "酸酸乳草莓": ["box_side_wrap", "box_end_pinch"],
@@ -409,32 +409,29 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "cyl_top_cap_claw":
-        # 1:1 Reference Photo #2! Bottle cap sits under palm/web-space, bottle body extends FORWARD along +fwd!
-        # Index extends along top of bottle shoulder; thumb grips left of cap/neck; middle grips right shoulder;
-        # ring & pinky curl gently on right/underside of cap/neck (free/collision-safe)!
-        bot_z = (-0.90 * fwd + 0.36 * pn - 0.24 * rad); bot_z /= np.linalg.norm(bot_z)  # +Z (cap) back toward wrist/palm!
+        # Secure 4-finger cap/shoulder claw grip: bottle shoulder sits firmly in palm/web-space
+        # so Thumb(1) + Index(2) + Middle(3) + Ring(4) wrap tightly around neck & upper shoulder!
+        bot_z = (-0.86 * fwd + 0.42 * pn - 0.28 * rad); bot_z /= np.linalg.norm(bot_z)
         bot_x = np.cross(rad, bot_z); bot_x /= np.linalg.norm(bot_x)
         bot_y = np.cross(bot_z, bot_x)
-        # Put bottle cap near palm/web-space -> bottle center is shifted FORWARD along -bot_z by (dz*0.5 - 0.022m)!
-        shift_fwd = dz * 0.5 - 0.028
+        # Seat bottle 5.6cm into palm/web-space (firmly on upper shoulder, never dangling on cap tip!)
+        shift_fwd = dz * 0.5 - 0.056
         return dict(
             R_base=make_basis(bot_x, bot_y, bot_z),
-            nom_c=pc + 0.030 * pn - shift_fwd * bot_z + 0.008 * rad,
-            # Forearm rotated slightly so back of hand faces upward cleanly like user's photo #2!
-            w_def=(10.0, -8.0, 2.0, 0.45),
-            active=[1, 2, 3],  # Thumb + Index + Middle actively clamp cap & shoulder!
-            # Ring(4) & Pinky(5) gently curl to natural resting angle (or stop cleanly if they touch cap/neck!)
-            free_bounds={4: [(10, 48), (12, 52), (8, 35)], 5: [(14, 54), (14, 56), (10, 38)]},
+            nom_c=pc + 0.026 * pn - shift_fwd * bot_z + 0.006 * rad,
+            w_def=(10.0, -6.0, 2.0, 0.55),
+            active=[1, 2, 3, 4],  # 4 digits firmly clamp cap + bottle shoulder
+            free_bounds={5: [(16, 58), (16, 62), (10, 42)]},
             f_bounds={
-                2: [(4, 42), (4, 34), (4, 28)],   # Index stays fairly extended along top of bottle like photo!
-                3: [(8, 56), (8, 52), (6, 40)],   # Middle wraps right side of bottle shoulder!
+                2: [(6, 58), (8, 56), (6, 42)],
+                3: [(10, 66), (10, 66), (6, 46)],
+                4: [(10, 64), (10, 62), (6, 44)],
             },
-            t_bounds=[(2, 48), (4, 42), (4, 38)],
-            # Spread index/middle apart around the bottle shoulder just like photo #2!
-            splay_b=np.array([9.0, -7.0, -10.0, -12.0]),
-            opp_b=np.array([-20.0, -28.0]),
-            palm_target=12.0, palm_w=1.2, max_palm_gap=24.0, fc_target=-0.50,
-            off_lo=[-0.025, -0.040, -0.030], off_hi=[0.035, 0.040, 0.035], w_roll_rng=20.0,
+            t_bounds=[(4, 54), (4, 48), (4, 42)],
+            splay_b=np.array([6.0, -3.0, -7.0, -10.0]),
+            opp_b=np.array([-26.0, -24.0]),
+            palm_target=6.0, palm_w=2.0, max_palm_gap=14.0, fc_target=-0.52,
+            off_lo=[-0.025, -0.045, -0.035], off_hi=[0.035, 0.040, 0.035], w_roll_rng=18.0,
         )
 
     elif mode == "cyl_precision_3finger":
