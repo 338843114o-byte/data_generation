@@ -71,7 +71,7 @@ def parse_args():
     ap.add_argument("--empty-ratio", type=float, default=0.12, help="Empty-hand hard negative ratio")
     ap.add_argument("--motion-blur-prob", type=float, default=-1.0, help="3D motion blur probability (-1 = auto: 0.25 in Cycles, 0 in EEVEE)")
     ap.add_argument("--wrist-acc-prob", type=float, default=0.45, help="Wrist accessory probability (watch/smartband/hairtie)")
-    ap.add_argument("--phone-prob", type=float, default=0.45, help="Left-hand smartphone probability")
+    ap.add_argument("--phone-prob", type=float, default=0.0, help="Left-hand smartphone probability (default 0.0: disabled)")
     ap.add_argument("--winter-sleeve-prob", type=float, default=0.25, help="Thickened winter sleeve Solidify+Sheen probability")
     ap.add_argument("--mirror-prob", type=float, default=0.0, help="Horizontal mirror probability in postprocess (default 0.0: flips packaging text)")
     ap.add_argument("--fisheye-prob", type=float, default=0.0, help="Synchronized zero-drift OpenCV barrel distortion probability in postprocess")

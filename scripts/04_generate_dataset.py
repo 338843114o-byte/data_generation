@@ -52,7 +52,7 @@ STORE_BOX_ENABLED = bool(ARGS.get("store_box", True))
 GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
 PHASE2_CHAR_REALISM = bool(ARGS.get("phase2_char_realism", True))
 WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.45))
-PHONE_PROB = float(ARGS.get("phone_prob", 0.45))
+PHONE_PROB = float(ARGS.get("phone_prob", 0.0))
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.25))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
@@ -64,21 +64,20 @@ POSE_BANK_PATH = ARGS.get("pose_bank", "")
 # Hand/arm micro-jitter & 3D IK trajectory randomization
 FINGER_JITTER = float(ARGS.get("finger_jitter", 1.2))
 THUMB_JITTER = float(ARGS.get("thumb_jitter", 0.8))
-TWIST_RANGE = float(ARGS.get("twist_range", 12.0))
+TWIST_RANGE = float(ARGS.get("twist_range", 55.0))
 IK_TRAJ_ENABLED = bool(ARGS.get("ik_trajectory", True))
-# 3D box around baseline wrist [0.125, -0.597, 1.121]: (dx_min, dx_max), (dy_min, dy_max), (dz_min, dz_max) meters
-# Careful: +X is outward toward cabinet right edge, +Y is deeper into cabinet, +Z is upward toward camera
-# Kept inside the open right-door doorway so held items stay clear of the closed left door frame (左门右竖框) & shelves
+# 3D doorway envelope + wide rigid wrist/forearm angles (hand + held item rotate rigidly together -> 0 penetration,
+# while BVHTree clearance guard automatically rejects any angle/position that clips doors, frames, or shelves!)
 IK_BOX = ARGS.get("ik_box", {
-    "dx": [-0.08, 0.08],
-    "dy": [-0.08, 0.05],
-    "dz": [-0.18, 0.12],
-    "roll_deg": [-14.0, 14.0],
-    "ext_deg": [-8.0, 10.0],
-    "ulnar_deg": [-6.0, 6.0],
+    "dx": [-0.14, 0.20],
+    "dy": [-0.15, 0.12],
+    "dz": [-0.32, 0.30],
+    "roll_deg": [-48.0, 48.0],
+    "ext_deg": [-32.0, 38.0],
+    "ulnar_deg": [-20.0, 20.0],
 })
 CLEAR_CHECK_ENABLED = bool(ARGS.get("clear_check", True))
-MAX_IK_RETRIES = int(ARGS.get("max_ik_retries", 24))
+MAX_IK_RETRIES = int(ARGS.get("max_ik_retries", 36))
 
 # Domain randomization toggles
 EMPTY_HAND_RATIO = float(ARGS.get("empty_hand_ratio", 0.12))
@@ -647,28 +646,54 @@ def randomize_camera(rng):
     return {"dt_m": [round(x, 4) for x in dt], "rot_deg": [round(math.degrees(x), 2) for x in dr.to_euler()]}
 
 
-def sample_ik_wrist_target(rng, attempt=0):
+def sample_ik_wrist_target(rng, attempt=0, stance_name=""):
     bx = IK_BOX
-    # Progressively pull toward safe open-doorway center if repeated retries hit cabinet bezel/frame
-    if attempt >= MAX_IK_RETRIES - 2:
-        dx = rng.uniform(-0.02, 0.04)
-        dy = rng.uniform(-0.06, -0.01)
-        dz = rng.uniform(-0.08, 0.06)
-    elif attempt >= 10:
-        shrink = max(0.25, 1.0 - (attempt - 9) * 0.07)
-        cx = 0.01
-        cy = -0.025
-        dx = cx + rng.uniform(bx["dx"][0] - cx, bx["dx"][1] - cx) * shrink
-        dy = cy + rng.uniform(bx["dy"][0] - cy, bx["dy"][1] - cy) * shrink
-        dz = rng.uniform(bx["dz"][0], bx["dz"][1])
+    # Progressively pull toward safe open-doorway center only if many retries clip cabinet bezel/frame
+    if attempt >= MAX_IK_RETRIES - 3:
+        dx = rng.uniform(-0.04, 0.06)
+        dy = rng.uniform(-0.07, 0.0)
+        dz = rng.uniform(-0.10, 0.10)
+        roll_d = rng.uniform(-16.0, 16.0)
+        ext_d = rng.uniform(-12.0, 14.0)
+        uln_d = rng.uniform(-8.0, 8.0)
+    elif attempt >= 16:
+        shrink = max(0.30, 1.0 - (attempt - 15) * 0.06)
+        dx = 0.02 + rng.uniform(bx["dx"][0] - 0.02, bx["dx"][1] - 0.02) * shrink
+        dy = -0.03 + rng.uniform(bx["dy"][0] + 0.03, bx["dy"][1] + 0.03) * shrink
+        dz = rng.uniform(bx["dz"][0], bx["dz"][1]) * shrink
+        roll_d = rng.uniform(bx["roll_deg"][0], bx["roll_deg"][1]) * shrink
+        ext_d = rng.uniform(bx["ext_deg"][0], bx["ext_deg"][1]) * shrink
+        uln_d = rng.uniform(bx["ulnar_deg"][0], bx["ulnar_deg"][1]) * shrink
     else:
-        dx = rng.uniform(bx["dx"][0], bx["dx"][1])
-        dy = rng.uniform(bx["dy"][0], bx["dy"][1])
-        dz = rng.uniform(bx["dz"][0], bx["dz"][1])
+        # 4 distinct real-world reach zones (close-up exit / mid pull-out / low reach / lateral pull)
+        if stance_name == "crouch_bend":
+            zone = rng.choices(["low_reach", "mid_pullout"], weights=[0.70, 0.30], k=1)[0]
+        else:
+            zone = rng.choices(
+                ["closeup_exit", "mid_pullout", "low_reach", "far_side_pull"],
+                weights=[0.24, 0.36, 0.22, 0.18],
+                k=1,
+            )[0]
+        if zone == "closeup_exit":
+            dx = rng.uniform(-0.10, 0.16)
+            dy = rng.uniform(-0.15, 0.02)
+            dz = rng.uniform(0.14, bx["dz"][1])
+        elif zone == "low_reach":
+            dx = rng.uniform(-0.10, 0.14)
+            dy = rng.uniform(-0.08, bx["dy"][1])
+            dz = rng.uniform(bx["dz"][0], -0.12)
+        elif zone == "far_side_pull":
+            dx = rng.uniform(0.06, bx["dx"][1])
+            dy = rng.uniform(bx["dy"][0], -0.02)
+            dz = rng.uniform(-0.14, 0.20)
+        else:
+            dx = rng.uniform(bx["dx"][0], bx["dx"][1])
+            dy = rng.uniform(bx["dy"][0], bx["dy"][1])
+            dz = rng.uniform(-0.16, 0.16)
+        roll_d = rng.uniform(bx["roll_deg"][0], bx["roll_deg"][1])
+        ext_d = rng.uniform(bx["ext_deg"][0], bx["ext_deg"][1])
+        uln_d = rng.uniform(bx["ulnar_deg"][0], bx["ulnar_deg"][1])
     target = WRIST_BASE_POS + Vector((dx, dy, dz))
-    roll_d = rng.uniform(bx["roll_deg"][0], bx["roll_deg"][1])
-    ext_d = rng.uniform(bx["ext_deg"][0], bx["ext_deg"][1])
-    uln_d = rng.uniform(bx["ulnar_deg"][0], bx["ulnar_deg"][1])
     return target, roll_d, ext_d, uln_d
 
 
@@ -722,19 +747,24 @@ def main():
             if (PHASE2_CHAR_REALISM and WINTER_SLEEVE_PROB > 0) else {}
         )
 
+        if rig.animation_data:
+            rig.animation_data_clear()
+        sc.frame_set(1)
+        if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
+            SR.update_fingertip_compression(bm, None)
+
         if STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM:
             cur_base_pose, stance_rec = SR.randomize_customer_stance_and_left_arm(
                 rig, RIG_BASE_LOC, RIG_BASE_ROT, CHAR_BASE_POSE, rng, holding_phone=(phone_state is not None)
             )
+            C.apply_pose(rig, cur_base_pose)
+            if STORE_BOX_ENABLED and bpy.data.objects.get("Store_Floor_Proxy") is not None:
+                SR.ground_rig_shoes_to_floor(rig, bpy.data.objects["Store_Floor_Proxy"].location.z)
         else:
             rig.location = RIG_BASE_LOC.copy()
             rig.rotation_euler = RIG_BASE_ROT.copy()
             cur_base_pose = CHAR_BASE_POSE
             stance_rec = {}
-
-        if rig.animation_data:
-            rig.animation_data_clear()
-        sc.frame_set(1)
 
         if is_empty:
             # --- Hard Negative: Empty Hand Reaching Into Cabinet ---
@@ -860,7 +890,7 @@ def main():
         for _att in range(max_tries):
             C.apply_pose(rig, q_jit)
             if IK_TRAJ_ENABLED:
-                wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(rng, attempt=_att)
+                wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(rng, attempt=_att, stance_name=stance_rec.get("stance", ""))
                 w_actual = C.solve_arm_ik_to_wrist(
                     rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d
                 )
@@ -888,7 +918,22 @@ def main():
                 "clear_reason": clear_reason,
             }
         if not clear_ok:
-            print(f"  [WARN] id={idx:04d} ({sku}) could not satisfy strict clearance after {clear_attempts} tries: {clear_reason}")
+            # Safe fallback: reset rig stance closer to baseline doorway so held product is NEVER off-frustum!
+            rig.location = RIG_BASE_LOC.copy()
+            rig.rotation_euler = RIG_BASE_ROT.copy()
+            q_safe = dict(CHAR_BASE_POSE)
+            q_safe.update(mode_quats)
+            C.apply_pose(rig, q_safe)
+            wt = WRIST_BASE_POS.copy()
+            roll_d = ext_d = uln_d = 0.0
+            if IK_TRAJ_ENABLED:
+                w_actual = C.solve_arm_ik_to_wrist(rig, wt)
+            M_wrist_final = C.wrist_world_matrix(rig).copy()
+            M_obj_final = C.product_matrix_from_grip(obj, g, twist_deg=0.0, delta=M_wrist_final @ M_wrist_ref.inverted())
+            obj.matrix_world = M_obj_final
+            bpy.context.view_layer.update()
+            clear_ok, clear_reason = check_held_pose_clear(obj, main_cam)
+            print(f"  [FALLBACK] id={idx:04d} ({sku}) reverted to safe doorway pose -> clear_ok={clear_ok} ({clear_reason})")
 
         # 4) Fingertip pad compression on verified final pose
         if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:

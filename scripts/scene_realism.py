@@ -410,7 +410,7 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
         col.objects.link(obj)
         obj.color = (0.0, 0.0, 0.0, 1.0)
 
-    # 1. Floor material (supports 3 realistic convenience-store floor presets with true 60x60cm tiles & wood grain)
+    # 1. Rich multi-layered PBR floor shaders (7 distinct real-world ground surfaces — zero flat CG plastic!)
     mat_floor = bpy.data.materials.get("Mat_Store_Floor")
     if mat_floor is None:
         mat_floor = bpy.data.materials.new("Mat_Store_Floor")
@@ -420,92 +420,263 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     tc = nt.nodes.new("ShaderNodeTexCoord")
-    brick = nt.nodes.new("ShaderNodeTexBrick")
-    noise = nt.nodes.new("ShaderNodeTexNoise")
-    grain_map = nt.nodes.new("ShaderNodeMapping")
-    grain_n = nt.nodes.new("ShaderNodeTexNoise")
-    col_mix = nt.nodes.new("ShaderNodeMix")
-    col_mix.data_type = "RGBA"
-    map_r = nt.nodes.new("ShaderNodeMapRange")
-    bump = nt.nodes.new("ShaderNodeBump")
 
-    presets = {
-        "tile_light": {
-            "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.004,
-            "c1": (0.36, 0.36, 0.35, 1.0), "c2": (0.32, 0.32, 0.31, 1.0), "cm": (0.14, 0.14, 0.14, 1.0),
-            "r_min": 0.18, "r_max": 0.36, "coat": 0.25, "grain_scale": (6.0, 6.0, 6.0), "grain_mix": 0.14,
-        },
-        "tile_warm_mall": {
-            "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.004,
-            "c1": (0.40, 0.36, 0.31, 1.0), "c2": (0.36, 0.32, 0.27, 1.0), "cm": (0.15, 0.14, 0.12, 1.0),
-            "r_min": 0.15, "r_max": 0.32, "coat": 0.32, "grain_scale": (5.0, 5.0, 5.0), "grain_mix": 0.18,
-        },
-        "wood_store": {
-            "scale": 1.0, "w": 1.10, "h": 0.18, "offset": 0.5, "mortar": 0.003,
-            "c1": (0.28, 0.19, 0.12, 1.0), "c2": (0.22, 0.14, 0.09, 1.0), "cm": (0.08, 0.05, 0.03, 1.0),
-            "r_min": 0.26, "r_max": 0.46, "coat": 0.15, "grain_scale": (1.5, 18.0, 4.0), "grain_mix": 0.26,
-        },
-        "dirty_concrete": {
-            "scale": 1.0, "w": 1.80, "h": 1.80, "offset": 0.0, "mortar": 0.003,
-            "c1": (0.23, 0.23, 0.22, 1.0), "c2": (0.18, 0.18, 0.17, 1.0), "cm": (0.09, 0.09, 0.08, 1.0),
-            "r_min": 0.52, "r_max": 0.85, "coat": 0.0, "grain_scale": (3.2, 3.2, 3.2), "grain_mix": 0.42,
-        },
-        "green_epoxy": {
-            "scale": 1.0, "w": 2.40, "h": 2.40, "offset": 0.0, "mortar": 0.001,
-            "c1": (0.10, 0.24, 0.16, 1.0), "c2": (0.09, 0.22, 0.15, 1.0), "cm": (0.06, 0.14, 0.10, 1.0),
-            "r_min": 0.14, "r_max": 0.28, "coat": 0.55, "grain_scale": (4.0, 4.0, 4.0), "grain_mix": 0.12,
-        },
-        "outdoor_brick": {
-            "scale": 1.0, "w": 0.24, "h": 0.12, "offset": 0.5, "mortar": 0.007,
-            "c1": (0.27, 0.26, 0.25, 1.0), "c2": (0.22, 0.21, 0.20, 1.0), "cm": (0.10, 0.11, 0.09, 1.0),
-            "r_min": 0.58, "r_max": 0.88, "coat": 0.0, "grain_scale": (8.0, 8.0, 8.0), "grain_mix": 0.35,
-        },
-        "tile_warning_tape": {
-            "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.004,
-            "c1": (0.31, 0.32, 0.31, 1.0), "c2": (0.28, 0.29, 0.28, 1.0), "cm": (0.12, 0.12, 0.12, 1.0),
-            "r_min": 0.22, "r_max": 0.42, "coat": 0.18, "grain_scale": (5.5, 5.5, 5.5), "grain_mix": 0.22,
-        },
-    }
-    pr = presets.get(floor_style, presets["tile_light"])
-    brick.offset = pr["offset"]
-    brick.inputs["Scale"].default_value = pr["scale"]
-    brick.inputs["Brick Width"].default_value = pr["w"]
-    brick.inputs["Row Height"].default_value = pr["h"]
-    brick.inputs["Mortar Size"].default_value = pr["mortar"]
-    brick.inputs["Mortar Smooth"].default_value = 0.40
-    brick.inputs["Color1"].default_value = pr["c1"]
-    brick.inputs["Color2"].default_value = pr["c2"]
-    brick.inputs["Mortar"].default_value = pr["cm"]
+    if floor_style == "dirty_concrete":
+        # Multi-scale concrete aggregate + dark oil/water grime blotches + rough pitted bump
+        n_base = nt.nodes.new("ShaderNodeTexNoise")
+        n_base.inputs["Scale"].default_value = 2.8
+        n_base.inputs["Detail"].default_value = 10.0
+        n_base.inputs["Roughness"].default_value = 0.72
+        n_grit = nt.nodes.new("ShaderNodeTexNoise")
+        n_grit.inputs["Scale"].default_value = 26.0
+        n_grit.inputs["Detail"].default_value = 8.0
+        n_stain = nt.nodes.new("ShaderNodeTexNoise")
+        n_stain.inputs["Scale"].default_value = 1.4
+        n_stain.inputs["Detail"].default_value = 5.0
 
-    grain_map.inputs["Scale"].default_value = pr["grain_scale"]
-    grain_n.inputs["Scale"].default_value = 4.5
-    grain_n.inputs["Detail"].default_value = 6.0
-    grain_n.inputs["Roughness"].default_value = 0.65
-    col_mix.blend_type = "MULTIPLY"
-    col_mix.inputs["Factor"].default_value = pr["grain_mix"]
+        ramp_c = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_c.color_ramp.elements[0].position = 0.28
+        ramp_c.color_ramp.elements[0].color = (0.11, 0.11, 0.105, 1.0)
+        ramp_c.color_ramp.elements[1].position = 0.74
+        ramp_c.color_ramp.elements[1].color = (0.28, 0.275, 0.26, 1.0)
 
-    noise.inputs["Scale"].default_value = 7.0
-    noise.inputs["Detail"].default_value = 5.0
-    map_r.inputs["To Min"].default_value = pr["r_min"]
-    map_r.inputs["To Max"].default_value = pr["r_max"]
+        ramp_st = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_st.color_ramp.elements[0].position = 0.42
+        ramp_st.color_ramp.elements[0].color = (0.55, 0.53, 0.48, 1.0)
+        ramp_st.color_ramp.elements[1].position = 0.68
+        ramp_st.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
 
-    bump.inputs["Strength"].default_value = 0.05
-    bump.inputs["Distance"].default_value = 0.0025
-    if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = pr["coat"]
-        bsdf.inputs["Coat Roughness"].default_value = 0.16
+        mix_st = nt.nodes.new("ShaderNodeMix")
+        mix_st.data_type = "RGBA"
+        mix_st.blend_type = "MULTIPLY"
+        mix_st.inputs["Factor"].default_value = 0.75
 
-    nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
-    nt.links.new(tc.outputs["Object"], grain_map.inputs["Vector"])
-    nt.links.new(grain_map.outputs["Vector"], grain_n.inputs["Vector"])
-    nt.links.new(brick.outputs["Color"], col_mix.inputs["A"])
-    nt.links.new(grain_n.outputs["Color"], col_mix.inputs["B"])
-    nt.links.new(col_mix.outputs["Result"], bsdf.inputs["Base Color"])
-    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
-    nt.links.new(noise.outputs["Fac"], map_r.inputs["Value"])
-    nt.links.new(map_r.outputs["Result"], bsdf.inputs["Roughness"])
-    nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
-    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        mr_r = nt.nodes.new("ShaderNodeMapRange")
+        mr_r.clamp = True
+        mr_r.inputs["From Min"].default_value = 0.25
+        mr_r.inputs["From Max"].default_value = 0.75
+        mr_r.inputs["To Min"].default_value = 0.48
+        mr_r.inputs["To Max"].default_value = 0.92
+
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.22
+        bump.inputs["Distance"].default_value = 0.004
+
+        nt.links.new(tc.outputs["Object"], n_base.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_grit.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_stain.inputs["Vector"])
+        nt.links.new(n_base.outputs["Fac"], ramp_c.inputs["Fac"])
+        nt.links.new(n_stain.outputs["Fac"], ramp_st.inputs["Fac"])
+        nt.links.new(ramp_c.outputs["Color"], mix_st.inputs["A"])
+        nt.links.new(ramp_st.outputs["Color"], mix_st.inputs["B"])
+        nt.links.new(mix_st.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(n_base.outputs["Fac"], mr_r.inputs["Value"])
+        nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+        nt.links.new(n_grit.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    elif floor_style == "green_epoxy":
+        # Industrial glossy green epoxy with worn scuff streaks, dust mottling & subtle expansion seams
+        brick = nt.nodes.new("ShaderNodeTexBrick")
+        brick.offset = 0.0
+        brick.inputs["Scale"].default_value = 1.0
+        brick.inputs["Brick Width"].default_value = 1.80
+        brick.inputs["Row Height"].default_value = 1.80
+        brick.inputs["Mortar Size"].default_value = 0.004
+        brick.inputs["Color1"].default_value = (0.07, 0.20, 0.13, 1.0)
+        brick.inputs["Color2"].default_value = (0.06, 0.18, 0.12, 1.0)
+        brick.inputs["Mortar"].default_value = (0.025, 0.06, 0.04, 1.0)
+
+        n_wear = nt.nodes.new("ShaderNodeTexNoise")
+        n_wear.inputs["Scale"].default_value = 2.4
+        n_wear.inputs["Detail"].default_value = 7.0
+        n_wear.inputs["Roughness"].default_value = 0.65
+        n_scuff = nt.nodes.new("ShaderNodeTexNoise")
+        n_scuff.inputs["Scale"].default_value = 16.0
+        n_scuff.inputs["Detail"].default_value = 6.0
+
+        ramp_w = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_w.color_ramp.elements[0].position = 0.30
+        ramp_w.color_ramp.elements[0].color = (0.62, 0.65, 0.60, 1.0)
+        ramp_w.color_ramp.elements[1].position = 0.72
+        ramp_w.color_ramp.elements[1].color = (1.05, 1.02, 0.98, 1.0)
+
+        mix_c = nt.nodes.new("ShaderNodeMix")
+        mix_c.data_type = "RGBA"
+        mix_c.blend_type = "MULTIPLY"
+        mix_c.inputs["Factor"].default_value = 0.65
+
+        mr_r = nt.nodes.new("ShaderNodeMapRange")
+        mr_r.clamp = True
+        mr_r.inputs["From Min"].default_value = 0.28
+        mr_r.inputs["From Max"].default_value = 0.72
+        mr_r.inputs["To Min"].default_value = 0.12
+        mr_r.inputs["To Max"].default_value = 0.48
+
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.07
+        bump.inputs["Distance"].default_value = 0.002
+
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = 0.55
+            bsdf.inputs["Coat Roughness"].default_value = 0.18
+
+        nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_wear.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_scuff.inputs["Vector"])
+        nt.links.new(n_wear.outputs["Fac"], ramp_w.inputs["Fac"])
+        nt.links.new(brick.outputs["Color"], mix_c.inputs["A"])
+        nt.links.new(ramp_w.outputs["Color"], mix_c.inputs["B"])
+        nt.links.new(mix_c.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(n_wear.outputs["Fac"], mr_r.inputs["Value"])
+        nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+        nt.links.new(n_scuff.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    elif floor_style == "terrazzo_store":
+        # Authentic convenience-store speckled terrazzo tiles (Voronoi mineral chips + tile joints)
+        brick = nt.nodes.new("ShaderNodeTexBrick")
+        brick.offset = 0.0
+        brick.inputs["Scale"].default_value = 1.0
+        brick.inputs["Brick Width"].default_value = 0.60
+        brick.inputs["Row Height"].default_value = 0.60
+        brick.inputs["Mortar Size"].default_value = 0.004
+        brick.inputs["Color1"].default_value = (0.34, 0.33, 0.31, 1.0)
+        brick.inputs["Color2"].default_value = (0.30, 0.29, 0.27, 1.0)
+        brick.inputs["Mortar"].default_value = (0.12, 0.12, 0.11, 1.0)
+
+        vor = nt.nodes.new("ShaderNodeTexVoronoi")
+        vor.inputs["Scale"].default_value = 48.0
+        ramp_chip = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_chip.color_ramp.elements[0].position = 0.25
+        ramp_chip.color_ramp.elements[0].color = (0.14, 0.14, 0.15, 1.0)
+        e_mid = ramp_chip.color_ramp.elements.new(0.55)
+        e_mid.color = (0.34, 0.33, 0.31, 1.0)
+        ramp_chip.color_ramp.elements[2].position = 0.80
+        ramp_chip.color_ramp.elements[2].color = (0.58, 0.56, 0.52, 1.0)
+
+        mix_t = nt.nodes.new("ShaderNodeMix")
+        mix_t.data_type = "RGBA"
+        mix_t.inputs["Factor"].default_value = 0.45
+
+        n_r = nt.nodes.new("ShaderNodeTexNoise")
+        n_r.inputs["Scale"].default_value = 4.0
+        n_r.inputs["Detail"].default_value = 5.0
+        mr_r = nt.nodes.new("ShaderNodeMapRange")
+        mr_r.clamp = True
+        mr_r.inputs["To Min"].default_value = 0.16
+        mr_r.inputs["To Max"].default_value = 0.38
+
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.06
+        bump.inputs["Distance"].default_value = 0.002
+
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = 0.35
+            bsdf.inputs["Coat Roughness"].default_value = 0.15
+
+        nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+        nt.links.new(vor.outputs["Color"], ramp_chip.inputs["Fac"])
+        nt.links.new(brick.outputs["Color"], mix_t.inputs["A"])
+        nt.links.new(ramp_chip.outputs["Color"], mix_t.inputs["B"])
+        nt.links.new(mix_t.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(tc.outputs["Object"], n_r.inputs["Vector"])
+        nt.links.new(n_r.outputs["Fac"], mr_r.inputs["Value"])
+        nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+        nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    else:
+        # Tile / Brick / Wood presets with strong realistic surface wear, grime patches & micro-bump
+        brick = nt.nodes.new("ShaderNodeTexBrick")
+        noise = nt.nodes.new("ShaderNodeTexNoise")
+        grain_map = nt.nodes.new("ShaderNodeMapping")
+        grain_n = nt.nodes.new("ShaderNodeTexNoise")
+        stain_n = nt.nodes.new("ShaderNodeTexNoise")
+        col_mix = nt.nodes.new("ShaderNodeMix")
+        col_mix.data_type = "RGBA"
+        stain_mix = nt.nodes.new("ShaderNodeMix")
+        stain_mix.data_type = "RGBA"
+        map_r = nt.nodes.new("ShaderNodeMapRange")
+        bump = nt.nodes.new("ShaderNodeBump")
+
+        presets = {
+            "tile_light": {
+                "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.005,
+                "c1": (0.36, 0.36, 0.35, 1.0), "c2": (0.30, 0.30, 0.29, 1.0), "cm": (0.11, 0.11, 0.11, 1.0),
+                "r_min": 0.16, "r_max": 0.40, "coat": 0.28, "grain_scale": (5.0, 5.0, 5.0), "grain_mix": 0.24, "bump": 0.07,
+            },
+            "tile_warm_mall": {
+                "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.005,
+                "c1": (0.38, 0.33, 0.27, 1.0), "c2": (0.31, 0.27, 0.22, 1.0), "cm": (0.11, 0.10, 0.09, 1.0),
+                "r_min": 0.15, "r_max": 0.38, "coat": 0.30, "grain_scale": (4.5, 4.5, 4.5), "grain_mix": 0.26, "bump": 0.07,
+            },
+            "wood_store": {
+                "scale": 1.0, "w": 1.10, "h": 0.18, "offset": 0.5, "mortar": 0.004,
+                "c1": (0.26, 0.17, 0.10, 1.0), "c2": (0.18, 0.11, 0.07, 1.0), "cm": (0.05, 0.03, 0.02, 1.0),
+                "r_min": 0.24, "r_max": 0.52, "coat": 0.18, "grain_scale": (1.4, 20.0, 4.0), "grain_mix": 0.36, "bump": 0.09,
+            },
+            "outdoor_brick": {
+                "scale": 1.0, "w": 0.22, "h": 0.11, "offset": 0.5, "mortar": 0.009,
+                "c1": (0.24, 0.23, 0.22, 1.0), "c2": (0.16, 0.155, 0.145, 1.0), "cm": (0.06, 0.07, 0.055, 1.0),
+                "r_min": 0.58, "r_max": 0.92, "coat": 0.0, "grain_scale": (9.0, 9.0, 9.0), "grain_mix": 0.48, "bump": 0.24,
+            },
+            "tile_warning_tape": {
+                "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.005,
+                "c1": (0.28, 0.29, 0.28, 1.0), "c2": (0.23, 0.24, 0.23, 1.0), "cm": (0.09, 0.09, 0.09, 1.0),
+                "r_min": 0.22, "r_max": 0.48, "coat": 0.16, "grain_scale": (5.5, 5.5, 5.5), "grain_mix": 0.30, "bump": 0.08,
+            },
+        }
+        pr = presets.get(floor_style, presets["tile_light"])
+        brick.offset = pr["offset"]
+        brick.inputs["Scale"].default_value = pr["scale"]
+        brick.inputs["Brick Width"].default_value = pr["w"]
+        brick.inputs["Row Height"].default_value = pr["h"]
+        brick.inputs["Mortar Size"].default_value = pr["mortar"]
+        brick.inputs["Mortar Smooth"].default_value = 0.40
+        brick.inputs["Color1"].default_value = pr["c1"]
+        brick.inputs["Color2"].default_value = pr["c2"]
+        brick.inputs["Mortar"].default_value = pr["cm"]
+
+        grain_map.inputs["Scale"].default_value = pr["grain_scale"]
+        grain_n.inputs["Scale"].default_value = 4.5
+        grain_n.inputs["Detail"].default_value = 7.0
+        grain_n.inputs["Roughness"].default_value = 0.68
+        col_mix.blend_type = "MULTIPLY"
+        col_mix.inputs["Factor"].default_value = pr["grain_mix"]
+
+        stain_n.inputs["Scale"].default_value = 1.6
+        stain_n.inputs["Detail"].default_value = 4.0
+        stain_mix.blend_type = "MULTIPLY"
+        stain_mix.inputs["Factor"].default_value = 0.28
+
+        noise.inputs["Scale"].default_value = 5.5
+        noise.inputs["Detail"].default_value = 6.0
+        map_r.inputs["To Min"].default_value = pr["r_min"]
+        map_r.inputs["To Max"].default_value = pr["r_max"]
+
+        bump.inputs["Strength"].default_value = pr["bump"]
+        bump.inputs["Distance"].default_value = 0.003
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = pr["coat"]
+            bsdf.inputs["Coat Roughness"].default_value = 0.16
+
+        nt.links.new(tc.outputs["Object"], brick.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], grain_map.inputs["Vector"])
+        nt.links.new(grain_map.outputs["Vector"], grain_n.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], stain_n.inputs["Vector"])
+        nt.links.new(brick.outputs["Color"], col_mix.inputs["A"])
+        nt.links.new(grain_n.outputs["Color"], col_mix.inputs["B"])
+        nt.links.new(col_mix.outputs["Result"], stain_mix.inputs["A"])
+        nt.links.new(stain_n.outputs["Color"], stain_mix.inputs["B"])
+        nt.links.new(stain_mix.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+        nt.links.new(noise.outputs["Fac"], map_r.inputs["Value"])
+        nt.links.new(map_r.outputs["Result"], bsdf.inputs["Roughness"])
+        nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
+        nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     # Floor plane centered in front of cabinet so customer stands squarely on it
@@ -590,68 +761,207 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
 
 
 def _ensure_store_corner_props(floor_z):
-    """Build lightweight low-poly stool & side-table silhouettes in outer corners (ID=0 background)."""
+    """Build realistic retail clutter props INSIDE the camera's visible exterior floor FOV (ID=0 background).
+
+    Camera visible exterior floor: top-right open area is X in [-1.35, -0.58], Y in [-1.25, -0.48].
+    Customer stands near X in [-0.30, +0.25], Y in [-1.05, -0.65], so X <= -0.68 stays 100% clear of shoes!
+    """
+    import bmesh as _bmesh
+
     col = bpy.data.collections.get("Store_Environment")
     if col is None:
-        return []
-    props = []
-    specs = [
-        ("Store_Prop_Stool", (1.35, -1.65, floor_z + 0.22), (0.30, 0.30, 0.44), (0.18, 0.26, 0.44)),
-        ("Store_Prop_SideTable", (-1.45, -1.75, floor_z + 0.36), (0.58, 0.42, 0.72), (0.34, 0.27, 0.20)),
-    ]
-    for nm, loc, scl, rgb in specs:
-        obj = bpy.data.objects.get(nm)
-        if obj is None:
-            bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
-            obj = bpy.context.active_object
-            obj.name = nm
-            obj.scale = scl
-            for c in list(obj.users_collection):
-                c.objects.unlink(obj)
-            col.objects.link(obj)
-            obj.color = (0.0, 0.0, 0.0, 1.0)
-            obj.data.materials.append(_make_simple_mat(f"Mat_{nm}", rgb, roughness=0.58))
-        else:
-            obj.location.z = loc[2]
-        props.append(obj)
+        return {}
+
+    def _finish_prop(name, mesh, loc, mat):
+        obj = bpy.data.objects.new(name, mesh)
+        col.objects.link(obj)
+        obj.location = loc
+        obj.color = (0.0, 0.0, 0.0, 1.0)
+        obj.data.materials.append(mat)
+        return obj
+
+    props = {}
+
+    # 1. Plastic 4-legged stool (authentic Chinese convenience-store / canteen plastic stool)
+    stool = bpy.data.objects.get("Store_Prop_PlasticStool")
+    if stool is None:
+        bm_o = _bmesh.new()
+        # Seat top (28x28x3cm at z=0.44m)
+        r_top = _bmesh.ops.create_cube(bm_o, size=1.0)
+        for v in r_top["verts"]:
+            v.co = Vector((v.co.x * 0.28, v.co.y * 0.28, v.co.z * 0.032 + 0.435))
+        # 4 slightly splayed legs
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                r_leg = _bmesh.ops.create_cube(bm_o, size=1.0)
+                for v in r_leg["verts"]:
+                    t = (v.co.z + 0.5)  # 0 at bottom, 1 at top
+                    ox = sx * (0.135 - 0.025 * t)
+                    oy = sy * (0.135 - 0.025 * t)
+                    v.co = Vector((v.co.x * 0.030 + ox, v.co.y * 0.030 + oy, t * 0.43))
+        m_s = bpy.data.meshes.new("Store_Prop_PlasticStool_Mesh")
+        bm_o.to_mesh(m_s)
+        bm_o.free()
+        stool = _finish_prop(
+            "Store_Prop_PlasticStool", m_s, (-0.98, -0.88, floor_z),
+            _make_simple_mat("Mat_Store_PlasticStool", (0.52, 0.11, 0.10), roughness=0.38, coat=0.25),
+        )
+    else:
+        stool.location.z = floor_z
+    props["stool"] = stool
+
+    # 2. Ribbed dark entrance/anti-slip floor mat right under/in front of customer feet
+    mat_obj = bpy.data.objects.get("Store_Prop_FloorMat")
+    if mat_obj is None:
+        bm_o = _bmesh.new()
+        r_m = _bmesh.ops.create_cube(bm_o, size=1.0)
+        for v in r_m["verts"]:
+            v.co = Vector((v.co.x * 0.92, v.co.y * 0.58, v.co.z * 0.006 + 0.003))
+        m_m = bpy.data.meshes.new("Store_Prop_FloorMat_Mesh")
+        bm_o.to_mesh(m_m)
+        bm_o.free()
+        mat_obj = _finish_prop(
+            "Store_Prop_FloorMat", m_m, (-0.12, -0.86, floor_z),
+            _make_simple_mat("Mat_Store_FloorMat", (0.075, 0.078, 0.085), roughness=0.88),
+        )
+    else:
+        mat_obj.location.z = floor_z
+    props["floor_mat"] = mat_obj
+
+    # 3. Compact tapered store trash bin in top-right open floor corner
+    bin_obj = bpy.data.objects.get("Store_Prop_TrashBin")
+    if bin_obj is None:
+        bm_o = _bmesh.new()
+        _bmesh.ops.create_cone(
+            bm_o, cap_ends=True, cap_tris=False, segments=24,
+            radius1=0.115, radius2=0.145, depth=0.34,
+        )
+        for v in bm_o.verts:
+            v.co.z += 0.17
+        m_b = bpy.data.meshes.new("Store_Prop_TrashBin_Mesh")
+        bm_o.to_mesh(m_b)
+        bm_o.free()
+        m_b.polygons.foreach_set("use_smooth", [True] * len(m_b.polygons))
+        bin_obj = _finish_prop(
+            "Store_Prop_TrashBin", m_b, (-1.12, -0.62, floor_z),
+            _make_simple_mat("Mat_Store_TrashBin", (0.20, 0.22, 0.24), roughness=0.52),
+        )
+    else:
+        bin_obj.location.z = floor_z
+    props["trash_bin"] = bin_obj
+
+    # 4. Hollow retail basket/crate sitting near outer right edge (muted dark grey-blue, realistic rim)
+    crate_obj = bpy.data.objects.get("Store_Prop_Crate")
+    if crate_obj is None:
+        bm_o = _bmesh.new()
+        # Bottom slab + 4 thin side walls -> looks like an authentic open retail crate from top-down camera!
+        r_bot = _bmesh.ops.create_cube(bm_o, size=1.0)
+        for v in r_bot["verts"]:
+            v.co = Vector((v.co.x * 0.42, v.co.y * 0.30, v.co.z * 0.02 + 0.01))
+        for sy in (-0.142, 0.142):
+            r_w = _bmesh.ops.create_cube(bm_o, size=1.0)
+            for v in r_w["verts"]:
+                v.co = Vector((v.co.x * 0.42, v.co.y * 0.016 + sy, v.co.z * 0.22 + 0.11))
+        for sx in (-0.202, 0.202):
+            r_w = _bmesh.ops.create_cube(bm_o, size=1.0)
+            for v in r_w["verts"]:
+                v.co = Vector((v.co.x * 0.016 + sx, v.co.y * 0.30, v.co.z * 0.22 + 0.11))
+        m_c = bpy.data.meshes.new("Store_Prop_Crate_Mesh")
+        bm_o.to_mesh(m_c)
+        bm_o.free()
+        crate_obj = _finish_prop(
+            "Store_Prop_Crate", m_c, (-1.26, -1.10, floor_z),
+            _make_simple_mat("Mat_Store_Crate", (0.10, 0.15, 0.24), roughness=0.52),
+        )
+    else:
+        crate_obj.location.z = floor_z
+    props["crate"] = crate_obj
+
     return props
 
 
 def randomize_store_environment(rng):
-    """Per-frame store floor style (6+ PBR presets), day/night/backlit lighting & corner prop silhouettes."""
+    """Per-frame store floor style (8 rich PBR presets), dramatic day/night/cool/warm lighting & visible FOV props."""
     floor_choices = [
-        "tile_light", "tile_warm_mall", "wood_store",
+        "tile_light", "tile_warm_mall", "wood_store", "terrazzo_store",
         "dirty_concrete", "green_epoxy", "outdoor_brick", "tile_warning_tape",
     ]
     style = rng.choice(floor_choices)
     floor, cl = build_convenience_store_box(floor_style=style)
-    lighting_mode = rng.choices(["day", "night", "backlit"], weights=[0.45, 0.35, 0.20], k=1)[0]
+    lighting_mode = rng.choices(
+        ["night_dark", "warm_convenience", "cool_supermarket", "backlit_daylight"],
+        weights=[0.30, 0.30, 0.20, 0.20], k=1,
+    )[0]
     hdri_mult = 1.0
     if cl and cl.type == "LIGHT":
-        if lighting_mode == "night":
-            cl.data.energy = rng.uniform(10.0, 24.0)  # 60-80% dimmer exterior -> strong cabinet contrast
-            hdri_mult = rng.uniform(0.20, 0.40)
-            warm_t = rng.uniform(0.0, 0.5)
-        elif lighting_mode == "backlit":
-            cl.data.energy = rng.uniform(85.0, 130.0)
-            hdri_mult = rng.uniform(1.15, 1.45)
-            warm_t = rng.uniform(0.4, 1.0)
+        if lighting_mode == "night_dark":
+            # Genuinely dark nighttime exterior -> dramatic bright spill light from inside open fridge!
+            cl.data.energy = rng.uniform(2.0, 7.5)
+            hdri_mult = rng.uniform(0.04, 0.12)
+            cl.data.color = (1.0, 0.78, 0.56)
+        elif lighting_mode == "cool_supermarket":
+            cl.data.energy = rng.uniform(75.0, 115.0)
+            hdri_mult = rng.uniform(0.95, 1.25)
+            cl.data.color = (0.90, 0.96, 1.0)
+        elif lighting_mode == "backlit_daylight":
+            cl.data.energy = rng.uniform(110.0, 155.0)
+            hdri_mult = rng.uniform(1.25, 1.65)
+            cl.data.color = (1.0, 0.96, 0.88)
         else:
-            cl.data.energy = rng.uniform(48.0, 88.0)
-            hdri_mult = rng.uniform(0.85, 1.15)
-            warm_t = rng.uniform(0.0, 1.0)
-        cl.data.color = (1.0, 0.82 + 0.12 * warm_t, 0.64 + 0.22 * warm_t)
+            cl.data.energy = rng.uniform(42.0, 76.0)
+            hdri_mult = rng.uniform(0.65, 0.95)
+            warm_t = rng.uniform(0.0, 0.7)
+            cl.data.color = (1.0, 0.80 + 0.12 * warm_t, 0.60 + 0.20 * warm_t)
 
-    # Randomly show 0-2 corner low-poly furniture silhouettes
+    # Randomly show realistic exterior props INSIDE the camera's visible top-right/foreground floor!
     props = _ensure_store_corner_props(floor.location.z)
     shown_props = []
-    for p in props:
-        show = (rng.random() < 0.45)
-        p.hide_render = not show
-        p.hide_viewport = not show
-        if show:
-            p.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.6, 0.6)), "XYZ")
-            shown_props.append(p.name)
+
+    # Floor mat under/near customer feet (~35% prob)
+    fm = props.get("floor_mat")
+    if fm:
+        show_mat = (rng.random() < 0.38) and (style != "tile_warning_tape")
+        fm.hide_render = not show_mat
+        fm.hide_viewport = not show_mat
+        if show_mat:
+            fm.location.x = rng.uniform(-0.22, 0.02)
+            fm.location.y = rng.uniform(-0.92, -0.78)
+            fm.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.08, 0.08)), "XYZ")
+            shown_props.append("floor_mat")
+
+    # Pick at most 1 prop per disjoint spatial slot so props NEVER overlap or clip into each other!
+    for k in ("stool", "trash_bin", "crate"):
+        if k in props:
+            props[k].hide_render = True
+            props[k].hide_viewport = True
+
+    stool_colors = [(0.44, 0.10, 0.10), (0.10, 0.20, 0.40), (0.46, 0.42, 0.35), (0.14, 0.30, 0.20)]
+    # Slot A (mid-right open floor): either stool OR trash_bin OR empty
+    slot_a = rng.choices(["stool", "trash_bin", None], weights=[0.35, 0.25, 0.40], k=1)[0]
+    if slot_a and slot_a in props:
+        o = props[slot_a]
+        o.hide_render = False
+        o.hide_viewport = False
+        o.location.x = rng.uniform(-1.05, -0.82)
+        o.location.y = rng.uniform(-0.82, -0.58)
+        o.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.7, 0.7)), "XYZ")
+        if slot_a == "stool":
+            m_st = bpy.data.materials.get("Mat_Store_PlasticStool")
+            if m_st and m_st.use_nodes:
+                bsdf_s = next((n for n in m_st.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                if bsdf_s:
+                    bsdf_s.inputs["Base Color"].default_value = (*rng.choice(stool_colors), 1.0)
+        shown_props.append(slot_a)
+
+    # Slot B (far top-right corner, >= 0.45m away from Slot A): optional open retail crate
+    if "crate" in props and rng.random() < 0.32:
+        o = props["crate"]
+        o.hide_render = False
+        o.hide_viewport = False
+        o.location.x = rng.uniform(-1.42, -1.24)
+        o.location.y = rng.uniform(-1.26, -1.06)
+        o.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.5, 0.5)), "XYZ")
+        shown_props.append("crate")
 
     return {
         "floor_style": style,
@@ -1227,24 +1537,77 @@ def randomize_left_hand_phone(phone_obj, rng, prob=0.45):
 
 
 # ---------------------------------------------------------------------------
-# Phase 2.5: Dynamic Customer Stance & Left-Arm Variation
+# Phase 2.5: REAL Dynamic Customer Body Stance, Leg Pose, Forward Lean & Auto-Grounding
 # ---------------------------------------------------------------------------
-def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng, holding_phone=False):
-    """Randomize customer standing position, torso lean/twist & left arm pose per frame.
+def ground_rig_shoes_to_floor(rig, floor_z):
+    """Snap rig.location.z so the lowest evaluated shoe/foot vertex touches floor_z cleanly (0.0mm float)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    min_z = None
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.parent != rig or o.hide_render or o.parent_type == "BONE":
+            continue
+        lname = o.name.lower()
+        if not any(k in lname for k in ("shoe", "human", "foot")):
+            continue
+        eo = o.evaluated_get(dg)
+        me = eo.to_mesh()
+        if len(me.vertices) > 0:
+            M = eo.matrix_world
+            for v in me.vertices:
+                wz = (M @ v.co).z
+                if min_z is None or wz < min_z:
+                    min_z = wz
+        eo.to_mesh_clear()
+    if min_z is not None:
+        rig.location.z += (float(floor_z) - float(min_z))
+        bpy.context.view_layer.update()
 
-    Called BEFORE right-arm 2-Bone IK + ref_wrist_mat lock so the right hand grasp stays exact!
+
+def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng, holding_phone=False):
+    """Randomize full customer body posture (6 distinct stances: side-turns, forward lean head-in,
+    crouch/knee-bend, stride step, wide/narrow legs, varied standing positions & natural left arm).
+
+    Called BEFORE right-arm 2-Bone IK + ref_wrist_mat lock so the right hand grasp stays 100% exact!
     """
     from mathutils import Quaternion
 
-    dx = rng.uniform(-0.055, 0.055)
-    dy = rng.uniform(-0.030, 0.030)
-    dyaw = math.radians(rng.uniform(-14.0, 14.0))
+    stance_name = rng.choices(
+        ["side_left", "side_right", "lean_head_in", "crouch_bend", "stride_step", "narrow_casual"],
+        weights=[0.20, 0.20, 0.22, 0.14, 0.14, 0.10],
+        k=1,
+    )[0]
+
+    # Standing position & body yaw strongly differentiated per archetype (kept within camera FOV & arm reach!)
+    if stance_name == "side_left":
+        dx = rng.uniform(-0.12, 0.02)
+        dy = rng.uniform(-0.06, 0.04)
+        dyaw_deg = rng.uniform(-34.0, -16.0)
+    elif stance_name == "side_right":
+        dx = rng.uniform(0.0, 0.14)
+        dy = rng.uniform(-0.05, 0.05)
+        dyaw_deg = rng.uniform(16.0, 32.0)
+    elif stance_name == "lean_head_in":
+        dx = rng.uniform(-0.08, 0.10)
+        dy = rng.uniform(0.0, 0.07)
+        dyaw_deg = rng.uniform(-22.0, 22.0)
+    elif stance_name == "crouch_bend":
+        dx = rng.uniform(-0.08, 0.10)
+        dy = rng.uniform(-0.05, 0.05)
+        dyaw_deg = rng.uniform(-26.0, 20.0)
+    elif stance_name == "stride_step":
+        dx = rng.uniform(-0.10, 0.12)
+        dy = rng.uniform(-0.06, 0.05)
+        dyaw_deg = rng.uniform(-28.0, 26.0)
+    else:
+        dx = rng.uniform(-0.08, 0.10)
+        dy = rng.uniform(-0.06, 0.04)
+        dyaw_deg = rng.uniform(-22.0, 22.0)
+
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
-    rig.rotation_euler = Euler((base_rot_euler.x, base_rot_euler.y, base_rot_euler.z + dyaw), "XYZ")
+    rig.rotation_euler = Euler((base_rot_euler.x, base_rot_euler.y, base_rot_euler.z + math.radians(dyaw_deg)), "XYZ")
 
-    # Subtle natural torso & neck posture variation
-    stance_name = "phone_hold" if holding_phone else rng.choice(["relaxed_down", "forward_ready", "casual_side", "weight_left"])
     q_out = dict(char_base_pose)
 
     def _mul_euler(bn, rx, ry, rz):
@@ -1254,34 +1617,95 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
             qn = (q0 @ dq).normalized()
             q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
 
-    _mul_euler("spine02", rng.uniform(-4.0, 6.0), rng.uniform(-6.0, 6.0), rng.uniform(-4.0, 4.0))
-    _mul_euler("spine03", rng.uniform(-4.0, 6.0), rng.uniform(-6.0, 6.0), rng.uniform(-4.0, 4.0))
-    _mul_euler("neck01", rng.uniform(-6.0, 7.0), rng.uniform(-8.0, 8.0), 0.0)
+    # --- Full-body Spine + Leg Variation ---
+    # Note MPFB default rig axes:
+    #   spine05..01: +X bends torso FORWARD toward cabinet; +/-Y twists torso
+    #   upperleg01: -X swings thigh FORWARD (hip flex), +X swings BACK; +/-Z abducts/adducts; +/-Y turns foot out/in
+    #   lowerleg01: +X bends knee BACKWARD (knee flex)
+    if stance_name == "lean_head_in":
+        # Deep forward lean so shoulders, back of head & hair visibly enter top of camera frame!
+        bend = rng.uniform(22.0, 35.0)
+        _mul_euler("spine05", bend * 0.30, rng.uniform(-6, 6), rng.uniform(-4, 4))
+        _mul_euler("spine04", bend * 0.28, rng.uniform(-5, 5), 0.0)
+        _mul_euler("spine03", bend * 0.24, rng.uniform(-4, 4), 0.0)
+        _mul_euler("spine02", bend * 0.18, 0.0, 0.0)
+        _mul_euler("neck01", rng.uniform(-12, 6), rng.uniform(-10, 10), 0.0)
+        # Slight symmetric knee bend for natural leaning balance
+        kn = rng.uniform(10.0, 20.0)
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            _mul_euler(f"upperleg01.{side}", -kn * 0.55, sgn * rng.uniform(4, 14), sgn * rng.uniform(4, 10))
+            _mul_euler(f"lowerleg01.{side}", kn, 0.0, 0.0)
+            _mul_euler(f"foot.{side}", -kn * 0.45, 0.0, 0.0)
 
-    if stance_name == "phone_hold":
-        # Natural forward elbow flexion (+X bends lowerarm01.L forward/up) + forearm supination so phone screen faces up
+    elif stance_name == "crouch_bend":
+        # Noticeable knee-bend / semi-squat stance for lower-shelf reaching
+        kn = rng.uniform(36.0, 56.0)
+        bend = rng.uniform(18.0, 32.0)
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            _mul_euler(f"upperleg01.{side}", -kn * 0.58, sgn * rng.uniform(6, 16), sgn * rng.uniform(6, 12))
+            _mul_euler(f"lowerleg01.{side}", kn, 0.0, 0.0)
+            _mul_euler(f"foot.{side}", -kn * 0.42, 0.0, 0.0)
+        _mul_euler("spine05", bend * 0.35, rng.uniform(-6, 6), 0.0)
+        _mul_euler("spine04", bend * 0.35, 0.0, 0.0)
+        _mul_euler("spine03", bend * 0.30, 0.0, 0.0)
+
+    elif stance_name == "stride_step":
+        # Distinct front-back split step (randomly left-foot forward OR right-foot forward)
+        flip = rng.choice([-1.0, 1.0])
+        step = rng.uniform(14.0, 24.0)
+        _mul_euler("upperleg01.L", -step * flip, rng.uniform(2, 14), rng.uniform(2, 7))
+        _mul_euler("lowerleg01.L", max(0.0, step * 0.65 * flip) + 6.0, 0.0, 0.0)
+        _mul_euler("upperleg01.R", step * flip, rng.uniform(-14, -2), rng.uniform(-7, -2))
+        _mul_euler("lowerleg01.R", max(0.0, -step * 0.65 * flip) + 6.0, 0.0, 0.0)
+        lean = rng.uniform(8.0, 20.0)
+        _mul_euler("spine04", lean * 0.5, rng.uniform(-8, 8), rng.uniform(-4, 4))
+        _mul_euler("spine03", lean * 0.5, 0.0, 0.0)
+
+    elif stance_name in ("side_left", "side_right"):
+        # Wide relaxed side stance with clear foot turn-out & torso twist
+        ab = rng.uniform(6.0, 14.0)
+        _mul_euler("upperleg01.L", rng.uniform(-8, 6), rng.uniform(4, 18), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-6, 10), rng.uniform(-18, -4), -ab)
+        _mul_euler("lowerleg01.L", rng.uniform(4, 12), 0.0, 0.0)
+        _mul_euler("lowerleg01.R", rng.uniform(4, 12), 0.0, 0.0)
+        lean = rng.uniform(8.0, 22.0)
+        twist = rng.uniform(8.0, 18.0) * (1.0 if stance_name == "side_left" else -1.0)
+        _mul_euler("spine04", lean * 0.5, twist * 0.5, rng.uniform(-4, 4))
+        _mul_euler("spine03", lean * 0.5, twist * 0.5, 0.0)
+        _mul_euler("neck01", rng.uniform(-6, 8), rng.uniform(-12, 12), 0.0)
+
+    else:
+        # Narrow casual stance (feet closer together)
+        _mul_euler("upperleg01.L", rng.uniform(-6, 6), rng.uniform(-4, 10), rng.uniform(-5, 1))
+        _mul_euler("upperleg01.R", rng.uniform(-6, 6), rng.uniform(-10, 4), rng.uniform(-1, 5))
+        lean = rng.uniform(4.0, 16.0)
+        _mul_euler("spine04", lean * 0.5, rng.uniform(-8, 8), 0.0)
+        _mul_euler("spine03", lean * 0.5, rng.uniform(-6, 6), 0.0)
+
+    # --- Natural Left Arm Variation (no awkward floating phone unless explicitly enabled) ---
+    if holding_phone:
         _mul_euler("upperarm01.L", rng.uniform(8, 18), rng.uniform(-8, 4), rng.uniform(-8, 4))
         _mul_euler("lowerarm01.L", rng.uniform(50, 70), 0.0, 0.0)
         _mul_euler("lowerarm02.L", 0.0, rng.uniform(55, 75), 0.0)
-        _mul_euler("wrist.L", rng.uniform(-8, 8), rng.uniform(-10, 10), 0.0)
         for fi in (2, 3, 4, 5):
             _mul_euler(f"finger{fi}-1.L", 26.0, 0.0, 0.0)
             _mul_euler(f"finger{fi}-2.L", 40.0, 0.0, 0.0)
-    elif stance_name == "relaxed_down":
-        _mul_euler("upperarm01.L", rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(-6, 6))
-        _mul_euler("lowerarm01.L", rng.uniform(-8, 10), 0.0, 0.0)
-    elif stance_name == "forward_ready":
-        _mul_euler("upperarm01.L", rng.uniform(-16, -6), rng.uniform(-4, 6), rng.uniform(-10, -2))
-        _mul_euler("lowerarm01.L", rng.uniform(-24, -10), 0.0, 0.0)
-    elif stance_name == "casual_side":
-        _mul_euler("upperarm01.L", rng.uniform(4, 12), rng.uniform(-6, 4), rng.uniform(4, 12))
-        _mul_euler("lowerarm01.L", rng.uniform(-14, -4), 0.0, 0.0)
-    elif stance_name == "weight_left":
-        _mul_euler("spine02", 2.0, -4.0, 4.0)
-        _mul_euler("upperarm01.L", rng.uniform(-10, 4), rng.uniform(-5, 5), rng.uniform(-4, 8))
-        _mul_euler("lowerarm01.L", rng.uniform(-18, -4), 0.0, 0.0)
+    else:
+        l_arm_mode = rng.choice(["down_side", "back_hip", "relaxed_bent", "slightly_out"])
+        if l_arm_mode == "down_side":
+            _mul_euler("upperarm01.L", rng.uniform(-10, 8), rng.uniform(-6, 6), rng.uniform(-6, 10))
+            _mul_euler("lowerarm01.L", rng.uniform(4, 18), 0.0, 0.0)
+        elif l_arm_mode == "back_hip":
+            _mul_euler("upperarm01.L", rng.uniform(-22, -8), rng.uniform(-8, 4), rng.uniform(6, 16))
+            _mul_euler("lowerarm01.L", rng.uniform(18, 36), 0.0, 0.0)
+        elif l_arm_mode == "relaxed_bent":
+            _mul_euler("upperarm01.L", rng.uniform(4, 14), rng.uniform(-8, 6), rng.uniform(-4, 8))
+            _mul_euler("lowerarm01.L", rng.uniform(22, 42), 0.0, 0.0)
+        else:
+            _mul_euler("upperarm01.L", rng.uniform(-6, 10), rng.uniform(-6, 6), rng.uniform(10, 22))
+            _mul_euler("lowerarm01.L", rng.uniform(6, 20), 0.0, 0.0)
 
-    return q_out, {"stance": stance_name, "dx_m": round(dx, 3), "dy_m": round(dy, 3), "dyaw_deg": round(math.degrees(dyaw), 1)}
+    return q_out, {"stance": stance_name, "dx_m": round(dx, 3), "dy_m": round(dy, 3), "dyaw_deg": round(dyaw_deg, 1)}
 
 
 # ---------------------------------------------------------------------------
