@@ -880,8 +880,8 @@ def _ensure_store_corner_props(floor_z):
     return props
 
 
-def randomize_store_environment(rng):
-    """Per-frame store floor style (8 rich PBR presets), dramatic day/night/cool/warm lighting & visible FOV props."""
+def randomize_store_environment(rng, enable_props=False):
+    """Per-frame clean 3D floor & realistic lighting (no fake CG clutter props by default)."""
     floor_choices = [
         "tile_light", "tile_warm_mall", "wood_store", "terrazzo_store",
         "dirty_concrete", "green_epoxy", "outdoor_brick", "tile_warning_tape",
@@ -890,85 +890,42 @@ def randomize_store_environment(rng):
     floor, cl = build_convenience_store_box(floor_style=style)
     lighting_mode = rng.choices(
         ["night_dark", "warm_convenience", "cool_supermarket", "backlit_daylight"],
-        weights=[0.30, 0.30, 0.20, 0.20], k=1,
+        weights=[0.25, 0.35, 0.25, 0.15], k=1,
     )[0]
     hdri_mult = 1.0
     if cl and cl.type == "LIGHT":
         if lighting_mode == "night_dark":
-            # Genuinely dark nighttime exterior -> dramatic bright spill light from inside open fridge!
-            cl.data.energy = rng.uniform(2.0, 7.5)
-            hdri_mult = rng.uniform(0.04, 0.12)
-            cl.data.color = (1.0, 0.78, 0.56)
+            cl.data.energy = rng.uniform(3.0, 9.0)
+            hdri_mult = rng.uniform(0.06, 0.15)
+            cl.data.color = (1.0, 0.80, 0.60)
         elif lighting_mode == "cool_supermarket":
-            cl.data.energy = rng.uniform(75.0, 115.0)
-            hdri_mult = rng.uniform(0.95, 1.25)
-            cl.data.color = (0.90, 0.96, 1.0)
+            cl.data.energy = rng.uniform(70.0, 105.0)
+            hdri_mult = rng.uniform(0.90, 1.20)
+            cl.data.color = (0.92, 0.96, 1.0)
         elif lighting_mode == "backlit_daylight":
-            cl.data.energy = rng.uniform(110.0, 155.0)
-            hdri_mult = rng.uniform(1.25, 1.65)
-            cl.data.color = (1.0, 0.96, 0.88)
+            cl.data.energy = rng.uniform(95.0, 135.0)
+            hdri_mult = rng.uniform(1.10, 1.45)
+            cl.data.color = (1.0, 0.96, 0.90)
         else:
-            cl.data.energy = rng.uniform(42.0, 76.0)
+            cl.data.energy = rng.uniform(45.0, 75.0)
             hdri_mult = rng.uniform(0.65, 0.95)
             warm_t = rng.uniform(0.0, 0.7)
-            cl.data.color = (1.0, 0.80 + 0.12 * warm_t, 0.60 + 0.20 * warm_t)
+            cl.data.color = (1.0, 0.82 + 0.12 * warm_t, 0.64 + 0.20 * warm_t)
 
-    # Randomly show realistic exterior props INSIDE the camera's visible top-right/foreground floor!
-    props = _ensure_store_corner_props(floor.location.z)
-    shown_props = []
-
-    # Floor mat under/near customer feet (~35% prob)
-    fm = props.get("floor_mat")
-    if fm:
-        show_mat = (rng.random() < 0.38) and (style != "tile_warning_tape")
-        fm.hide_render = not show_mat
-        fm.hide_viewport = not show_mat
-        if show_mat:
-            fm.location.x = rng.uniform(-0.22, 0.02)
-            fm.location.y = rng.uniform(-0.92, -0.78)
-            fm.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.08, 0.08)), "XYZ")
-            shown_props.append("floor_mat")
-
-    # Pick at most 1 prop per disjoint spatial slot so props NEVER overlap or clip into each other!
-    for k in ("stool", "trash_bin", "crate"):
-        if k in props:
-            props[k].hide_render = True
-            props[k].hide_viewport = True
-
-    stool_colors = [(0.44, 0.10, 0.10), (0.10, 0.20, 0.40), (0.46, 0.42, 0.35), (0.14, 0.30, 0.20)]
-    # Slot A (mid-right open floor): either stool OR trash_bin OR empty
-    slot_a = rng.choices(["stool", "trash_bin", None], weights=[0.35, 0.25, 0.40], k=1)[0]
-    if slot_a and slot_a in props:
-        o = props[slot_a]
-        o.hide_render = False
-        o.hide_viewport = False
-        o.location.x = rng.uniform(-1.05, -0.82)
-        o.location.y = rng.uniform(-0.82, -0.58)
-        o.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.7, 0.7)), "XYZ")
-        if slot_a == "stool":
-            m_st = bpy.data.materials.get("Mat_Store_PlasticStool")
-            if m_st and m_st.use_nodes:
-                bsdf_s = next((n for n in m_st.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-                if bsdf_s:
-                    bsdf_s.inputs["Base Color"].default_value = (*rng.choice(stool_colors), 1.0)
-        shown_props.append(slot_a)
-
-    # Slot B (far top-right corner, >= 0.45m away from Slot A): optional open retail crate
-    if "crate" in props and rng.random() < 0.32:
-        o = props["crate"]
-        o.hide_render = False
-        o.hide_viewport = False
-        o.location.x = rng.uniform(-1.42, -1.24)
-        o.location.y = rng.uniform(-1.26, -1.06)
-        o.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.5, 0.5)), "XYZ")
-        shown_props.append("crate")
+    # Ensure any previously built exterior clutter props stay strictly hidden when enable_props=False
+    for nm in ("Store_Prop_PlasticStool", "Store_Prop_FloorMat", "Store_Prop_TrashBin", "Store_Prop_Crate",
+               "Store_Prop_Stool", "Store_Prop_SideTable"):
+        obj = bpy.data.objects.get(nm)
+        if obj is not None:
+            obj.hide_render = True
+            obj.hide_viewport = True
 
     return {
         "floor_style": style,
         "lighting_mode": lighting_mode,
         "hdri_mult": round(hdri_mult, 2),
         "store_light_energy": round(cl.data.energy, 1) if cl else None,
-        "corner_props": shown_props,
+        "corner_props": [],
     }
 
 
@@ -1565,44 +1522,40 @@ def ground_rig_shoes_to_floor(rig, floor_z):
 
 
 def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng, holding_phone=False):
-    """Randomize full customer body posture (6 distinct stances: side-turns, forward lean head-in,
-    crouch/knee-bend, stride step, wide/narrow legs, varied standing positions & natural left arm).
+    """Randomize natural, anatomically comfortable customer standing postures modeled directly on
+    real unmanned-fridge CCTV reference photos (pose/):
+      - upright_front      : natural upright facing open right door, straight relaxed legs
+      - upright_side_left  : clean 12-26 deg left side-angle stance, straight legs
+      - upright_side_right : clean 12-24 deg right side-angle stance, subtle step
+      - gentle_lean_in     : standing slightly closer with gentle 10-17 deg forward torso lean
+                             (shoulders & hair edge naturally enter frame without hunching/clipping)
 
-    Called BEFORE right-arm 2-Bone IK + ref_wrist_mat lock so the right hand grasp stays 100% exact!
+    Strictly avoids unnatural spinal corkscrews, extreme crouches, or torso-arm self-clipping!
     """
     from mathutils import Quaternion
 
     stance_name = rng.choices(
-        ["side_left", "side_right", "lean_head_in", "crouch_bend", "stride_step", "narrow_casual"],
-        weights=[0.20, 0.20, 0.22, 0.14, 0.14, 0.10],
+        ["upright_front", "upright_side_left", "upright_side_right", "gentle_lean_in"],
+        weights=[0.30, 0.25, 0.20, 0.25],
         k=1,
     )[0]
 
-    # Standing position & body yaw strongly differentiated per archetype (kept within camera FOV & arm reach!)
-    if stance_name == "side_left":
-        dx = rng.uniform(-0.12, 0.02)
-        dy = rng.uniform(-0.06, 0.04)
-        dyaw_deg = rng.uniform(-34.0, -16.0)
-    elif stance_name == "side_right":
-        dx = rng.uniform(0.0, 0.14)
-        dy = rng.uniform(-0.05, 0.05)
-        dyaw_deg = rng.uniform(16.0, 32.0)
-    elif stance_name == "lean_head_in":
-        dx = rng.uniform(-0.08, 0.10)
-        dy = rng.uniform(0.0, 0.07)
-        dyaw_deg = rng.uniform(-22.0, 22.0)
-    elif stance_name == "crouch_bend":
-        dx = rng.uniform(-0.08, 0.10)
-        dy = rng.uniform(-0.05, 0.05)
-        dyaw_deg = rng.uniform(-26.0, 20.0)
-    elif stance_name == "stride_step":
-        dx = rng.uniform(-0.10, 0.12)
-        dy = rng.uniform(-0.06, 0.05)
-        dyaw_deg = rng.uniform(-28.0, 26.0)
-    else:
-        dx = rng.uniform(-0.08, 0.10)
-        dy = rng.uniform(-0.06, 0.04)
-        dyaw_deg = rng.uniform(-22.0, 22.0)
+    if stance_name == "upright_front":
+        dx = rng.uniform(-0.07, 0.08)
+        dy = rng.uniform(-0.05, 0.02)
+        dyaw_deg = rng.uniform(-10.0, 10.0)
+    elif stance_name == "upright_side_left":
+        dx = rng.uniform(-0.08, 0.02)
+        dy = rng.uniform(-0.04, 0.02)
+        dyaw_deg = rng.uniform(-26.0, -12.0)
+    elif stance_name == "upright_side_right":
+        dx = rng.uniform(0.0, 0.08)
+        dy = rng.uniform(-0.03, 0.03)
+        dyaw_deg = rng.uniform(12.0, 24.0)
+    else:  # gentle_lean_in
+        dx = rng.uniform(-0.06, 0.07)
+        dy = rng.uniform(0.01, 0.06)
+        dyaw_deg = rng.uniform(-16.0, 16.0)
 
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
@@ -1617,93 +1570,66 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
             qn = (q0 @ dq).normalized()
             q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
 
-    # --- Full-body Spine + Leg Variation ---
-    # Note MPFB default rig axes:
-    #   spine05..01: +X bends torso FORWARD toward cabinet; +/-Y twists torso
-    #   upperleg01: -X swings thigh FORWARD (hip flex), +X swings BACK; +/-Z abducts/adducts; +/-Y turns foot out/in
-    #   lowerleg01: +X bends knee BACKWARD (knee flex)
-    if stance_name == "lean_head_in":
-        # Deep forward lean so shoulders, back of head & hair visibly enter top of camera frame!
-        bend = rng.uniform(22.0, 35.0)
-        _mul_euler("spine05", bend * 0.30, rng.uniform(-6, 6), rng.uniform(-4, 4))
-        _mul_euler("spine04", bend * 0.28, rng.uniform(-5, 5), 0.0)
-        _mul_euler("spine03", bend * 0.24, rng.uniform(-4, 4), 0.0)
-        _mul_euler("spine02", bend * 0.18, 0.0, 0.0)
-        _mul_euler("neck01", rng.uniform(-12, 6), rng.uniform(-10, 10), 0.0)
-        # Slight symmetric knee bend for natural leaning balance
-        kn = rng.uniform(10.0, 20.0)
-        for side, sgn in (("L", 1.0), ("R", -1.0)):
-            _mul_euler(f"upperleg01.{side}", -kn * 0.55, sgn * rng.uniform(4, 14), sgn * rng.uniform(4, 10))
-            _mul_euler(f"lowerleg01.{side}", kn, 0.0, 0.0)
-            _mul_euler(f"foot.{side}", -kn * 0.45, 0.0, 0.0)
-
-    elif stance_name == "crouch_bend":
-        # Noticeable knee-bend / semi-squat stance for lower-shelf reaching
-        kn = rng.uniform(36.0, 56.0)
-        bend = rng.uniform(18.0, 32.0)
-        for side, sgn in (("L", 1.0), ("R", -1.0)):
-            _mul_euler(f"upperleg01.{side}", -kn * 0.58, sgn * rng.uniform(6, 16), sgn * rng.uniform(6, 12))
-            _mul_euler(f"lowerleg01.{side}", kn, 0.0, 0.0)
-            _mul_euler(f"foot.{side}", -kn * 0.42, 0.0, 0.0)
-        _mul_euler("spine05", bend * 0.35, rng.uniform(-6, 6), 0.0)
-        _mul_euler("spine04", bend * 0.35, 0.0, 0.0)
+    # Anatomically natural, relaxed upright/gently-leaning spine & legs (no twisted squats!)
+    if stance_name == "gentle_lean_in":
+        bend = rng.uniform(10.0, 17.0)
+        _mul_euler("spine05", bend * 0.35, rng.uniform(-4, 4), 0.0)
+        _mul_euler("spine04", bend * 0.35, rng.uniform(-3, 3), 0.0)
         _mul_euler("spine03", bend * 0.30, 0.0, 0.0)
+        _mul_euler("neck01", rng.uniform(-6, 4), rng.uniform(-6, 6), 0.0)
+        # Straight/barely-relaxed knees (3-7 deg) + natural foot width
+        ab = rng.uniform(2.0, 7.0)
+        _mul_euler("upperleg01.L", rng.uniform(-4, 2), rng.uniform(2, 10), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-4, 2), rng.uniform(-10, -2), -ab)
+        _mul_euler("lowerleg01.L", rng.uniform(3, 7), 0.0, 0.0)
+        _mul_euler("lowerleg01.R", rng.uniform(3, 7), 0.0, 0.0)
 
-    elif stance_name == "stride_step":
-        # Distinct front-back split step (randomly left-foot forward OR right-foot forward)
-        flip = rng.choice([-1.0, 1.0])
-        step = rng.uniform(14.0, 24.0)
-        _mul_euler("upperleg01.L", -step * flip, rng.uniform(2, 14), rng.uniform(2, 7))
-        _mul_euler("lowerleg01.L", max(0.0, step * 0.65 * flip) + 6.0, 0.0, 0.0)
-        _mul_euler("upperleg01.R", step * flip, rng.uniform(-14, -2), rng.uniform(-7, -2))
-        _mul_euler("lowerleg01.R", max(0.0, -step * 0.65 * flip) + 6.0, 0.0, 0.0)
-        lean = rng.uniform(8.0, 20.0)
-        _mul_euler("spine04", lean * 0.5, rng.uniform(-8, 8), rng.uniform(-4, 4))
-        _mul_euler("spine03", lean * 0.5, 0.0, 0.0)
+    elif stance_name == "upright_side_left":
+        lean = rng.uniform(3.0, 9.0)
+        _mul_euler("spine04", lean * 0.5, rng.uniform(3, 8), 0.0)
+        _mul_euler("spine03", lean * 0.5, rng.uniform(2, 6), 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 5), rng.uniform(-8, 4), 0.0)
+        ab = rng.uniform(2.0, 8.0)
+        _mul_euler("upperleg01.L", rng.uniform(-5, 3), rng.uniform(3, 12), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-3, 5), rng.uniform(-12, -3), -ab)
 
-    elif stance_name in ("side_left", "side_right"):
-        # Wide relaxed side stance with clear foot turn-out & torso twist
-        ab = rng.uniform(6.0, 14.0)
-        _mul_euler("upperleg01.L", rng.uniform(-8, 6), rng.uniform(4, 18), ab)
-        _mul_euler("upperleg01.R", rng.uniform(-6, 10), rng.uniform(-18, -4), -ab)
-        _mul_euler("lowerleg01.L", rng.uniform(4, 12), 0.0, 0.0)
-        _mul_euler("lowerleg01.R", rng.uniform(4, 12), 0.0, 0.0)
-        lean = rng.uniform(8.0, 22.0)
-        twist = rng.uniform(8.0, 18.0) * (1.0 if stance_name == "side_left" else -1.0)
-        _mul_euler("spine04", lean * 0.5, twist * 0.5, rng.uniform(-4, 4))
-        _mul_euler("spine03", lean * 0.5, twist * 0.5, 0.0)
-        _mul_euler("neck01", rng.uniform(-6, 8), rng.uniform(-12, 12), 0.0)
+    elif stance_name == "upright_side_right":
+        lean = rng.uniform(3.0, 9.0)
+        _mul_euler("spine04", lean * 0.5, rng.uniform(-8, -3), 0.0)
+        _mul_euler("spine03", lean * 0.5, rng.uniform(-6, -2), 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 5), rng.uniform(-4, 8), 0.0)
+        # Subtle natural half-step (small symmetric shift so both soles sit flat)
+        step = rng.uniform(5.0, 10.0)
+        _mul_euler("upperleg01.L", -step, rng.uniform(2, 10), rng.uniform(2, 6))
+        _mul_euler("lowerleg01.L", step * 0.5, 0.0, 0.0)
+        _mul_euler("upperleg01.R", step * 0.8, rng.uniform(-10, -2), rng.uniform(-6, -2))
+        _mul_euler("lowerleg01.R", 4.0, 0.0, 0.0)
 
-    else:
-        # Narrow casual stance (feet closer together)
-        _mul_euler("upperleg01.L", rng.uniform(-6, 6), rng.uniform(-4, 10), rng.uniform(-5, 1))
-        _mul_euler("upperleg01.R", rng.uniform(-6, 6), rng.uniform(-10, 4), rng.uniform(-1, 5))
-        lean = rng.uniform(4.0, 16.0)
-        _mul_euler("spine04", lean * 0.5, rng.uniform(-8, 8), 0.0)
-        _mul_euler("spine03", lean * 0.5, rng.uniform(-6, 6), 0.0)
+    else:  # upright_front
+        lean = rng.uniform(2.0, 8.0)
+        _mul_euler("spine04", lean * 0.5, rng.uniform(-4, 4), 0.0)
+        _mul_euler("spine03", lean * 0.5, rng.uniform(-4, 4), 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 4), rng.uniform(-6, 6), 0.0)
+        ab = rng.uniform(-2.0, 7.0)
+        _mul_euler("upperleg01.L", rng.uniform(-4, 4), rng.uniform(2, 10), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-4, 4), rng.uniform(-10, -2), -ab)
 
-    # --- Natural Left Arm Variation (no awkward floating phone unless explicitly enabled) ---
+    # Relaxed, natural left arm strictly outside hip/thigh (zero self-clipping!)
     if holding_phone:
-        _mul_euler("upperarm01.L", rng.uniform(8, 18), rng.uniform(-8, 4), rng.uniform(-8, 4))
-        _mul_euler("lowerarm01.L", rng.uniform(50, 70), 0.0, 0.0)
-        _mul_euler("lowerarm02.L", 0.0, rng.uniform(55, 75), 0.0)
-        for fi in (2, 3, 4, 5):
-            _mul_euler(f"finger{fi}-1.L", 26.0, 0.0, 0.0)
-            _mul_euler(f"finger{fi}-2.L", 40.0, 0.0, 0.0)
+        _mul_euler("upperarm01.L", rng.uniform(8, 16), rng.uniform(-6, 4), rng.uniform(-6, 4))
+        _mul_euler("lowerarm01.L", rng.uniform(48, 65), 0.0, 0.0)
+        _mul_euler("lowerarm02.L", 0.0, rng.uniform(50, 70), 0.0)
     else:
-        l_arm_mode = rng.choice(["down_side", "back_hip", "relaxed_bent", "slightly_out"])
-        if l_arm_mode == "down_side":
-            _mul_euler("upperarm01.L", rng.uniform(-10, 8), rng.uniform(-6, 6), rng.uniform(-6, 10))
-            _mul_euler("lowerarm01.L", rng.uniform(4, 18), 0.0, 0.0)
-        elif l_arm_mode == "back_hip":
-            _mul_euler("upperarm01.L", rng.uniform(-22, -8), rng.uniform(-8, 4), rng.uniform(6, 16))
-            _mul_euler("lowerarm01.L", rng.uniform(18, 36), 0.0, 0.0)
-        elif l_arm_mode == "relaxed_bent":
-            _mul_euler("upperarm01.L", rng.uniform(4, 14), rng.uniform(-8, 6), rng.uniform(-4, 8))
-            _mul_euler("lowerarm01.L", rng.uniform(22, 42), 0.0, 0.0)
+        l_arm_mode = rng.choice(["down_relaxed", "slight_bend", "slight_out"])
+        if l_arm_mode == "down_relaxed":
+            _mul_euler("upperarm01.L", rng.uniform(-6, 6), rng.uniform(-4, 4), rng.uniform(2, 10))
+            _mul_euler("lowerarm01.L", rng.uniform(4, 14), 0.0, 0.0)
+        elif l_arm_mode == "slight_bend":
+            _mul_euler("upperarm01.L", rng.uniform(2, 10), rng.uniform(-4, 4), rng.uniform(4, 12))
+            _mul_euler("lowerarm01.L", rng.uniform(14, 28), 0.0, 0.0)
         else:
-            _mul_euler("upperarm01.L", rng.uniform(-6, 10), rng.uniform(-6, 6), rng.uniform(10, 22))
-            _mul_euler("lowerarm01.L", rng.uniform(6, 20), 0.0, 0.0)
+            _mul_euler("upperarm01.L", rng.uniform(-4, 8), rng.uniform(-4, 4), rng.uniform(8, 16))
+            _mul_euler("lowerarm01.L", rng.uniform(4, 16), 0.0, 0.0)
 
     return q_out, {"stance": stance_name, "dx_m": round(dx, 3), "dy_m": round(dy, 3), "dyaw_deg": round(dyaw_deg, 1)}
 

@@ -51,9 +51,9 @@ SUBSURF_RENDER = int(ARGS.get("subsurf_render", 2 if ENGINE == "CYCLES" else 1))
 STORE_BOX_ENABLED = bool(ARGS.get("store_box", True))
 GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
 PHASE2_CHAR_REALISM = bool(ARGS.get("phase2_char_realism", True))
-WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.45))
+WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.35))
 PHONE_PROB = float(ARGS.get("phone_prob", 0.0))
-WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.25))
+WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
 PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))
@@ -61,23 +61,22 @@ MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.25 if ENGINE == "CYCLES"
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
 
-# Hand/arm micro-jitter & 3D IK trajectory randomization
-FINGER_JITTER = float(ARGS.get("finger_jitter", 1.2))
-THUMB_JITTER = float(ARGS.get("thumb_jitter", 0.8))
-TWIST_RANGE = float(ARGS.get("twist_range", 55.0))
+# Hand/arm micro-jitter & 3D IK trajectory randomization (anatomically comfortable limits, zero sleeve/wrist twist!)
+FINGER_JITTER = float(ARGS.get("finger_jitter", 0.7))
+THUMB_JITTER = float(ARGS.get("thumb_jitter", 0.4))
+TWIST_RANGE = float(ARGS.get("twist_range", 38.0))
 IK_TRAJ_ENABLED = bool(ARGS.get("ik_trajectory", True))
-# 3D doorway envelope + wide rigid wrist/forearm angles (hand + held item rotate rigidly together -> 0 penetration,
-# while BVHTree clearance guard automatically rejects any angle/position that clips doors, frames, or shelves!)
+# Natural doorway reach envelope & comfortable wrist angles grounded in real pose/ CCTV footage
 IK_BOX = ARGS.get("ik_box", {
-    "dx": [-0.14, 0.20],
-    "dy": [-0.15, 0.12],
-    "dz": [-0.32, 0.30],
-    "roll_deg": [-48.0, 48.0],
-    "ext_deg": [-32.0, 38.0],
-    "ulnar_deg": [-20.0, 20.0],
+    "dx": [-0.11, 0.15],
+    "dy": [-0.08, 0.11],
+    "dz": [-0.24, 0.24],
+    "roll_deg": [-26.0, 26.0],
+    "ext_deg": [-16.0, 18.0],
+    "ulnar_deg": [-10.0, 10.0],
 })
 CLEAR_CHECK_ENABLED = bool(ARGS.get("clear_check", True))
-MAX_IK_RETRIES = int(ARGS.get("max_ik_retries", 36))
+MAX_IK_RETRIES = int(ARGS.get("max_ik_retries", 40))
 
 # Domain randomization toggles
 EMPTY_HAND_RATIO = float(ARGS.get("empty_hand_ratio", 0.12))
@@ -394,10 +393,10 @@ def check_held_pose_clear(obj, cam, clearance_m=0.012, frustum_margin=0.02):
 
 
 def check_hand_clear(rig, clearance_m=0.015):
-    """Verify empty reaching hand (wrist + finger tips) stays clear of cabinet doors/frames."""
+    """Verify right forearm/wrist/fingertips stay strictly clear of cabinet doors/frames/shelves."""
     if not CLEAR_CHECK_ENABLED:
         return True, "disabled"
-    probe_bones = ("wrist.R", "finger1-3.R", "finger2-3.R", "finger3-3.R", "finger4-3.R", "finger5-3.R")
+    probe_bones = ("lowerarm02.R", "wrist.R", "finger1-3.R", "finger2-3.R", "finger3-3.R", "finger4-3.R", "finger5-3.R")
     pts = []
     for bn in probe_bones:
         pb = rig.pose.bones.get(bn)
@@ -409,6 +408,53 @@ def check_hand_clear(rig, clearance_m=0.015):
             loc, _n, _i, dist = bvh.find_nearest(pt, clearance_m)
             if loc is not None and dist < clearance_m:
                 return False, f"hand_near:{nm}"
+    return True, "ok"
+
+
+def _point_to_seg_dist(p, a, b):
+    ab = b - a
+    denom = ab.dot(ab)
+    if denom < 1e-8:
+        return (p - a).length
+    t = max(0.0, min(1.0, (p - a).dot(ab) / denom))
+    return (p - (a + ab * t)).length
+
+
+def check_body_self_clear(rig, obj, wt_desired, w_actual):
+    """Prevent arm-into-torso, product-into-chest/thigh/left-arm clipping & over-stretched IK."""
+    if not CLEAR_CHECK_ENABLED:
+        return True, "disabled"
+    # 1) Reject over-stretched / unreachable IK targets (>2.5cm error)
+    if (w_actual - wt_desired).length > 0.025:
+        return False, "ik_unreachable"
+
+    # 2) Right wrist must stay clearly in front of right shoulder toward cabinet (+Y)
+    sh_pb = rig.pose.bones.get("upperarm01.R")
+    if sh_pb is not None:
+        sh_w = rig.matrix_world @ sh_pb.head
+        if w_actual.y < sh_w.y + 0.13:
+            return False, "wrist_behind_shoulder"
+
+    # 3) Check held product bbox sample points against torso, head, legs & left arm capsules
+    _corners, sample_pts = _bbox_sample_points_world(obj)
+    capsules = [
+        ("spine05", "spine01", 0.155),
+        ("spine01", "head", 0.145),
+        ("upperleg01.L", "lowerleg01.L", 0.105),
+        ("upperleg01.R", "lowerleg01.R", 0.105),
+        ("upperarm01.L", "lowerarm01.L", 0.085),
+        ("lowerarm01.L", "wrist.L", 0.075),
+    ]
+    segs = []
+    for b0, b1, rad in capsules:
+        pb0 = rig.pose.bones.get(b0)
+        pb1 = rig.pose.bones.get(b1)
+        if pb0 is not None and pb1 is not None:
+            segs.append((rig.matrix_world @ pb0.head, rig.matrix_world @ pb1.tail, rad, f"{b0}-{b1}"))
+    for pt in sample_pts:
+        for a, b, rad, nm in segs:
+            if _point_to_seg_dist(pt, a, b) < rad:
+                return False, f"self_clip:{nm}"
     return True, "ok"
 
 
@@ -646,53 +692,70 @@ def randomize_camera(rng):
     return {"dt_m": [round(x, 4) for x in dt], "rot_deg": [round(math.degrees(x), 2) for x in dr.to_euler()]}
 
 
-def sample_ik_wrist_target(rng, attempt=0, stance_name=""):
+def _sku_packaging_group(sku):
+    if sku in ("康师傅桶面",):
+        return "bucket"
+    if sku in ("魔法士",):
+        return "pouch"
+    if sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓", "奥利奥原味", "奥利奥草莓"):
+        return "box"
+    if sku in ("银鹭八宝粥", "CoCo罐"):
+        return "can"
+    return "bottle"
+
+
+def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku=""):
     bx = IK_BOX
-    # Progressively pull toward safe open-doorway center only if many retries clip cabinet bezel/frame
-    if attempt >= MAX_IK_RETRIES - 3:
+    pkg = _sku_packaging_group(sku) if sku else "bottle"
+    # Packaging-specific comfortable wrist angle limits matching real pose/ CCTV footage
+    ang_lim = {
+        "bottle": (26.0, (-16.0, 18.0), 10.0),
+        "can":    (22.0, (-14.0, 16.0), 10.0),
+        "box":    (18.0, (-12.0, 14.0),  8.0),
+        "bucket": (14.0, (-10.0, 10.0),  8.0),
+        "pouch":  (20.0, (-12.0, 14.0),  8.0),
+    }[pkg]
+    r_lim, (e_lo, e_hi), u_lim = ang_lim
+
+    if attempt >= MAX_IK_RETRIES - 4:
         dx = rng.uniform(-0.04, 0.06)
-        dy = rng.uniform(-0.07, 0.0)
-        dz = rng.uniform(-0.10, 0.10)
-        roll_d = rng.uniform(-16.0, 16.0)
-        ext_d = rng.uniform(-12.0, 14.0)
-        uln_d = rng.uniform(-8.0, 8.0)
-    elif attempt >= 16:
-        shrink = max(0.30, 1.0 - (attempt - 15) * 0.06)
+        dy = rng.uniform(-0.04, 0.04)
+        dz = rng.uniform(-0.08, 0.10)
+        roll_d = rng.uniform(-10.0, 10.0)
+        ext_d = rng.uniform(-8.0, 8.0)
+        uln_d = rng.uniform(-6.0, 6.0)
+    elif attempt >= 18:
+        shrink = max(0.35, 1.0 - (attempt - 17) * 0.05)
         dx = 0.02 + rng.uniform(bx["dx"][0] - 0.02, bx["dx"][1] - 0.02) * shrink
-        dy = -0.03 + rng.uniform(bx["dy"][0] + 0.03, bx["dy"][1] + 0.03) * shrink
+        dy = 0.01 + rng.uniform(bx["dy"][0] - 0.01, bx["dy"][1] - 0.01) * shrink
         dz = rng.uniform(bx["dz"][0], bx["dz"][1]) * shrink
-        roll_d = rng.uniform(bx["roll_deg"][0], bx["roll_deg"][1]) * shrink
-        ext_d = rng.uniform(bx["ext_deg"][0], bx["ext_deg"][1]) * shrink
-        uln_d = rng.uniform(bx["ulnar_deg"][0], bx["ulnar_deg"][1]) * shrink
+        roll_d = rng.uniform(-r_lim, r_lim) * shrink
+        ext_d = rng.uniform(e_lo, e_hi) * shrink
+        uln_d = rng.uniform(-u_lim, u_lim) * shrink
     else:
-        # 4 distinct real-world reach zones (close-up exit / mid pull-out / low reach / lateral pull)
-        if stance_name == "crouch_bend":
-            zone = rng.choices(["low_reach", "mid_pullout"], weights=[0.70, 0.30], k=1)[0]
+        # Realistic reach zones matching real pose/ footage (natural pull-out, close-up exit, lower-shelf reach)
+        if pkg == "bucket":
+            zone = rng.choices(["mid_pullout", "closeup_exit"], weights=[0.75, 0.25], k=1)[0]
+        elif pkg == "bottle":
+            zone = rng.choices(["mid_pullout", "closeup_exit", "low_reach"], weights=[0.50, 0.28, 0.22], k=1)[0]
         else:
-            zone = rng.choices(
-                ["closeup_exit", "mid_pullout", "low_reach", "far_side_pull"],
-                weights=[0.24, 0.36, 0.22, 0.18],
-                k=1,
-            )[0]
+            zone = rng.choices(["mid_pullout", "closeup_exit", "low_reach"], weights=[0.55, 0.22, 0.23], k=1)[0]
+
         if zone == "closeup_exit":
-            dx = rng.uniform(-0.10, 0.16)
-            dy = rng.uniform(-0.15, 0.02)
-            dz = rng.uniform(0.14, bx["dz"][1])
+            dx = rng.uniform(-0.08, 0.14)
+            dy = rng.uniform(-0.06, 0.06)
+            dz = rng.uniform(0.10, bx["dz"][1])
         elif zone == "low_reach":
-            dx = rng.uniform(-0.10, 0.14)
-            dy = rng.uniform(-0.08, bx["dy"][1])
-            dz = rng.uniform(bx["dz"][0], -0.12)
-        elif zone == "far_side_pull":
-            dx = rng.uniform(0.06, bx["dx"][1])
-            dy = rng.uniform(bx["dy"][0], -0.02)
-            dz = rng.uniform(-0.14, 0.20)
+            dx = rng.uniform(-0.08, 0.12)
+            dy = rng.uniform(-0.02, bx["dy"][1])
+            dz = rng.uniform(bx["dz"][0], -0.08)
         else:
             dx = rng.uniform(bx["dx"][0], bx["dx"][1])
             dy = rng.uniform(bx["dy"][0], bx["dy"][1])
-            dz = rng.uniform(-0.16, 0.16)
-        roll_d = rng.uniform(bx["roll_deg"][0], bx["roll_deg"][1])
-        ext_d = rng.uniform(bx["ext_deg"][0], bx["ext_deg"][1])
-        uln_d = rng.uniform(bx["ulnar_deg"][0], bx["ulnar_deg"][1])
+            dz = rng.uniform(-0.14, 0.14)
+        roll_d = rng.uniform(-r_lim, r_lim)
+        ext_d = rng.uniform(e_lo, e_hi)
+        uln_d = rng.uniform(-u_lim, u_lim)
     target = WRIST_BASE_POS + Vector((dx, dy, dz))
     return target, roll_d, ext_d, uln_d
 
@@ -890,7 +953,7 @@ def main():
         for _att in range(max_tries):
             C.apply_pose(rig, q_jit)
             if IK_TRAJ_ENABLED:
-                wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(rng, attempt=_att, stance_name=stance_rec.get("stance", ""))
+                wt, roll_d, ext_d, uln_d = sample_ik_wrist_target(rng, attempt=_att, stance_name=stance_rec.get("stance", ""), sku=sku)
                 w_actual = C.solve_arm_ik_to_wrist(
                     rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d
                 )
@@ -903,6 +966,10 @@ def main():
             bpy.context.view_layer.update()
 
             clear_ok, clear_reason = check_held_pose_clear(obj, main_cam)
+            if clear_ok:
+                clear_ok, clear_reason = check_hand_clear(rig, clearance_m=0.012)
+            if clear_ok:
+                clear_ok, clear_reason = check_body_self_clear(rig, obj, wt, w_actual)
             clear_attempts = _att + 1
             if clear_ok:
                 break
