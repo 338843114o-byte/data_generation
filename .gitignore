@@ -6,3 +6,4 @@ Thumbs.db
 assets/dr_characters/*.blend
 assets/dr_characters/*.blend1
 output_*/
+output_*.log

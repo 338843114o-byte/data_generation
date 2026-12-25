@@ -63,7 +63,7 @@ def parse_args():
         "--scope",
         default="person_and_bg",
         choices=["person_only", "person_and_bg"],
-        help="Editable region: person_only or person_and_bg (products 1..99 always 100% locked!)",
+        help="Editable region: person_only or person_and_bg (products 1..99 always 100%% locked!)",
     )
     ap.add_argument("--server", default="http://127.0.0.1:8188", help="ComfyUI or A1111 server URL")
     ap.add_argument("--workflow", default=DEFAULT_COMFY_WF, help="ComfyUI API workflow JSON path")
@@ -71,6 +71,8 @@ def parse_args():
     ap.add_argument("--controlnet-depth", default="diffusers/controlnet-depth-sdxl-1.0", help="Depth ControlNet model")
     ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
     ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
+    ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors)")
+    ap.add_argument("--lora-scale", type=float, default=0.50, help="LoRA adapter weight (recommended 0.45-0.60)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt")
@@ -433,16 +435,34 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
             cns = [cn_depth, cn_canny]
         else:
             cns = cn_depth
-        pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
-            args.sdxl_model,
-            controlnet=cns,
-            torch_dtype=dtype,
-            use_safetensors=True,
-        )
+        load_kwargs = dict(controlnet=cns, torch_dtype=dtype, use_safetensors=True)
+        if dtype == torch.float16:
+            try:
+                pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
+                    args.sdxl_model, variant="fp16", **load_kwargs
+                )
+            except OSError:
+                pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
+                    args.sdxl_model, **load_kwargs
+                )
+        else:
+            pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
+                args.sdxl_model, **load_kwargs
+            )
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
+        if args.lora_path:
+            if not os.path.exists(args.lora_path):
+                print(f"[WARN] LoRA path not found locally ({args.lora_path}); attempting HuggingFace load...")
+            pipe.load_lora_weights(args.lora_path)
+            if hasattr(pipe, "fuse_lora"):
+                pipe.fuse_lora(lora_scale=float(args.lora_scale))
+            print(f"[Sim2Real] Loaded Real-Cooler LoRA: {args.lora_path} (scale={args.lora_scale})")
         if torch.cuda.is_available():
             pipe.to("cuda")
-            pipe.enable_vae_slicing()
+            if hasattr(pipe, "enable_vae_slicing"):
+                pipe.enable_vae_slicing()
+            elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
+                pipe.vae.enable_slicing()
         _DIFFUSERS_PIPE = pipe
 
     H, W = orig_rgb.shape[:2]

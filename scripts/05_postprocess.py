@@ -23,6 +23,7 @@ def parse_args():
     ap.add_argument("out_dir", nargs="?", default=DEFAULT_OUT, help="Dataset output directory")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Visibility ratio threshold below which held item is flagged heavily occluded")
     ap.add_argument("--isp", action="store_true", help="Also generate realistic camera-ISP degraded images in images_isp/ (exposure/noise/blur/JPEG)")
+    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Probability [0..1] to horizontally mirror image, mask, depth & bboxes (left/right hand & door coverage; note: flips packaging text)")
     ap.add_argument("--keep-raw", action="store_true", help="Keep raw Workbench mask folders for debugging")
     return ap.parse_args()
 
@@ -94,18 +95,31 @@ def main():
     merged_samples = []
     heavily_occluded_count = 0
     empty_count = 0
+    mirrored_count = 0
 
     for s in raw["samples"]:
         i = s["sample_id"]
         is_empty = bool(s.get("is_empty_hand", False)) or (s.get("selected") is None)
         if is_empty:
             empty_count += 1
+        do_mirror = (args.mirror_prob > 0.0 and random.Random(s["seed"] + 54321).random() < args.mirror_prob)
+        if do_mirror:
+            mirrored_count += 1
 
         raw_path = os.path.join(OUT, s["mask_raw"])
         im = np.array(Image.open(raw_path).convert("RGBA"))
         assert im.shape[0] == H and im.shape[1] == W, im.shape
         opaque = im[:, :, 3] > 128
         ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
+        if do_mirror:
+            ids = np.fliplr(ids)
+            rgb_path = os.path.join(OUT, s["rgb"])
+            if os.path.exists(rgb_path):
+                Image.open(rgb_path).transpose(Image.FLIP_LEFT_RIGHT).save(rgb_path)
+            if s.get("depth"):
+                d_path = os.path.join(OUT, s["depth"])
+                if os.path.exists(d_path):
+                    Image.open(d_path).transpose(Image.FLIP_LEFT_RIGHT).save(d_path)
 
         Image.fromarray(ids, mode="L").save(os.path.join(OUT, "masks", f"instance_{i:04d}.png"))
         Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
@@ -118,6 +132,8 @@ def main():
             if os.path.exists(am_path):
                 am_im = np.array(Image.open(am_path).convert("RGBA"))
                 am_mask = (am_im[:, :, 3] > 128) & (am_im[:, :, 0] == s["selected"]["palette_id"])
+                if do_mirror:
+                    am_mask = np.fliplr(am_mask)
                 if am_mask.any():
                     arows, acols = np.where(am_mask)
                     ax0, ax1 = int(acols.min()), int(acols.max())
@@ -214,12 +230,14 @@ def main():
             "sample_id": i,
             "seed": s["seed"],
             "is_empty_hand": is_empty,
+            "is_mirrored": do_mirror,
             "held_visibility_ratio": held_vis_ratio,
         })
 
         s2 = dict(s)
         s2.pop("mask_raw", None)
         s2.pop("mask_amodal_raw", None)
+        s2["is_mirrored"] = do_mirror
         s2["mask_instance"] = f"masks/instance_{i:04d}.png"
         s2["mask_color"] = f"masks/color_{i:04d}.png"
         s2["label_yolo"] = f"labels/yolo_{i:04d}.txt"
@@ -237,6 +255,8 @@ def main():
         "summary": {
             "total_samples": len(merged_samples),
             "empty_hand_negatives": empty_count,
+            "mirrored_samples": mirrored_count,
+            "mirror_prob": args.mirror_prob,
             "heavily_occluded_held": heavily_occluded_count,
             "min_vis_threshold": args.min_vis,
         },

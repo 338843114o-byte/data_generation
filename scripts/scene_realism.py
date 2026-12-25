@@ -35,6 +35,7 @@ def configure_cycles_optix(scene, samples=64, adaptive_threshold=0.02):
         scene.cycles.device = "CPU"
 
     scene.cycles.samples = int(samples)
+    scene.render.use_persistent_data = True
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = float(adaptive_threshold)
     scene.cycles.use_denoising = True
@@ -191,13 +192,13 @@ def rebuild_glass_material(engine="CYCLES", mat_name="透明玻璃", edge_conden
         nt.links.new(edge_mr.outputs["Result"], edge_mul.inputs[0])
         nt.links.new(mist_n.outputs["Fac"], edge_mul.inputs[1])
 
-        # Roughness: 0.015 crystal clear in center -> up to 0.24 misty condensation near frame
+        # Roughness: 0.015 crystal clear in center -> up to 0.32 misty condensation near frame
         rough_mr = nt.nodes.new("ShaderNodeMapRange")
         rough_mr.clamp = True
         rough_mr.inputs["From Min"].default_value = 0.0
         rough_mr.inputs["From Max"].default_value = 0.7
         rough_mr.inputs["To Min"].default_value = 0.015
-        rough_mr.inputs["To Max"].default_value = 0.22
+        rough_mr.inputs["To Max"].default_value = 0.32
         nt.links.new(edge_mul.outputs["Value"], rough_mr.inputs["Value"])
         nt.links.new(rough_mr.outputs["Result"], bsdf.inputs["Roughness"])
 
@@ -266,13 +267,104 @@ def tune_cabinet_lights_phase1():
             if hasattr(L, "spread"):
                 L.spread = math.radians(110.0)
             tuned += 1
-    # Also ensure visible LED strip mesh emission isn't excessively blown out
+    # Also ensure visible LED strip mesh emission isn't excessively blown out + add LED dot-matrix pattern
     em_mat = bpy.data.materials.get("柜内灯带")
     if em_mat and em_mat.use_nodes:
-        for n in em_mat.node_tree.nodes:
-            if n.type == "EMISSION":
-                n.inputs["Strength"].default_value = min(float(n.inputs["Strength"].default_value), 4.0)
-    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (narrow 85 deg beam, balanced energy).")
+        nt_em = em_mat.node_tree
+        em_node = next((n for n in nt_em.nodes if n.type == "EMISSION"), None)
+        if em_node is not None:
+            em_node.inputs["Strength"].default_value = min(float(em_node.inputs["Strength"].default_value), 4.0)
+            if nt_em.nodes.get("_Sim2Real_LED_Dots") is None:
+                tc_em = nt_em.nodes.new("ShaderNodeTexCoord")
+                sep_em = nt_em.nodes.new("ShaderNodeSeparateXYZ")
+                wave = nt_em.nodes.new("ShaderNodeTexWave")
+                wave.name = "_Sim2Real_LED_Dots"
+                wave.wave_type = "BANDS"
+                wave.bands_direction = "Z"
+                wave.inputs["Scale"].default_value = 28.0
+                wave.inputs["Distortion"].default_value = 0.0
+                ramp = nt_em.nodes.new("ShaderNodeValToRGB")
+                ramp.color_ramp.elements[0].position = 0.28
+                ramp.color_ramp.elements[0].color = (0.18, 0.18, 0.18, 1.0)
+                ramp.color_ramp.elements[1].position = 0.52
+                ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
+                mul_em = nt_em.nodes.new("ShaderNodeMath")
+                mul_em.operation = "MULTIPLY"
+                mul_em.inputs[1].default_value = min(float(em_node.inputs["Strength"].default_value), 4.0)
+                nt_em.links.new(tc_em.outputs["Object"], wave.inputs["Vector"])
+                nt_em.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+                nt_em.links.new(ramp.outputs["Color"], mul_em.inputs[0])
+                nt_em.links.new(mul_em.outputs["Value"], em_node.inputs["Strength"])
+    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (narrow 85 deg beam, dot-matrix LED emission).")
+
+
+def apply_cabinet_wear_and_dirt(skip_names=None):
+    """Subtly inject AO crevice grime + low-amplitude Noise dirt/stains into opaque cabinet/frame/shelf materials.
+
+    Skips products, glass, LEDs, store environment, and character meshes so packaging & skin stay clean.
+    """
+    skip_names = set(skip_names or ())
+    touched = set()
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.name in skip_names or o.name in GLASS_NAMES:
+            continue
+        if o.name.startswith(("Store_", "Object_", "A_Pose", "棱角球", "Acc_")):
+            continue
+        for slot in o.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes or mat.name in touched:
+                continue
+            lname = mat.name.lower()
+            if "玻璃" in mat.name or "灯" in mat.name or "glass" in lname or "skin" in lname:
+                continue
+            nt = mat.node_tree
+            if nt.nodes.get("_Sim2Real_CabinetAO") is not None:
+                continue
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if bsdf is None:
+                continue
+            bc = bsdf.inputs.get("Base Color")
+            if bc is None:
+                continue
+            ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+            ao.name = "_Sim2Real_CabinetAO"
+            ao.samples = 8
+            ao.inputs["Distance"].default_value = 0.045
+            tc = nt.nodes.new("ShaderNodeTexCoord")
+            noise = nt.nodes.new("ShaderNodeTexNoise")
+            noise.inputs["Scale"].default_value = 18.0
+            noise.inputs["Detail"].default_value = 5.0
+            # Darken base color gently in crevices & subtle grime spots
+            mul_ao = nt.nodes.new("ShaderNodeMix")
+            mul_ao.data_type = "RGBA"
+            mul_ao.blend_type = "MULTIPLY"
+            mul_ao.inputs["Factor"].default_value = 0.28
+            mr_n = nt.nodes.new("ShaderNodeMapRange")
+            mr_n.clamp = True
+            mr_n.inputs["From Min"].default_value = 0.35
+            mr_n.inputs["From Max"].default_value = 0.80
+            mr_n.inputs["To Min"].default_value = 0.82
+            mr_n.inputs["To Max"].default_value = 1.0
+            mul_dirt = nt.nodes.new("ShaderNodeMix")
+            mul_dirt.data_type = "RGBA"
+            mul_dirt.blend_type = "MULTIPLY"
+            mul_dirt.inputs["Factor"].default_value = 0.35
+
+            if bc.is_linked:
+                src = bc.links[0].from_socket
+                nt.links.new(src, mul_ao.inputs["A"])
+            else:
+                mul_ao.inputs["A"].default_value = tuple(bc.default_value)
+            nt.links.new(ao.outputs["AO"], mul_ao.inputs["B"])
+            nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+            nt.links.new(noise.outputs["Fac"], mr_n.inputs["Value"])
+            nt.links.new(mul_ao.outputs["Result"], mul_dirt.inputs["A"])
+            nt.links.new(mr_n.outputs["Result"], mul_dirt.inputs["B"])
+            nt.links.new(mul_dirt.outputs["Result"], bc)
+            touched.add(mat.name)
+    if touched:
+        print(f"[Sim2Real] Applied subtle AO crevice grime & surface wear to {len(touched)} cabinet materials.")
+    return len(touched)
 
 
 def _detect_character_shoe_z():
@@ -347,6 +439,26 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
             "scale": 1.0, "w": 1.10, "h": 0.18, "offset": 0.5, "mortar": 0.003,
             "c1": (0.28, 0.19, 0.12, 1.0), "c2": (0.22, 0.14, 0.09, 1.0), "cm": (0.08, 0.05, 0.03, 1.0),
             "r_min": 0.26, "r_max": 0.46, "coat": 0.15, "grain_scale": (1.5, 18.0, 4.0), "grain_mix": 0.26,
+        },
+        "dirty_concrete": {
+            "scale": 1.0, "w": 1.80, "h": 1.80, "offset": 0.0, "mortar": 0.003,
+            "c1": (0.23, 0.23, 0.22, 1.0), "c2": (0.18, 0.18, 0.17, 1.0), "cm": (0.09, 0.09, 0.08, 1.0),
+            "r_min": 0.52, "r_max": 0.85, "coat": 0.0, "grain_scale": (3.2, 3.2, 3.2), "grain_mix": 0.42,
+        },
+        "green_epoxy": {
+            "scale": 1.0, "w": 2.40, "h": 2.40, "offset": 0.0, "mortar": 0.001,
+            "c1": (0.10, 0.24, 0.16, 1.0), "c2": (0.09, 0.22, 0.15, 1.0), "cm": (0.06, 0.14, 0.10, 1.0),
+            "r_min": 0.14, "r_max": 0.28, "coat": 0.55, "grain_scale": (4.0, 4.0, 4.0), "grain_mix": 0.12,
+        },
+        "outdoor_brick": {
+            "scale": 1.0, "w": 0.24, "h": 0.12, "offset": 0.5, "mortar": 0.007,
+            "c1": (0.27, 0.26, 0.25, 1.0), "c2": (0.22, 0.21, 0.20, 1.0), "cm": (0.10, 0.11, 0.09, 1.0),
+            "r_min": 0.58, "r_max": 0.88, "coat": 0.0, "grain_scale": (8.0, 8.0, 8.0), "grain_mix": 0.35,
+        },
+        "tile_warning_tape": {
+            "scale": 1.0, "w": 0.60, "h": 0.60, "offset": 0.0, "mortar": 0.004,
+            "c1": (0.31, 0.32, 0.31, 1.0), "c2": (0.28, 0.29, 0.28, 1.0), "cm": (0.12, 0.12, 0.12, 1.0),
+            "r_min": 0.22, "r_max": 0.42, "coat": 0.18, "grain_scale": (5.5, 5.5, 5.5), "grain_mix": 0.22,
         },
     }
     pr = presets.get(floor_style, presets["tile_light"])
@@ -450,20 +562,99 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
         cl.rotation_euler = Euler((math.radians(10.0), 0.0, 0.0), "XYZ")
         col.objects.link(cl)
 
+    # 4. Optional yellow floor warning tape strip for tile_warning_tape preset
+    tape = bpy.data.objects.get("Store_Prop_WarningTape")
+    if floor_style == "tile_warning_tape":
+        if tape is None:
+            bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0.0, -0.78, floor_z + 0.002))
+            tape = bpy.context.active_object
+            tape.name = "Store_Prop_WarningTape"
+            tape.scale = (2.2, 0.06, 1.0)
+            _link_only(tape)
+            m_tape = _make_simple_mat("Mat_Store_WarningTape", (0.78, 0.60, 0.06), roughness=0.42)
+            tape.data.materials.append(m_tape)
+        tape.location.z = floor_z + 0.002
+        tape.hide_render = False
+        tape.hide_viewport = False
+    elif tape is not None:
+        tape.hide_render = True
+        tape.hide_viewport = True
+
     print(f"[Phase 1] Built 3D Convenience Store Box (floor_style={floor_style}, floor_z={floor_z:.3f}m).")
     return floor, cl
 
 
+def _ensure_store_corner_props(floor_z):
+    """Build lightweight low-poly stool & side-table silhouettes in outer corners (ID=0 background)."""
+    col = bpy.data.collections.get("Store_Environment")
+    if col is None:
+        return []
+    props = []
+    specs = [
+        ("Store_Prop_Stool", (1.35, -1.65, floor_z + 0.22), (0.30, 0.30, 0.44), (0.18, 0.26, 0.44)),
+        ("Store_Prop_SideTable", (-1.45, -1.75, floor_z + 0.36), (0.58, 0.42, 0.72), (0.34, 0.27, 0.20)),
+    ]
+    for nm, loc, scl, rgb in specs:
+        obj = bpy.data.objects.get(nm)
+        if obj is None:
+            bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+            obj = bpy.context.active_object
+            obj.name = nm
+            obj.scale = scl
+            for c in list(obj.users_collection):
+                c.objects.unlink(obj)
+            col.objects.link(obj)
+            obj.color = (0.0, 0.0, 0.0, 1.0)
+            obj.data.materials.append(_make_simple_mat(f"Mat_{nm}", rgb, roughness=0.58))
+        else:
+            obj.location.z = loc[2]
+        props.append(obj)
+    return props
+
+
 def randomize_store_environment(rng):
-    """Per-frame store floor style & warm ceiling light randomization (cool cabinet vs warm store)."""
-    style = rng.choice(["tile_light", "tile_warm_mall", "wood_store"])
+    """Per-frame store floor style (6+ PBR presets), day/night/backlit lighting & corner prop silhouettes."""
+    floor_choices = [
+        "tile_light", "tile_warm_mall", "wood_store",
+        "dirty_concrete", "green_epoxy", "outdoor_brick", "tile_warning_tape",
+    ]
+    style = rng.choice(floor_choices)
     floor, cl = build_convenience_store_box(floor_style=style)
+    lighting_mode = rng.choices(["day", "night", "backlit"], weights=[0.45, 0.35, 0.20], k=1)[0]
+    hdri_mult = 1.0
     if cl and cl.type == "LIGHT":
-        cl.data.energy = rng.uniform(48.0, 88.0)
-        # Warm retail range 3400K-4500K
-        warm_t = rng.uniform(0.0, 1.0)
+        if lighting_mode == "night":
+            cl.data.energy = rng.uniform(10.0, 24.0)  # 60-80% dimmer exterior -> strong cabinet contrast
+            hdri_mult = rng.uniform(0.20, 0.40)
+            warm_t = rng.uniform(0.0, 0.5)
+        elif lighting_mode == "backlit":
+            cl.data.energy = rng.uniform(85.0, 130.0)
+            hdri_mult = rng.uniform(1.15, 1.45)
+            warm_t = rng.uniform(0.4, 1.0)
+        else:
+            cl.data.energy = rng.uniform(48.0, 88.0)
+            hdri_mult = rng.uniform(0.85, 1.15)
+            warm_t = rng.uniform(0.0, 1.0)
         cl.data.color = (1.0, 0.82 + 0.12 * warm_t, 0.64 + 0.22 * warm_t)
-    return {"floor_style": style, "store_light_energy": round(cl.data.energy, 1) if cl else None}
+
+    # Randomly show 0-2 corner low-poly furniture silhouettes
+    props = _ensure_store_corner_props(floor.location.z)
+    shown_props = []
+    for p in props:
+        show = (rng.random() < 0.45)
+        p.hide_render = not show
+        p.hide_viewport = not show
+        if show:
+            p.rotation_euler = Euler((0.0, 0.0, rng.uniform(-0.6, 0.6)), "XYZ")
+            shown_props.append(p.name)
+
+    return {
+        "floor_style": style,
+        "lighting_mode": lighting_mode,
+        "hdri_mult": round(hdri_mult, 2),
+        "store_light_energy": round(cl.data.energy, 1) if cl else None,
+        "corner_props": shown_props,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -633,7 +824,7 @@ def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
                 if n.type == "BSDF_PRINCIPLED":
                     is_pants = ("pant" in lname or "jean" in lname)
                     if "Sheen Weight" in n.inputs:
-                        n.inputs["Sheen Weight"].default_value = 0.35 if is_pants else 0.72
+                        n.inputs["Sheen Weight"].default_value = 0.35 if is_pants else 0.85
                     if "Sheen Roughness" in n.inputs:
                         n.inputs["Sheen Roughness"].default_value = 0.52
                     cnt += 1
@@ -896,10 +1087,93 @@ def randomize_wrist_accessory(acc_objs, rng, prob=0.45):
     return None
 
 
+def build_left_hand_phone_prop(rig, person_id=100):
+    """Build a lightweight low-poly smartphone parented to left hand ('wrist.L') for non-grasping hand realism."""
+    import bmesh as _bmesh
+
+    existing = bpy.data.objects.get("Acc_Left_Phone")
+    if existing and existing.parent == rig:
+        return existing
+    if rig.pose.bones.get("wrist.L") is None:
+        return None
+
+    bm_o = _bmesh.new()
+    # Standard ~150 x 72 x 8.5 mm smartphone body
+    ret = _bmesh.ops.create_cube(bm_o, size=1.0)
+    for v in ret["verts"]:
+        v.co = Vector((v.co.x * 0.072, v.co.y * 0.150, v.co.z * 0.0085))
+        # Shift slightly into palm front of wrist.L tail
+        v.co += Vector((0.0, 0.058, 0.024))
+    for f in bm_o.faces:
+        f.material_index = 1 if f.normal.z > 0.7 else 0
+
+    m_body = _make_simple_mat("_Acc_PhoneBody", (0.04, 0.042, 0.048), metallic=0.55, roughness=0.28, coat=0.6)
+    m_screen = bpy.data.materials.get("_Acc_PhoneScreen")
+    if m_screen is None:
+        m_screen = bpy.data.materials.new("_Acc_PhoneScreen")
+    m_screen.use_nodes = True
+    nt = m_screen.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.015, 0.02, 0.03, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.05
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 1.0
+    if "Emission Color" in bsdf.inputs:
+        bsdf.inputs["Emission Color"].default_value = (0.45, 0.68, 0.92, 1.0)
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = 0.0
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    mesh = bpy.data.meshes.new("Acc_Left_Phone_Mesh")
+    bm_o.to_mesh(mesh)
+    bm_o.free()
+    mesh.materials.append(m_body)
+    mesh.materials.append(m_screen)
+
+    obj = bpy.data.objects.new("Acc_Left_Phone", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.parent = rig
+    obj.parent_type = "BONE"
+    obj.parent_bone = "wrist.L"
+    obj.color = (person_id / 255.0, 0.0, 0.0, 1.0)
+    obj.hide_viewport = True
+    obj.hide_render = True
+    print("[Sim2Real] Built low-poly left-hand smartphone prop (Acc_Left_Phone).")
+    return obj
+
+
+def randomize_left_hand_phone(phone_obj, rng, prob=0.45):
+    """Show/hide left-hand smartphone; 55% of shown phones have a dim glowing payment/QR screen."""
+    if phone_obj is None:
+        return None
+    show = (rng.random() < prob)
+    phone_obj.hide_viewport = not show
+    phone_obj.hide_render = not show
+    if not show:
+        return None
+    screen_on = (rng.random() < 0.55)
+    m_screen = bpy.data.materials.get("_Acc_PhoneScreen")
+    if m_screen and m_screen.use_nodes:
+        bsdf = next((n for n in m_screen.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf and "Emission Strength" in bsdf.inputs:
+            if screen_on:
+                bsdf.inputs["Emission Color"].default_value = rng.choice([
+                    (0.42, 0.72, 0.96, 1.0),  # Alipay/blue UI
+                    (0.32, 0.85, 0.48, 1.0),  # WeChat/green QR
+                    (0.88, 0.90, 0.92, 1.0),  # neutral bright screen
+                ])
+                bsdf.inputs["Emission Strength"].default_value = rng.uniform(0.6, 1.8)
+            else:
+                bsdf.inputs["Emission Strength"].default_value = 0.0
+    return "screen_on" if screen_on else "screen_off"
+
+
 # ---------------------------------------------------------------------------
 # Phase 2.5: Dynamic Customer Stance & Left-Arm Variation
 # ---------------------------------------------------------------------------
-def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng):
+def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_base_pose, rng, holding_phone=False):
     """Randomize customer standing position, torso lean/twist & left arm pose per frame.
 
     Called BEFORE right-arm 2-Bone IK + ref_wrist_mat lock so the right hand grasp stays exact!
@@ -908,13 +1182,13 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
 
     dx = rng.uniform(-0.055, 0.055)
     dy = rng.uniform(-0.030, 0.030)
-    dyaw = math.radians(rng.uniform(-9.0, 9.0))
+    dyaw = math.radians(rng.uniform(-14.0, 14.0))
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
     rig.rotation_euler = Euler((base_rot_euler.x, base_rot_euler.y, base_rot_euler.z + dyaw), "XYZ")
 
     # Subtle natural torso & neck posture variation
-    stance_name = rng.choice(["relaxed_down", "forward_ready", "casual_side", "weight_left"])
+    stance_name = "phone_hold" if holding_phone else rng.choice(["relaxed_down", "forward_ready", "casual_side", "weight_left"])
     q_out = dict(char_base_pose)
 
     def _mul_euler(bn, rx, ry, rz):
@@ -924,11 +1198,16 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
             qn = (q0 @ dq).normalized()
             q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
 
-    _mul_euler("spine02", rng.uniform(-3.0, 4.0), rng.uniform(-5.0, 5.0), rng.uniform(-3.0, 3.0))
-    _mul_euler("spine03", rng.uniform(-3.0, 4.0), rng.uniform(-5.0, 5.0), rng.uniform(-3.0, 3.0))
-    _mul_euler("neck01", rng.uniform(-5.0, 6.0), rng.uniform(-7.0, 7.0), 0.0)
+    _mul_euler("spine02", rng.uniform(-4.0, 6.0), rng.uniform(-6.0, 6.0), rng.uniform(-4.0, 4.0))
+    _mul_euler("spine03", rng.uniform(-4.0, 6.0), rng.uniform(-6.0, 6.0), rng.uniform(-4.0, 4.0))
+    _mul_euler("neck01", rng.uniform(-6.0, 7.0), rng.uniform(-8.0, 8.0), 0.0)
 
-    if stance_name == "relaxed_down":
+    if stance_name == "phone_hold":
+        # Natural elbow bend (45-70 deg) holding smartphone at waist/chest level
+        _mul_euler("upperarm01.L", rng.uniform(-22, -10), rng.uniform(-6, 6), rng.uniform(-14, -4))
+        _mul_euler("lowerarm01.L", rng.uniform(-68, -45), 0.0, 0.0)
+        _mul_euler("wrist.L", rng.uniform(-10, 10), rng.uniform(-15, 15), 0.0)
+    elif stance_name == "relaxed_down":
         _mul_euler("upperarm01.L", rng.uniform(-6, 6), rng.uniform(-5, 5), rng.uniform(-6, 6))
         _mul_euler("lowerarm01.L", rng.uniform(-8, 10), 0.0, 0.0)
     elif stance_name == "forward_ready":
@@ -950,25 +1229,31 @@ def randomize_customer_stance_and_left_arm(rig, base_loc, base_rot_euler, char_b
 # ---------------------------------------------------------------------------
 def setup_cctv_compositor_phase3(scene, fog_glow=True, dispersion=0.0035):
     """Configure zero-warp surveillance camera optical bloom & subtle edge chromatic dispersion
-    using Blender 5.3 CompositorNodeTree (`scene.compositing_node_group` + `render.use_compositing`).
+    supporting both Blender 5.0+ (`scene.compositing_node_group`) and Blender 4.5 LTS (`scene.node_tree`).
 
     Uses distort=0.0 so YOLO/COCO instance masks & 16-bit depth maps remain 100.00% pixel-aligned!
     Toggled ON strictly during render_rgb(), OFF during depth & Workbench mask passes.
     """
-    ng = bpy.data.node_groups.get("_Synth_CCTV_Compositor")
-    if ng is None:
-        ng = bpy.data.node_groups.new("_Synth_CCTV_Compositor", "CompositorNodeTree")
-    ng.nodes.clear()
-    # Ensure Image output socket exists on CompositorNodeTree interface (Blender 5.0+)
-    has_out_sock = any(
-        getattr(item, "in_out", None) == "OUTPUT" and item.name == "Image"
-        for item in ng.interface.items_tree
-    )
-    if not has_out_sock:
-        ng.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-
-    rl = ng.nodes.new("CompositorNodeRLayers")
-    out = ng.nodes.new("NodeGroupOutput")
+    is_b5 = hasattr(scene, "compositing_node_group")
+    if is_b5:
+        ng = bpy.data.node_groups.get("_Synth_CCTV_Compositor")
+        if ng is None:
+            ng = bpy.data.node_groups.new("_Synth_CCTV_Compositor", "CompositorNodeTree")
+        ng.nodes.clear()
+        has_out_sock = any(
+            getattr(item, "in_out", None) == "OUTPUT" and item.name == "Image"
+            for item in ng.interface.items_tree
+        )
+        if not has_out_sock:
+            ng.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        out = ng.nodes.new("NodeGroupOutput")
+    else:
+        scene.use_nodes = True
+        ng = scene.node_tree
+        ng.nodes.clear()
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        out = ng.nodes.new("CompositorNodeComposite")
     cur_sock = rl.outputs["Image"]
 
     if fog_glow:
@@ -1012,9 +1297,10 @@ def setup_cctv_compositor_phase3(scene, fog_glow=True, dispersion=0.0035):
             print(f"[Phase 3] Lens Dispersion skipped ({e})")
 
     ng.links.new(cur_sock, out.inputs["Image"])
-    scene.compositing_node_group = ng
+    if is_b5:
+        scene.compositing_node_group = ng
     scene.render.use_compositing = False
-    print(f"[Phase 3] Configured Blender 5.3 CCTV Compositor (fog_glow={fog_glow}, dispersion={dispersion}).")
+    print(f"[Phase 3] Configured CCTV Compositor (blender5={is_b5}, fog_glow={fog_glow}, dispersion={dispersion}).")
     return True
 
 

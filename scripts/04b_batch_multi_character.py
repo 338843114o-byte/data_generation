@@ -71,6 +71,8 @@ def parse_args():
     ap.add_argument("--empty-ratio", type=float, default=0.12, help="Empty-hand hard negative ratio")
     ap.add_argument("--motion-blur-prob", type=float, default=-1.0, help="3D motion blur probability (-1 = auto: 0.25 in Cycles, 0 in EEVEE)")
     ap.add_argument("--wrist-acc-prob", type=float, default=0.45, help="Wrist accessory probability (watch/smartband/hairtie)")
+    ap.add_argument("--phone-prob", type=float, default=0.45, help="Left-hand smartphone probability")
+    ap.add_argument("--mirror-prob", type=float, default=0.0, help="Horizontal mirror probability in postprocess (0.5 = 1:1 L/R; note: flips text)")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Post-process heavy occlusion threshold")
     ap.add_argument("--isp", action="store_true", help="Also generate camera-ISP degraded images in images_isp/")
     ap.add_argument("--no-depth", action="store_true", help="Disable 16-bit ControlNet depth export")
@@ -151,6 +153,7 @@ def main():
             "res_y": args.res_y,
             "empty_hand_ratio": args.empty_ratio,
             "wrist_acc_prob": args.wrist_acc_prob,
+            "phone_prob": args.phone_prob,
             "export_depth": not args.no_depth,
         }
         if args.motion_blur_prob >= 0.0:
@@ -198,6 +201,8 @@ def main():
         json.dump(merged["meta"], f, ensure_ascii=False, indent=1)
 
     post_cmd = [sys.executable, POST_SCRIPT, args.out, "--min-vis", str(args.min_vis)]
+    if args.mirror_prob > 0.0:
+        post_cmd.extend(["--mirror-prob", str(args.mirror_prob)])
     if args.isp:
         post_cmd.append("--isp")
     if args.keep_raw:
