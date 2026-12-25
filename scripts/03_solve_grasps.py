@@ -63,7 +63,7 @@ SKU_MODES_DEFAULT = {
     "酸酸乳蓝莓": ["box_side_wrap", "box_end_pinch", "box_underhand_cradle"],
     "奥利奥原味": ["long_box_wrap", "box_end_pinch", "box_underhand_cradle"],
     "奥利奥草莓": ["long_box_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "康师傅桶面": ["bucket_top_rim", "bucket_side_rim", "bucket_underhand_cup"],
+    "康师傅桶面": ["bucket_full_body_hug", "bucket_wide_lid_claw"],
     "魔法士": ["pouch_corner_pinch", "pouch_flat_pinch", "pouch_side_hold", "pouch_underhand_cradle"],
 }
 
@@ -639,6 +639,45 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             opp_b=np.array([-30.0, -20.0]),
             palm_target=18.0, palm_w=0.4, max_palm_gap=45.0, fc_target=-0.65,
             off_lo=[-0.028, -0.035, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=20.0,
+        )
+
+    elif mode == "bucket_full_body_hug":
+        # Modeled 1:1 on train_split1 real cup noodle photos (ts1_noodles/#00,#02,#06,#07,#08,#09):
+        # FULL-PALM WIDE-SPAN HUG around the tapered mid-lower body of 康师傅桶面 (NEVER pinching a tiny lid edge!).
+        # Palm sits FLUSH against the curved side wall, ALL 5 fingers spread WIDE (+18/+6/-6/-18 deg) hugging a
+        # massive ~150+ deg arc around the cup body so the large heavy bucket is visibly held solidly in the full hand!
+        cup_up = (0.86 * rad + 0.36 * fwd - 0.18 * pn); cup_up /= np.linalg.norm(cup_up)
+        cup_x = np.cross(pn, cup_up); cup_x /= np.linalg.norm(cup_x)
+        cup_y = np.cross(cup_up, cup_x)
+        # Tapered cup waist radius is ~5.2cm at 2cm below vertical center -> shift cup +2.0cm along +cup_up!
+        return dict(
+            R_base=make_basis(cup_x, cup_y, cup_up),
+            nom_c=pc + 0.068 * pn + 0.028 * fwd + 0.018 * cup_up,
+            w_def=(0.0, 4.0, 0.0, 0.30),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(6, 56), (12, 72), (8, 52)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(4, 50), (6, 46), (4, 44)],
+            splay_b=np.array([16.0, 5.0, -5.0, -16.0]),
+            opp_b=np.array([-18.0, -40.0]),
+            palm_target=1.8, palm_w=3.5, max_palm_gap=7.5, fc_target=-0.62,
+            off_lo=[-0.025, -0.028, -0.032], off_hi=[0.035, 0.032, 0.032], w_roll_rng=14.0,
+        )
+
+    elif mode == "bucket_wide_lid_claw":
+        # Modeled 1:1 on train_split1 real cup noodle top-claw grip (ts1_noodles/#04):
+        # Palm centered DIRECTLY OVER THE MIDDLE of the 14cm circular lid, all 5 fingers splayed WIDE (+20/+6/-6/-20)
+        # spanning ALL 14cm across the lid so thumb hooks one rim edge and fingers hook the OPPOSITE rim edge!
+        return dict(
+            R_base=make_basis(fwd, rad, -pn),
+            nom_c=pc + (dz * 0.5 + 0.020) * pn + 0.024 * fwd - 0.002 * rad,
+            w_def=(-6.0, -4.0, 0.0, 0.12),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(-8, 42), (10, 74), (10, 62)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(-6, 46), (4, 44), (6, 48)],
+            splay_b=np.array([18.0, 5.5, -5.5, -18.0]),
+            opp_b=np.array([-14.0, -44.0]),
+            palm_target=6.0, palm_w=2.0, max_palm_gap=16.0, fc_target=-0.55,
+            off_lo=[-0.018, -0.028, -0.028], off_hi=[0.030, 0.028, 0.028], w_roll_rng=14.0,
         )
 
     elif mode == "bucket_top_rim":

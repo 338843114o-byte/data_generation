@@ -345,14 +345,14 @@ def solve_arm_ik_to_wrist(
     if pole_dir_world is None:
         R_rig = rig.matrix_world.to_3x3().normalized()
         if hand_orient == "underhand":
-            # Elbow drops naturally down & slightly inward toward waist for comfortable palm-up cradle!
-            pole_loc = Vector((0.22 * sgn, 0.22, -0.95))
+            # Elbow drops cleanly straight down / minimally inward beside waist (never jams into hip/thigh!)
+            pole_loc = Vector((0.04 * sgn, 0.24, -0.97))
         elif hand_orient == "side_hold":
-            # Neutral downward elbow hang for thumb-up side grip
-            pole_loc = Vector((-0.08 * sgn, 0.18, -0.98))
+            # Neutral downward-slightly-outward elbow hang for thumb-up side grip
+            pole_loc = Vector((-0.14 * sgn, 0.20, -0.97))
         else:
             # Slightly outward-downward elbow hang for natural overhand reach
-            pole_loc = Vector((-0.26 * sgn, 0.16, -0.95))
+            pole_loc = Vector((-0.28 * sgn, 0.16, -0.95))
         pole_w = (R_rig @ pole_loc).normalized()
     else:
         pole_w = Vector(pole_dir_world).normalized()

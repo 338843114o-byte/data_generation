@@ -1549,70 +1549,83 @@ def randomize_customer_stance_and_left_arm(
     rig, base_loc, base_rot_euler, char_base_pose, rng,
     holding_phone=False, door_angle_deg=75.0, grasp_side="R",
 ):
-    """Place customer across 6 real-world doorway stations & natural postures from pose/#00..#29:
-      - far_left_side      : standing far left, turned sideways reaching across (pose/#15,#16,#18,#26)
-      - center_close_lean  : close & centered with gentle 10-19 deg lean, head/shoulders in frame (#01,#02,#05,#17,#27)
-      - center_back_upright: farther back upright, full legs & extended reaching arm (#03,#12,#14,#20)
-      - far_right_reach    : standing right side reaching inward (when door wide enough, #00,#04,#08,#10,#29)
-      - half_open_door_side: beside a 52-74 deg half-open glass door (#07,#13,#24)
-      - wide_open_step     : wide doorway side-step (#06,#19,#25)
+    """Place customer across 10 alive, diverse real-world postures distilled from train_split1/ (293 real photos)
+    & pose/ (30 real photos):
+      - left_profile_lean   : side-profile yaw -48..-74 deg, leaning in from left (ts1_1/#03,#06,#11, ts1_2/#15)
+      - right_profile_reach : side-profile yaw +48..+74 deg, leaning in from right (ts1_1/#07,#12, ts1_2/#07,#12)
+      - close_deep_lean     : close & leaning deeply 20-32 deg into doorway (ts1_1/#01,#03, ts1_2/#00,#01, noodles/#00)
+      - close_closeup_pull  : close foreground reach pulling item near top lens (ts1_1/#05, ts1_2/#09,#14, noodles/#01,#02)
+      - stride_step_left    : asymmetric walking stride (left foot forward, weight shifted, twisted hips/shoulders)
+      - stride_step_right   : asymmetric walking stride (right foot forward, relaxed knee flex)
+      - casual_angled_browse: relaxed S-curve angled browse stance
+      - back_step_pullout   : stepping back pulling item out, full legs/stride visible (ts1_1/#09, ts1_2/#05,#06,#13)
+      - half_open_peek      : peeking/leaning around a 52-74 deg half-open glass door (ts1_1/#04,#07, noodles/#05)
+      - low_shelf_bend      : natural knee-bend + forward lean reaching down to lower shelves
 
-    Also relaxes the non-grasping arm (left arm when grasp_side='R', right arm when grasp_side='L').
+    Also poses the NON-GRASPING free arm in 5 natural, alive human behaviors (chest-ready bend, door-brace reach,
+    hip casual bend, counterbalance swing, or softly bent hang — with relaxed curled fingers, never stiff mannequin sticks!).
     """
     from mathutils import Quaternion
 
-    # Choose stations compatible with current glass door opening angle & grasping hand!
-    # When grasping with Left hand ('L'), avoid standing far to -X (right of image) where left arm would flail outside the open doorway!
     if grasp_side == "L":
-        cands = ["center_close_lean", "center_back_upright"]
-        weights = [0.35, 0.25]
+        cands = ["close_deep_lean", "close_closeup_pull", "stride_step_left", "stride_step_right",
+                 "casual_angled_browse", "back_step_pullout", "low_shelf_bend"]
+        weights = [0.16, 0.14, 0.12, 0.12, 0.12, 0.10, 0.10]
         if door_angle_deg >= 74.0:
-            cands.append("far_right_reach"); weights.append(0.25)
-        if door_angle_deg >= 90.0:
-            cands.append("wide_open_step"); weights.append(0.20)
-        if door_angle_deg < 76.0:
-            cands.append("half_open_door_side"); weights.append(0.20)
+            cands.append("right_profile_reach"); weights.append(0.18)
+        if door_angle_deg < 78.0:
+            cands.append("half_open_peek"); weights.append(0.14)
     else:
-        cands = ["far_left_side", "center_close_lean", "center_back_upright"]
-        weights = [0.24, 0.26, 0.20]
-        if door_angle_deg < 76.0:
-            cands.append("half_open_door_side"); weights.append(0.30)
+        cands = ["left_profile_lean", "close_deep_lean", "close_closeup_pull", "stride_step_left",
+                 "stride_step_right", "casual_angled_browse", "back_step_pullout", "low_shelf_bend"]
+        weights = [0.16, 0.15, 0.13, 0.11, 0.11, 0.11, 0.09, 0.09]
+        if door_angle_deg < 78.0:
+            cands.append("half_open_peek"); weights.append(0.16)
         if door_angle_deg >= 78.0:
-            cands.append("far_right_reach"); weights.append(0.24)
-        if door_angle_deg >= 92.0:
-            cands.append("wide_open_step"); weights.append(0.22)
+            cands.append("right_profile_reach"); weights.append(0.12)
 
     stance_name = rng.choices(cands, weights=weights, k=1)[0]
 
-    # Note world axes for cabinet doorway:
+    # World axes for cabinet doorway:
     #   +X = toward LEFT of camera image (open right doorway is X in [0.0, +0.575])
     #   -X = toward RIGHT of camera image (closed left door is X in [-0.575, 0.0])
     #   +Y = closer to cabinet shelves; -Y = farther back away from cabinet
-    # Real customers in pose/#00..#29 stand comfortably close to the open doorway so elbows bend 30-80 deg!
-    if stance_name == "far_left_side":
-        dx = rng.uniform(-0.26, -0.06)
-        dy = rng.uniform(-0.08, 0.10)
-        dyaw_deg = rng.uniform(-40.0, -14.0)
-    elif stance_name == "far_right_reach":
-        dx = rng.uniform(0.08, 0.26)
-        dy = rng.uniform(-0.08, 0.10)
-        dyaw_deg = rng.uniform(12.0, 36.0)
-    elif stance_name == "center_close_lean":
-        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.14, 0.16)
-        dy = rng.uniform(0.06, 0.16)
-        dyaw_deg = rng.uniform(-18.0, 20.0)
-    elif stance_name == "center_back_upright":
-        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.16, 0.16)
-        dy = rng.uniform(-0.14, -0.02)
-        dyaw_deg = rng.uniform(-20.0, 22.0)
-    elif stance_name == "half_open_door_side":
-        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.22, 0.08)
-        dy = rng.uniform(-0.06, 0.10)
-        dyaw_deg = rng.uniform(-28.0, 10.0)
-    else:  # wide_open_step
-        dx = rng.uniform(-0.06 if grasp_side == "L" else -0.18, 0.22)
-        dy = rng.uniform(-0.08, 0.10)
-        dyaw_deg = rng.uniform(-28.0, 30.0)
+    if stance_name == "left_profile_lean":
+        dx = rng.uniform(-0.36, -0.14)
+        dy = rng.uniform(-0.08, 0.14)
+        dyaw_deg = rng.uniform(-72.0, -44.0)
+    elif stance_name == "right_profile_reach":
+        dx = rng.uniform(0.14, 0.34)
+        dy = rng.uniform(-0.08, 0.14)
+        dyaw_deg = rng.uniform(42.0, 70.0)
+    elif stance_name == "close_deep_lean":
+        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.18, 0.20)
+        dy = rng.uniform(0.10, 0.22)
+        dyaw_deg = rng.uniform(-28.0, 28.0)
+    elif stance_name == "close_closeup_pull":
+        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.22, 0.22)
+        dy = rng.uniform(0.06, 0.18)
+        dyaw_deg = rng.uniform(-38.0, 38.0)
+    elif stance_name in ("stride_step_left", "stride_step_right"):
+        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.24, 0.24)
+        dy = rng.uniform(-0.12, 0.12)
+        dyaw_deg = rng.uniform(-40.0, 40.0)
+    elif stance_name == "back_step_pullout":
+        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.20, 0.20)
+        dy = rng.uniform(-0.22, -0.08)
+        dyaw_deg = rng.uniform(-32.0, 32.0)
+    elif stance_name == "half_open_peek":
+        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.28, 0.10)
+        dy = rng.uniform(-0.06, 0.12)
+        dyaw_deg = rng.uniform(-46.0, 18.0)
+    elif stance_name == "low_shelf_bend":
+        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.18, 0.18)
+        dy = rng.uniform(-0.04, 0.12)
+        dyaw_deg = rng.uniform(-30.0, 30.0)
+    else:  # casual_angled_browse
+        dx = rng.uniform(-0.14 if grasp_side == "L" else -0.26, 0.24)
+        dy = rng.uniform(-0.10, 0.12)
+        dyaw_deg = rng.uniform(-44.0, 44.0)
 
     rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
@@ -1627,47 +1640,82 @@ def randomize_customer_stance_and_left_arm(
             qn = (q0 @ dq).normalized()
             q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
 
-    # Natural spine & leg variation matching pose/#00..#29 (upright/gentle lean, never distorted!)
-    if stance_name == "center_close_lean":
-        bend = rng.uniform(11.0, 19.0)
-        _mul_euler("spine05", bend * 0.35, rng.uniform(-5, 5), 0.0)
-        _mul_euler("spine04", bend * 0.35, rng.uniform(-4, 4), 0.0)
-        _mul_euler("spine03", bend * 0.30, 0.0, 0.0)
-        _mul_euler("neck01", rng.uniform(-6, 4), rng.uniform(-8, 8), 0.0)
-        ab = rng.uniform(2.0, 8.0)
-        _mul_euler("upperleg01.L", rng.uniform(-4, 2), rng.uniform(3, 12), ab)
-        _mul_euler("upperleg01.R", rng.uniform(-4, 2), rng.uniform(-12, -3), -ab)
-        _mul_euler("lowerleg01.L", rng.uniform(3, 8), 0.0, 0.0)
-        _mul_euler("lowerleg01.R", rng.uniform(3, 8), 0.0, 0.0)
-    elif stance_name in ("far_left_side", "half_open_door_side"):
-        lean = rng.uniform(4.0, 12.0)
-        _mul_euler("spine04", lean * 0.5, rng.uniform(4, 12), 0.0)
-        _mul_euler("spine03", lean * 0.5, rng.uniform(2, 8), 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 5), rng.uniform(-10, 4), 0.0)
-        ab = rng.uniform(3.0, 10.0)
-        _mul_euler("upperleg01.L", rng.uniform(-6, 3), rng.uniform(4, 15), ab)
-        _mul_euler("upperleg01.R", rng.uniform(-3, 6), rng.uniform(-15, -4), -ab)
-    elif stance_name in ("far_right_reach", "wide_open_step"):
-        lean = rng.uniform(4.0, 12.0)
-        _mul_euler("spine04", lean * 0.5, rng.uniform(-12, -4), 0.0)
-        _mul_euler("spine03", lean * 0.5, rng.uniform(-8, -2), 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 5), rng.uniform(-4, 10), 0.0)
-        step = rng.uniform(6.0, 13.0) * rng.choice([-1.0, 1.0])
-        _mul_euler("upperleg01.L", -step, rng.uniform(2, 12), rng.uniform(2, 7))
-        _mul_euler("lowerleg01.L", max(3.0, step * 0.5), 0.0, 0.0)
-        _mul_euler("upperleg01.R", step * 0.85, rng.uniform(-12, -2), rng.uniform(-7, -2))
-        _mul_euler("lowerleg01.R", max(3.0, -step * 0.5), 0.0, 0.0)
-    else:  # center_back_upright
-        lean = rng.uniform(3.0, 10.0)
-        _mul_euler("spine04", lean * 0.5, rng.uniform(-6, 6), 0.0)
-        _mul_euler("spine03", lean * 0.5, rng.uniform(-5, 5), 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 4), rng.uniform(-8, 8), 0.0)
-        ab = rng.uniform(0.0, 9.0)
-        _mul_euler("upperleg01.L", rng.uniform(-5, 5), rng.uniform(2, 12), ab)
-        _mul_euler("upperleg01.R", rng.uniform(-5, 5), rng.uniform(-12, -2), -ab)
+    # Natural multi-segment spine flexion, axial twist, lateral tilt & asymmetric leg stride/knee-bend!
+    if stance_name == "close_deep_lean":
+        bend = rng.uniform(20.0, 31.0)
+        tw = rng.uniform(-14.0, 14.0)
+        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-10, 4), rng.uniform(-14, 14), 0.0)
+        kn = rng.uniform(10.0, 20.0)
+        _mul_euler("upperleg01.L", -kn * 0.6 + rng.uniform(-4, 4), rng.uniform(4, 14), rng.uniform(3, 9))
+        _mul_euler("upperleg01.R", -kn * 0.5 + rng.uniform(-4, 4), rng.uniform(-14, -4), rng.uniform(-9, -3))
+        _mul_euler("lowerleg01.L", kn, 0.0, 0.0)
+        _mul_euler("lowerleg01.R", kn * 0.9, 0.0, 0.0)
+    elif stance_name == "low_shelf_bend":
+        bend = rng.uniform(22.0, 33.0)
+        tw = rng.uniform(-16.0, 16.0)
+        _mul_euler("spine05", bend * 0.35, tw * 0.4, 0.0)
+        _mul_euler("spine04", bend * 0.35, tw * 0.4, 0.0)
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-12, 2), rng.uniform(-12, 12), 0.0)
+        kn = rng.uniform(16.0, 28.0)
+        _mul_euler("upperleg01.L", -kn * 0.75, rng.uniform(5, 14), rng.uniform(4, 10))
+        _mul_euler("upperleg01.R", -kn * 0.65, rng.uniform(-14, -5), rng.uniform(-10, -4))
+        _mul_euler("lowerleg01.L", kn * 1.1, 0.0, 0.0)
+        _mul_euler("lowerleg01.R", kn, 0.0, 0.0)
+    elif stance_name in ("left_profile_lean", "half_open_peek"):
+        bend = rng.uniform(12.0, 24.0)
+        tw = rng.uniform(8.0, 22.0)  # torso twists cleanly toward open cabinet!
+        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-5, 3))
+        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(6, 20), 0.0)
+        step = rng.uniform(10.0, 18.0)
+        _mul_euler("upperleg01.R", -step, rng.uniform(-14, -4), rng.uniform(-8, -2))
+        _mul_euler("lowerleg01.R", step * 0.75, 0.0, 0.0)
+        _mul_euler("upperleg01.L", step * 0.7, rng.uniform(4, 14), rng.uniform(3, 9))
+        _mul_euler("lowerleg01.L", rng.uniform(6, 14), 0.0, 0.0)
+    elif stance_name == "right_profile_reach":
+        bend = rng.uniform(12.0, 24.0)
+        tw = rng.uniform(-22.0, -8.0)
+        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-3, 5))
+        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-20, -6), 0.0)
+        step = rng.uniform(10.0, 18.0)
+        _mul_euler("upperleg01.L", -step, rng.uniform(4, 14), rng.uniform(2, 8))
+        _mul_euler("lowerleg01.L", step * 0.75, 0.0, 0.0)
+        _mul_euler("upperleg01.R", step * 0.7, rng.uniform(-14, -4), rng.uniform(-9, -3))
+        _mul_euler("lowerleg01.R", rng.uniform(6, 14), 0.0, 0.0)
+    elif stance_name in ("stride_step_left", "stride_step_right"):
+        bend = rng.uniform(10.0, 20.0)
+        s_dir = 1.0 if stance_name == "stride_step_left" else -1.0
+        tw = rng.uniform(-16.0, 16.0)
+        _mul_euler("spine05", bend * 0.35, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine04", bend * 0.35, tw * 0.4, 0.0)
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-14, 14), 0.0)
+        step = rng.uniform(13.0, 22.0) * s_dir
+        _mul_euler("upperleg01.L", -step, rng.uniform(4, 14), rng.uniform(3, 9))
+        _mul_euler("lowerleg01.L", max(5.0, abs(step) * (0.75 if s_dir > 0 else 0.45)), 0.0, 0.0)
+        _mul_euler("upperleg01.R", step * 0.85, rng.uniform(-14, -4), rng.uniform(-9, -3))
+        _mul_euler("lowerleg01.R", max(5.0, abs(step) * (0.75 if s_dir < 0 else 0.45)), 0.0, 0.0)
+    else:  # close_closeup_pull, back_step_pullout, casual_angled_browse
+        bend = rng.uniform(8.0, 20.0)
+        tw = rng.uniform(-18.0, 18.0)
+        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-5, 5))
+        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 10), rng.uniform(-16, 16), 0.0)
+        ab = rng.uniform(4.0, 11.0)
+        _mul_euler("upperleg01.L", rng.uniform(-10, 6), rng.uniform(4, 15), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-6, 10), rng.uniform(-15, -4), -ab)
+        _mul_euler("lowerleg01.L", rng.uniform(5, 14), 0.0, 0.0)
+        _mul_euler("lowerleg01.R", rng.uniform(5, 14), 0.0, 0.0)
 
-    # Relax the NON-GRASPING arm naturally at the customer's side!
-    # When grasp_side=='L', reset the right arm (which is raised in char_base_pose!) cleanly down to mirror left arm!
+    # Pose the NON-GRASPING free arm in 5 natural, alive human behaviors (no more stiff mannequin hanging stick!)
     if grasp_side == "L":
         for bn_l in ("clavicle.L", "shoulder01.L", "upperarm01.L", "upperarm02.L", "lowerarm01.L", "lowerarm02.L", "wrist.L"):
             bn_r = bn_l[:-2] + ".R"
@@ -1684,19 +1732,50 @@ def randomize_customer_stance_and_left_arm(
 
     free_side = "L" if grasp_side == "R" else "R"
     sgn = 1.0 if free_side == "L" else -1.0
-    l_arm_mode = rng.choice(["down_relaxed", "slight_bend", "slight_out"])
-    if l_arm_mode == "down_relaxed":
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-6, 6), rng.uniform(-4, 4) * sgn, rng.uniform(3, 12) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(4, 16), 0.0, 0.0)
-    elif l_arm_mode == "slight_bend":
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(2, 10), rng.uniform(-4, 4) * sgn, rng.uniform(4, 14) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(16, 30), 0.0, 0.0)
-    else:
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-4, 8), rng.uniform(-4, 4) * sgn, rng.uniform(8, 18) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(4, 16), 0.0, 0.0)
+    free_arm_mode = rng.choices(
+        ["chest_ready_bend", "door_brace_reach", "hip_casual_bend", "back_counterbalance", "relaxed_natural_hang"],
+        weights=[0.30, 0.25, 0.20, 0.10, 0.15],
+        k=1,
+    )[0]
+
+    # Remember verified MPFB2 upperarm01.L axes: +X = forward, +Z*sgn = outward away from torso; lowerarm01 +X = elbow flexion!
+    if free_arm_mode == "chest_ready_bend":
+        # Elbow bent 72-98 deg naturally in front of stomach/lower chest (ts1_1/#00,#01,#08,#09, ts1_2/#00,#01,#04,#09)
+        _mul_euler(f"clavicle.{free_side}", 0.0, 0.0, rng.uniform(2, 6) * sgn)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(12, 26), rng.uniform(6, 16) * sgn, rng.uniform(10, 18) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(72, 96), 0.0, 0.0)
+        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-25, 15) * sgn, 0.0)
+    elif free_arm_mode == "door_brace_reach":
+        # Free arm raised forward-outward toward open door/frame (ts1_1/#04,#14, ts1_2/#03,#07,#11, noodles/#07,#08)
+        _mul_euler(f"clavicle.{free_side}", rng.uniform(-4, 4), 0.0, rng.uniform(4, 10) * sgn)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(30, 52), rng.uniform(-6, 10) * sgn, rng.uniform(16, 30) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(34, 62), 0.0, 0.0)
+        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-35, 10) * sgn, 0.0)
+    elif free_arm_mode == "hip_casual_bend":
+        # Casual bent elbow resting out near waist/hip
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-8, 6), rng.uniform(10, 22) * sgn, rng.uniform(16, 26) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(42, 68), 0.0, 0.0)
+    elif free_arm_mode == "back_counterbalance":
+        # Natural counterbalance swing slightly back-outward when leaning forward
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-22, -10), rng.uniform(-4, 6) * sgn, rng.uniform(14, 24) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22, 42), 0.0, 0.0)
+    else:  # relaxed_natural_hang
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(2, 12), rng.uniform(-4, 6) * sgn, rng.uniform(10, 18) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(18, 34), 0.0, 0.0)
+
+    # Relaxed softly curled natural fingers on the free hand (never rigid straight fingers!)
+    curl_s = rng.uniform(0.65, 1.25)
+    for k, fi in enumerate((2, 3, 4, 5)):
+        casc = 1.0 + 0.14 * k
+        for j, base_deg in ((1, 18.0), (2, 26.0), (3, 14.0)):
+            bn = f"finger{fi}-{j}.{free_side}"
+            if bn in q_out:
+                e = Euler((math.radians(base_deg * casc * curl_s), 0.0, 0.0), "XYZ").to_quaternion()
+                q_out[bn] = [e.w, e.x, e.y, e.z]
 
     return q_out, {
         "stance": stance_name,
+        "free_arm_mode": free_arm_mode,
         "grasp_side": grasp_side,
         "dx_m": round(dx, 3),
         "dy_m": round(dy, 3),
