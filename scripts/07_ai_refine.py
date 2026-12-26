@@ -38,15 +38,13 @@ ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 DEFAULT_COMFY_WF = os.path.join(ROOT_DIR, "configs", "comfyui_sim2real_depth_inpaint.json")
 
 DEFAULT_PROMPT = (
-    "realistic top-down surveillance CCTV photograph inside an unmanned convenience store "
-    "vending fridge, natural East Asian customer hand and arm with realistic skin pores, subtle "
-    "knuckle creases, faint dorsal tendons, glossy natural fingernails, realistic soft fabric weave "
-    "on sleeve, authentic contact shadow between fingers and chilled drink bottle, convenience store "
-    "tiled floor reflections, cool cabinet LED light, candid camera grain, sharp focus"
+    "real_cooler_cctv, candid top-down surveillance CCTV photo inside unmanned vending fridge, "
+    "real East Asian customer hand and arm, realistic skin pores, tendons, natural dark hair, "
+    "wrinkled casual fabric clothes, cool LED glare, authentic camera grain"
 )
 DEFAULT_NEG_PROMPT = (
-    "3d render, cgi, plastic skin, doll hand, smooth wax skin, extra fingers, deformed hand, "
-    "mutated fingers, cartoon, anime, blurry, overexposed, watermark, garbled text"
+    "3d render, cgi, blender, plastic skin, doll hair, wax hand, smooth rubber clothes, "
+    "beanie, turban, helmet, extra fingers, deformed hand, mutated fingers, cartoon, anime, watermark, garbled text"
 )
 
 
@@ -71,16 +69,16 @@ def parse_args():
     ap.add_argument("--controlnet-depth", default="diffusers/controlnet-depth-sdxl-1.0", help="Depth ControlNet model")
     ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
     ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
-    ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors)")
-    ap.add_argument("--lora-scale", type=float, default=0.50, help="LoRA adapter weight (recommended 0.45-0.60)")
+    ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors or dir)")
+    ap.add_argument("--lora-scale", type=float, default=0.65, help="LoRA adapter weight (recommended 0.55-0.75)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
-    ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt")
+    ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.36, help="AI denoise strength (recommended 0.30-0.42)")
-    ap.add_argument("--depth-strength", type=float, default=0.80, help="ControlNet Depth strength")
-    ap.add_argument("--canny-strength", type=float, default=0.48, help="ControlNet Canny strength")
-    ap.add_argument("--steps", type=int, default=26, help="Diffusion sampling steps")
+    ap.add_argument("--denoise", type=float, default=0.48, help="AI denoise strength (recommended 0.44-0.55 with LoRA)")
+    ap.add_argument("--depth-strength", type=float, default=0.72, help="ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.36, help="ControlNet Canny strength")
+    ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
     ap.add_argument("--contact-band-px", type=int, default=10, help="Hand-product contact transition band width (px)")
@@ -428,27 +426,43 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
 
     use_canny = (not args.no_canny)
     if _DIFFUSERS_PIPE is None:
-        dtype = torch.float16 if torch.cuda.is_available() else torch.float32
-        cn_depth = ControlNetModel.from_pretrained(args.controlnet_depth, torch_dtype=dtype)
+        if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+            dtype = torch.bfloat16
+        elif torch.cuda.is_available():
+            dtype = torch.float16
+        else:
+            dtype = torch.float32
+
+        def _load_cn(model_id):
+            try:
+                return ControlNetModel.from_pretrained(model_id, torch_dtype=dtype, local_files_only=True)
+            except Exception:
+                return ControlNetModel.from_pretrained(model_id, torch_dtype=dtype)
+
+        cn_depth = _load_cn(args.controlnet_depth)
         if use_canny:
-            cn_canny = ControlNetModel.from_pretrained(args.controlnet_canny, torch_dtype=dtype)
+            cn_canny = _load_cn(args.controlnet_canny)
             cns = [cn_depth, cn_canny]
         else:
             cns = cn_depth
+
         load_kwargs = dict(controlnet=cns, torch_dtype=dtype, use_safetensors=True)
-        if dtype == torch.float16:
-            try:
-                pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
-                    args.sdxl_model, variant="fp16", **load_kwargs
-                )
-            except OSError:
-                pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
-                    args.sdxl_model, **load_kwargs
-                )
-        else:
-            pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(
-                args.sdxl_model, **load_kwargs
-            )
+        pipe = None
+        for lfo in (True, False):
+            for var in (("fp16", None) if dtype != torch.float32 else (None,)):
+                kw = dict(load_kwargs, local_files_only=lfo)
+                if var is not None:
+                    kw["variant"] = var
+                try:
+                    pipe = StableDiffusionXLControlNetInpaintPipeline.from_pretrained(args.sdxl_model, **kw)
+                    break
+                except Exception:
+                    continue
+            if pipe is not None:
+                break
+        if pipe is None:
+            raise RuntimeError(f"Failed to load SDXL model: {args.sdxl_model}")
+
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
         if args.lora_path:
             if not os.path.exists(args.lora_path):
@@ -459,6 +473,8 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
             print(f"[Sim2Real] Loaded Real-Cooler LoRA: {args.lora_path} (scale={args.lora_scale})")
         if torch.cuda.is_available():
             pipe.to("cuda")
+            if dtype == torch.float16 and hasattr(pipe, "vae"):
+                pipe.vae.to(torch.float32)
             if hasattr(pipe, "enable_vae_slicing"):
                 pipe.enable_vae_slicing()
             elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):

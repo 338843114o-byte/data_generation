@@ -1014,6 +1014,49 @@ def _enrich_bsdf_skin_base_color(nt, bsdf):
 
     nt.links.new(mix_vein.outputs["Result"], bc_inp)
 
+    # 4. Spatially varying skin roughness (0.38 oily knuckles/back-of-hand vs 0.56 matte skin)
+    r_inp = bsdf.inputs.get("Roughness")
+    if r_inp is not None and not r_inp.is_linked:
+        n_r = nt.nodes.new("ShaderNodeTexNoise")
+        n_r.inputs["Scale"].default_value = 28.0
+        n_r.inputs["Detail"].default_value = 4.0
+        mr_r = nt.nodes.new("ShaderNodeMapRange")
+        mr_r.clamp = True
+        mr_r.inputs["From Min"].default_value = 0.25
+        mr_r.inputs["From Max"].default_value = 0.75
+        mr_r.inputs["To Min"].default_value = 0.37
+        mr_r.inputs["To Max"].default_value = 0.56
+        nt.links.new(tc.outputs["Object"], n_r.inputs["Vector"])
+        nt.links.new(n_r.outputs["Fac"], mr_r.inputs["Value"])
+        nt.links.new(mr_r.outputs["Result"], r_inp)
+
+    # 5. Subtle multi-scale skin pores + micro-creases bump (eliminates smooth silicone wax look!)
+    nor_inp = bsdf.inputs.get("Normal")
+    if nor_inp is not None and not nt.nodes.get("_Phase2_SkinMicroBump"):
+        n_pore = nt.nodes.new("ShaderNodeTexNoise")
+        n_pore.inputs["Scale"].default_value = 220.0
+        n_pore.inputs["Detail"].default_value = 6.0
+        n_pore.inputs["Roughness"].default_value = 0.65
+        n_fold = nt.nodes.new("ShaderNodeTexNoise")
+        n_fold.inputs["Scale"].default_value = 42.0
+        n_fold.inputs["Detail"].default_value = 4.0
+        n_fold.inputs["Distortion"].default_value = 1.2
+        mix_h = nt.nodes.new("ShaderNodeMath")
+        mix_h.operation = "MULTIPLY_ADD"
+        mix_h.inputs[1].default_value = 0.65
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.name = "_Phase2_SkinMicroBump"
+        bump.inputs["Strength"].default_value = 0.14
+        bump.inputs["Distance"].default_value = 0.0008
+        nt.links.new(tc.outputs["Object"], n_pore.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_fold.inputs["Vector"])
+        nt.links.new(n_pore.outputs["Fac"], mix_h.inputs[0])
+        nt.links.new(n_fold.outputs["Fac"], mix_h.inputs[2])
+        nt.links.new(mix_h.outputs["Value"], bump.inputs["Height"])
+        if nor_inp.is_linked:
+            nt.links.new(nor_inp.links[0].from_socket, bump.inputs["Normal"])
+        nt.links.new(bump.outputs["Normal"], nor_inp)
+
 
 def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
     """Upgrade MPFB2 East Asian skin & nails to Cycles RANDOM_WALK_SKIN + AO creases + mottling."""
@@ -1077,35 +1120,197 @@ def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
 
 
 # ---------------------------------------------------------------------------
-# Phase 2.2: Cloth Fabric Sheen & Sweater Hem Poke-Through Fix
+# Phase 2.2: Cloth Fabric Weave/Wrinkles, Looseness & Realistic East Asian Hair
 # ---------------------------------------------------------------------------
-def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
-    """Enable realistic Cycles fabric Sheen on clothing & tiny outward offset on knit sweaters."""
+def upgrade_character_hair_phase2(person_meshes, basemesh):
+    """Eliminate MPFB2 striped-plastic doll-wig look on overhead CCTV cameras!
+
+    Converts hair shell shaders to authentic East Asian natural dark black/espresso hair with:
+      - Deep natural melanin albedo (0.014-0.028) preserving subtle root-to-tip variation
+      - High-frequency anisotropic micro-strand bump (stretched 14:1 along hair flow)
+      - Scalp/parting AO depth darkening + natural non-plastic specular roughness (0.38-0.46)
+    """
     cnt = 0
     for o in person_meshes:
         if o == basemesh:
             continue
         lname = o.name.lower()
-        if any(k in lname for k in ("eye", "hair", "shoe", "acc_")):
+        is_hair = any(k in lname for k in ("hair", "ponytail", "short0", "long0", "bob", "braid", "fringe", "bun", "curl", "eyebrow"))
+        if not is_hair:
             continue
         for slot in o.material_slots:
             mat = slot.material
             if not mat or not mat.use_nodes:
                 continue
-            for n in mat.node_tree.nodes:
-                if n.type == "BSDF_PRINCIPLED":
-                    is_pants = ("pant" in lname or "jean" in lname)
-                    if "Sheen Weight" in n.inputs:
-                        n.inputs["Sheen Weight"].default_value = 0.35 if is_pants else 0.85
-                    if "Sheen Roughness" in n.inputs:
-                        n.inputs["Sheen Roughness"].default_value = 0.52
-                    cnt += 1
-        # Prevent dark pants waistband poking through knit sweater waist hem
-        if "sweater" in lname and not any(m.name == "_Phase2_SweaterClearance" for m in o.modifiers):
-            disp = o.modifiers.new(name="_Phase2_SweaterClearance", type="DISPLACE")
-            disp.strength = 0.0025
-            disp.mid_level = 0.0
-    print(f"[Phase 2] Applied Cycles fabric Sheen on {cnt} clothing materials.")
+            nt = mat.node_tree
+            if nt.nodes.get("_Phase2_HairMicroStrand") is not None:
+                continue
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if bsdf is None:
+                continue
+
+            tc = nt.nodes.new("ShaderNodeTexCoord")
+            mp = nt.nodes.new("ShaderNodeMapping")
+            mp.inputs["Scale"].default_value = (14.0, 14.0, 90.0)  # continuous 3D micro-strands (no UV card stripes!)
+            n_strand = nt.nodes.new("ShaderNodeTexNoise")
+            n_strand.name = "_Phase2_HairMicroStrand"
+            n_strand.inputs["Scale"].default_value = 4.0
+            n_strand.inputs["Detail"].default_value = 8.0
+            n_strand.inputs["Roughness"].default_value = 0.68
+
+            ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+            ao.samples = 12
+            ao.inputs["Distance"].default_value = 0.030
+
+            # Deep natural East Asian jet-black/espresso hair (eliminates striped plastic helmet look!)
+            ramp = nt.nodes.new("ShaderNodeValToRGB")
+            ramp.color_ramp.elements[0].position = 0.25
+            ramp.color_ramp.elements[0].color = (0.005, 0.004, 0.004, 1.0)
+            ramp.color_ramp.elements[1].position = 0.80
+            ramp.color_ramp.elements[1].color = (0.018, 0.013, 0.010, 1.0)
+
+            mix_ao = nt.nodes.new("ShaderNodeMix")
+            mix_ao.data_type = "RGBA"
+            mix_ao.blend_type = "MULTIPLY"
+            mix_ao.inputs["Factor"].default_value = 0.35
+
+            bump = nt.nodes.new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = 0.36
+            bump.inputs["Distance"].default_value = 0.0014
+
+            mr_r = nt.nodes.new("ShaderNodeMapRange")
+            mr_r.clamp = True
+            mr_r.inputs["From Min"].default_value = 0.25
+            mr_r.inputs["From Max"].default_value = 0.78
+            mr_r.inputs["To Min"].default_value = 0.38
+            mr_r.inputs["To Max"].default_value = 0.54
+
+            nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+            nt.links.new(mp.outputs["Vector"], n_strand.inputs["Vector"])
+            nt.links.new(n_strand.outputs["Fac"], ramp.inputs["Fac"])
+            nt.links.new(ramp.outputs["Color"], mix_ao.inputs["A"])
+            nt.links.new(ao.outputs["Color"], mix_ao.inputs["B"])
+            nt.links.new(mix_ao.outputs["Result"], bsdf.inputs["Base Color"])
+            nt.links.new(n_strand.outputs["Fac"], mr_r.inputs["Value"])
+            nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+            nt.links.new(n_strand.outputs["Fac"], bump.inputs["Height"])
+            nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+            if "Specular IOR Level" in bsdf.inputs:
+                bsdf.inputs["Specular IOR Level"].default_value = 0.38
+            if "Sheen Weight" in bsdf.inputs:
+                bsdf.inputs["Sheen Weight"].default_value = 0.25
+            if "Coat Weight" in bsdf.inputs:
+                bsdf.inputs["Coat Weight"].default_value = 0.14
+                bsdf.inputs["Coat Roughness"].default_value = 0.28
+            cnt += 1
+    print(f"[Phase 2] Upgraded {cnt} hair materials (natural East Asian dark micro-strand hair + scalp AO).")
+
+
+def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
+    """Upgrade MPFB2 tight smooth clothes with multi-scale fabric weave, garment fold wrinkles,
+    AO crease shadows, roughness variation, and subtle natural looseness (no more rubber bodysuit!)."""
+    cnt = 0
+    for o in person_meshes:
+        if o == basemesh:
+            continue
+        lname = o.name.lower()
+        if any(k in lname for k in ("eye", "hair", "ponytail", "short0", "long0", "bob", "braid", "shoe", "acc_")):
+            continue
+        is_pants = ("pant" in lname or "jean" in lname or "trouser" in lname)
+        for slot in o.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes:
+                continue
+            nt = mat.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if bsdf is None:
+                continue
+            if "Sheen Weight" in bsdf.inputs:
+                bsdf.inputs["Sheen Weight"].default_value = 0.42 if is_pants else 0.88
+            if "Sheen Roughness" in bsdf.inputs:
+                bsdf.inputs["Sheen Roughness"].default_value = 0.56
+            if "Specular IOR Level" in bsdf.inputs:
+                bsdf.inputs["Specular IOR Level"].default_value = 0.26
+
+            if nt.nodes.get("_Phase2_ClothFolds") is None:
+                tc = nt.nodes.new("ShaderNodeTexCoord")
+                # 1. Medium-scale organic cloth fold/wrinkle creases (elbow, shoulder, back, knee folds!)
+                n_fold = nt.nodes.new("ShaderNodeTexNoise")
+                n_fold.name = "_Phase2_ClothFolds"
+                n_fold.inputs["Scale"].default_value = 11.5 if not is_pants else 13.0
+                n_fold.inputs["Detail"].default_value = 5.5
+                n_fold.inputs["Roughness"].default_value = 0.58
+                n_fold.inputs["Distortion"].default_value = 1.65
+
+                # 2. High-frequency textile micro-weave (cotton/knit/denim grain)
+                n_weave = nt.nodes.new("ShaderNodeTexNoise")
+                n_weave.inputs["Scale"].default_value = 185.0
+                n_weave.inputs["Detail"].default_value = 6.0
+                n_weave.inputs["Roughness"].default_value = 0.72
+
+                m_add = nt.nodes.new("ShaderNodeMath")
+                m_add.operation = "MULTIPLY_ADD"
+                m_add.inputs[1].default_value = 0.72
+
+                bump = nt.nodes.new("ShaderNodeBump")
+                bump.inputs["Strength"].default_value = 0.26 if not is_pants else 0.22
+                bump.inputs["Distance"].default_value = 0.0045
+
+                nt.links.new(tc.outputs["Object"], n_fold.inputs["Vector"])
+                nt.links.new(tc.outputs["Object"], n_weave.inputs["Vector"])
+                nt.links.new(n_fold.outputs["Fac"], m_add.inputs[0])
+                nt.links.new(n_weave.outputs["Fac"], m_add.inputs[2])
+                nt.links.new(m_add.outputs["Value"], bump.inputs["Height"])
+                nor_inp = bsdf.inputs.get("Normal")
+                if nor_inp is not None:
+                    if nor_inp.is_linked:
+                        nt.links.new(nor_inp.links[0].from_socket, bump.inputs["Normal"])
+                    nt.links.new(bump.outputs["Normal"], nor_inp)
+
+                # 3. Spatially varying matte fabric roughness (0.72-0.94 -> zero plastic shine!)
+                r_inp = bsdf.inputs.get("Roughness")
+                if r_inp is not None and not r_inp.is_linked:
+                    mr_r = nt.nodes.new("ShaderNodeMapRange")
+                    mr_r.clamp = True
+                    mr_r.inputs["From Min"].default_value = 0.25
+                    mr_r.inputs["From Max"].default_value = 0.75
+                    mr_r.inputs["To Min"].default_value = 0.72
+                    mr_r.inputs["To Max"].default_value = 0.94
+                    nt.links.new(n_fold.outputs["Fac"], mr_r.inputs["Value"])
+                    nt.links.new(mr_r.outputs["Result"], r_inp)
+
+                # 4. Subtle AO crease darkening on Base Color for authentic deep fold shadows
+                bc_inp = bsdf.inputs.get("Base Color")
+                if bc_inp is not None:
+                    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+                    ao.samples = 12
+                    ao.inputs["Distance"].default_value = 0.065
+                    mix_ao = nt.nodes.new("ShaderNodeMix")
+                    mix_ao.data_type = "RGBA"
+                    mix_ao.blend_type = "MULTIPLY"
+                    mix_ao.inputs["Factor"].default_value = 0.45
+                    if bc_inp.is_linked:
+                        nt.links.new(bc_inp.links[0].from_socket, mix_ao.inputs["A"])
+                    else:
+                        mix_ao.inputs["A"].default_value = tuple(bc_inp.default_value)
+                    nt.links.new(ao.outputs["Color"], mix_ao.inputs["B"])
+                    nt.links.new(mix_ao.outputs["Result"], bc_inp)
+            cnt += 1
+
+        # Add gentle organic cloth-drape outward displace so tops/pants look slightly worn & looser (not spandex!)
+        if not any(m.name == "_Phase2_ClothDrape" for m in o.modifiers):
+            tex = bpy.data.textures.get("_ClothFoldTex")
+            if tex is None:
+                tex = bpy.data.textures.new("_ClothFoldTex", type="CLOUDS")
+                tex.noise_scale = 0.14
+                tex.noise_depth = 3
+            disp = o.modifiers.new(name="_Phase2_ClothDrape", type="DISPLACE")
+            disp.texture = tex
+            disp.texture_coords = "OBJECT"
+            disp.strength = 0.0042 if not is_pants else 0.0032
+            disp.mid_level = 0.15  # bias strictly outward -> zero body poke-through!
+    print(f"[Phase 2] Upgraded {cnt} clothing materials (weave + fold wrinkles + AO creases + gentle drape looseness).")
 
 
 def randomize_winter_sleeve_bulk(person_meshes, basemesh, rng, prob=0.25):

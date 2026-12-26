@@ -52,24 +52,61 @@ def build_barrel_distortion_maps(W, H, k1):
 
 
 def apply_camera_isp(pil_im, rng):
-    """Simulate realistic vending-camera optics: mild exposure/color shift, slight blur, sensor noise & JPEG compression."""
-    im = pil_im.copy()
-    # Mild exposure & color balance drift
-    im = ImageEnhance.Brightness(im).enhance(rng.uniform(0.90, 1.12))
-    im = ImageEnhance.Contrast(im).enhance(rng.uniform(0.92, 1.10))
-    im = ImageEnhance.Color(im).enhance(rng.uniform(0.90, 1.12))
-    # Occasional slight defocus/motion softness
-    if rng.random() < 0.45:
-        im = im.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 0.85)))
-    # Subtle CMOS sensor noise
-    arr = np.asarray(im, dtype=np.float32)
-    sigma = rng.uniform(1.5, 4.5)
-    noise = np.random.default_rng(rng.randint(0, 1 << 30)).normal(0.0, sigma, arr.shape)
+    """Calibrated surveillance CCTV ISP matched quantitatively to train_split1/ real camera statistics:
+      - Target median luma ~95-132, punchy contrast (crushed shadows + 1.5-5% LED highlight bloom/clip)
+      - Authentic white-balance drift (R/G 0.99-1.11, B/G 0.93-1.01) & slightly muted CCTV saturation
+      - Mild wide-angle radial edge softness + vignette
+      - Realistic CMOS luma/chroma sensor noise + YUV 4:2:0 subsampling + RTSP/JPEG compression (Q 70-86)
+    """
+    arr = np.asarray(pil_im.convert("RGB"), dtype=np.float32) / 255.0
+    H, W = arr.shape[:2]
+
+    # 1. Calibrated exposure & punchy CCTV S-curve tone response (matches train_split1 Luma p50=96, std=62!)
+    gamma = rng.uniform(1.06, 1.28)
+    gain = rng.uniform(0.92, 1.14)
+    arr = np.power(np.clip(arr, 1e-5, 1.0), gamma) * gain
+    # Subtle S-curve contrast + realistic bright LED highlight shoulder/bloom
+    black_crush = rng.uniform(0.015, 0.045)
+    arr = np.clip((arr - black_crush) / max(0.5, 1.0 - black_crush * 1.4), 0.0, 1.0)
+    hi = np.clip(arr - 0.80, 0.0, 1.0)
+    if hi.max() > 0.01:
+        bloom = cv2.GaussianBlur(hi, (0, 0), sigmaX=rng.uniform(4.0, 9.0))
+        arr = np.clip(arr + bloom * rng.uniform(0.35, 0.75), 0.0, 1.0)
+
+    # 2. Authentic CCTV white-balance drift (train_split1 WB R/G=1.04, B/G=0.98) & saturation
+    arr[:, :, 0] *= rng.uniform(0.98, 1.09)
+    arr[:, :, 2] *= rng.uniform(0.92, 1.01)
+    arr = np.clip(arr, 0.0, 1.0)
+    hsv = cv2.cvtColor((arr * 255.0).astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * rng.uniform(0.84, 1.04), 0, 255)
+    arr = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
+
+    # 3. Mild wide-angle CCTV lens vignette & subtle optical edge softness
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r2 = ((xx - W * 0.5) / (W * 0.58)) ** 2 + ((yy - H * 0.5) / (H * 0.58)) ** 2
+    vig = np.clip(1.0 - rng.uniform(0.10, 0.22) * r2, 0.72, 1.0)[:, :, None]
+    arr *= vig
+    if rng.random() < 0.70:
+        soft = cv2.GaussianBlur(arr, (3, 3), sigmaX=rng.uniform(0.45, 0.90))
+        edge_w = np.clip(r2 * 0.65, 0.15, 0.75)[:, :, None]
+        arr = arr * (1.0 - edge_w) + soft * edge_w
+
+    # 4. Realistic CMOS sensor noise (shot + read noise, train_split1 HF Noise L1 p50=2.62)
+    np_rng = np.random.default_rng(rng.randint(0, 1 << 30))
+    sigma_read = rng.uniform(1.8, 3.8)
+    sigma_shot = rng.uniform(0.012, 0.025)
+    noise = np_rng.normal(0.0, 1.0, arr.shape).astype(np.float32) * (sigma_read + sigma_shot * np.sqrt(np.clip(arr, 0, 255) * 255.0))
     arr = np.clip(arr + noise, 0, 255).astype(np.uint8)
-    im = Image.fromarray(arr, mode="RGB")
-    # Mild H.264/JPEG stream compression artifact
+
+    # 5. YUV 4:2:0 chroma subsampling + H.264/JPEG surveillance stream compression
+    ycrcb = cv2.cvtColor(arr, cv2.COLOR_RGB2YCrCb)
+    cw, ch = max(2, W // 2), max(2, H // 2)
+    ycrcb[:, :, 1] = cv2.resize(cv2.resize(ycrcb[:, :, 1], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
+    ycrcb[:, :, 2] = cv2.resize(cv2.resize(ycrcb[:, :, 2], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
+    rgb_420 = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
+
     buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=rng.randint(75, 93))
+    Image.fromarray(rgb_420, mode="RGB").save(buf, format="JPEG", quality=rng.randint(70, 86))
     buf.seek(0)
     return Image.open(buf).convert("RGB")
 

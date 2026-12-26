@@ -1,9 +1,14 @@
-﻿__pycache__/
+__pycache__/
 *.pyc
 *.pyo
 .DS_Store
 Thumbs.db
 assets/dr_characters/*.blend
 assets/dr_characters/*.blend1
+assets/dr_characters/manifest.json
+models/**/*.safetensors
+models/*.safetensors
+pose/
+train_split1/
 output_*/
 output_*.log

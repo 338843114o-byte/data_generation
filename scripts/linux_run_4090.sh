@@ -27,11 +27,39 @@ OUT_PREFIX="${OUT_PREFIX:-output_4090}"
 GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
 RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 SDXL Depth+Canny AI refinement
-DENOISE="${DENOISE:-0.36}"
+DENOISE="${DENOISE:-0.48}"
 AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
+LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_sdxl_lora}"
+LORA_SCALE="${LORA_SCALE:-0.65}"
+MIN_BLENDER_VRAM_MIB="${MIN_BLENDER_VRAM_MIB:-5000}"
+MIN_SDXL_VRAM_MIB="${MIN_SDXL_VRAM_MIB:-15000}"
+
+# Auto-detect SDXL venv Python if available
+if [ -z "${SDXL_PYTHON:-}" ]; then
+  if [ -x "$HOME/.venvs/data_gen_sdxl/bin/python" ]; then
+    SDXL_PYTHON="$HOME/.venvs/data_gen_sdxl/bin/python"
+  else
+    SDXL_PYTHON="python3"
+  fi
+fi
 
 # Mainland China HuggingFace mirror (override with HF_ENDPOINT=https://huggingface.co if outside China)
 export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+
+check_gpu_vram() {
+  local gid="$1"
+  local need_mib="$2"
+  local stage="$3"
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    local free_mib
+    free_mib=$(nvidia-smi --id="$gid" --query-gpu=memory.free --format=csv,noheader,nounits | head -n 1 | tr -d ' ')
+    echo "[GPU ${gid}] Free VRAM before ${stage}: ${free_mib} MiB (need >= ${need_mib} MiB)"
+    if [ "${free_mib:-0}" -lt "$need_mib" ]; then
+      echo "[ERROR][GPU ${gid}] Insufficient free VRAM (${free_mib} < ${need_mib} MiB) for ${stage}. Aborting to protect running jobs!"
+      return 1
+    fi
+  fi
+}
 
 # Auto-detect Blender if BLENDER_EXE not explicitly set
 if [ -z "${BLENDER_EXE:-}" ]; then
@@ -69,6 +97,7 @@ run_gpu_worker() {
     extra_flags+=(--single-base)
   fi
 
+  check_gpu_vram "$gid" "$MIN_BLENDER_VRAM_MIB" "Blender Cycles" || return 1
   echo "[GPU ${gid}] Starting Blender ${ENGINE} batch (N=${N}, seed=${seed}) -> ${out_dir}"
   python3 "$ROOT_DIR/scripts/04b_batch_multi_character.py" \
     --gpu-id "$gid" \
@@ -83,12 +112,18 @@ run_gpu_worker() {
     "${extra_flags[@]}"
 
   if [ "$RUN_AI_REFINE" = "1" ]; then
-    echo "[GPU ${gid}] Starting Phase 3 SDXL Dual-CN (Depth+Canny) AI Sim2Real -> ${out_dir}/images_ai"
-    CUDA_VISIBLE_DEVICES="$gid" python3 "$ROOT_DIR/scripts/07_ai_refine.py" \
+    check_gpu_vram "$gid" "$MIN_SDXL_VRAM_MIB" "SDXL LoRA AI Refine" || return 1
+    local lora_flags=()
+    if [ -n "$LORA_PATH" ] && [ -e "$LORA_PATH" ]; then
+      lora_flags+=(--lora-path "$LORA_PATH" --lora-scale "$LORA_SCALE")
+    fi
+    echo "[GPU ${gid}] Starting Phase 3 SDXL Dual-CN (Depth+Canny) + Real-Cooler LoRA -> ${out_dir}/images_ai"
+    CUDA_VISIBLE_DEVICES="$gid" "$SDXL_PYTHON" "$ROOT_DIR/scripts/07_ai_refine.py" \
       "$out_dir" \
       --backend diffusers \
       --scope "$AI_SCOPE" \
       --denoise "$DENOISE" \
+      "${lora_flags[@]}" \
       --cctv-finish
   fi
   echo "[GPU ${gid}] ALL DONE -> ${out_dir}"

@@ -177,6 +177,7 @@ ACC_OBJS = []
 PHONE_OBJ = None
 if PHASE2_CHAR_REALISM:
     SR.upgrade_character_skin_and_nails_phase2(bm, engine=ENGINE)
+    SR.upgrade_character_hair_phase2(person_meshes, bm)
     SR.upgrade_clothing_sheen_phase2(person_meshes, bm)
     if PAD_COMPRESS_ENABLED:
         SR.setup_fingertip_soft_tissue_compression(bm)
