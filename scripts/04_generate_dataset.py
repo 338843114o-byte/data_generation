@@ -83,14 +83,17 @@ LEFT_HAND_RATIO = float(ARGS.get("left_hand_ratio", 0.45))
 DOOR_RAND_ENABLED = bool(ARGS.get("door_rand", True))
 DOOR_ANGLE_RANGE = ARGS.get("door_angle_range", [52.0, 122.0])
 EMPTY_HAND_RATIO = float(ARGS.get("empty_hand_ratio", 0.12))
-SHELF_DROPOUT_RANGE = ARGS.get("shelf_dropout", [0.10, 0.35])  # hide 10-35% of non-held shelf products
+SHELF_DROPOUT_RANGE = ARGS.get("shelf_dropout", [0.02, 0.12])  # densely stocked shelves (train_split1 style!)
 SHELF_POS_JITTER_M = float(ARGS.get("shelf_pos_jitter_m", 0.008))
 SHELF_YAW_JITTER_DEG = float(ARGS.get("shelf_yaw_jitter_deg", 14.0))
 LIGHT_RAND_ENABLED = bool(ARGS.get("light_rand", True))
 HDRI_RAND_ENABLED = bool(ARGS.get("hdri_rand", True))
 HDRI_DIR = ARGS.get("hdri_dir", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "assets", "hdris")))
-CAM_JITTER_DEG = float(ARGS.get("cam_jitter_deg", 2.2))
+REAL_CCTV_CAM = bool(ARGS.get("real_cctv_cam", True))
+INVERT_CAM_PROB = float(ARGS.get("invert_cam_prob", 0.75))  # ~75% shelf-top/customer-bottom (matches train_split1/!)
+CAM_JITTER_DEG = float(ARGS.get("cam_jitter_deg", 2.5))
 CAM_JITTER_M = float(ARGS.get("cam_jitter_m", 0.015))
+STORE_BG_ID = 200  # Encoded in _raw_masks for pixel-exact exterior store background AI zone (zeroed in final instance masks)
 RENDER_AMODAL = bool(ARGS.get("amodal_mask", True))
 EXPORT_DEPTH = bool(ARGS.get("export_depth", True))
 DEPTH_RANGE_M = ARGS.get("depth_range_m", [0.25, 3.0])  # ControlNet inverse depth: 0.25m->white, 3.0m->black
@@ -786,8 +789,12 @@ def render_workbench_mask(path, visible_obj_names, include_occluders=True):
                 elif o.name in GLASS_NAMES:
                     o.hide_render = True
                 else:
-                    # Keep opaque cabinet/shelf occluders visible as ID=0 if normally rendered
+                    # Keep opaque cabinet/shelf occluders visible as ID=0; mark exterior Store_* box as STORE_BG_ID
                     o.hide_render = prev_hide[o.name]
+                    if o.name.startswith("Store_"):
+                        o.color = (STORE_BG_ID / 255.0, 0.0, 0.0, 1.0)
+                    else:
+                        o.color = (0.0, 0.0, 0.0, 1.0)
             else:
                 o.hide_render = (o.name not in visible_obj_names)
     sc.render.filepath = path
@@ -848,8 +855,36 @@ def randomize_lights(rng):
 
 
 def randomize_camera(rng):
-    """Apply tiny camera mount tolerance jitter."""
-    if not main_cam or (CAM_JITTER_DEG <= 0 and CAM_JITTER_M <= 0):
+    """Align camera to real train_split1/ top-bezel wide-angle CCTV mount (zero blocking top slab) + mount jitter."""
+    if not main_cam:
+        return {}
+    if REAL_CCTV_CAM:
+        # Tucked right below 冷藏柜内部顶部板 (Z=1.56) -> eliminates the 30% blank white top slab and enlarges shelves + hand!
+        loc = Vector((
+            0.34 + rng.uniform(-0.030, 0.025),
+            -0.406 + rng.uniform(-0.010, 0.010),
+            1.540 + rng.uniform(-0.008, 0.006),
+        ))
+        rx_deg = rng.uniform(7.5, 13.5)
+        ry_deg = rng.uniform(-10.0, -5.5)
+        rz_deg = rng.uniform(170.0, 178.0)
+        rot_m = Euler((math.radians(rx_deg), math.radians(ry_deg), math.radians(rz_deg)), "XYZ").to_matrix().to_4x4()
+        inverted = (rng.random() < INVERT_CAM_PROB)
+        if inverted:
+            # Pure 180-deg optical-axis rotation (det=+1, NEVER mirrors text!): shelf TOP, customer BOTTOM (train_split1!)
+            rot_m = rot_m @ Matrix.Rotation(math.pi, 4, "Z")
+        main_cam.matrix_world = Matrix.Translation(loc) @ rot_m
+        lens_mm = rng.uniform(10.2, 11.5)  # ~116-122 deg wide-angle CCTV FOV
+        main_cam.data.lens = lens_mm
+        bpy.context.view_layer.update()
+        return {
+            "real_cctv_cam": True,
+            "inverted_180": inverted,
+            "lens_mm": round(lens_mm, 2),
+            "loc": [round(x, 4) for x in loc],
+            "rot_deg": [round(rx_deg, 2), round(ry_deg, 2), round(rz_deg, 2)],
+        }
+    if CAM_JITTER_DEG <= 0 and CAM_JITTER_M <= 0:
         return {}
     dt = Vector((
         rng.uniform(-CAM_JITTER_M, CAM_JITTER_M),
@@ -1119,6 +1154,7 @@ def main():
         hdri_rec = randomize_hdri(rng, strength_mult=store_rec.get("hdri_mult", 1.0))
         light_rec = randomize_lights(rng)
         cam_rec = randomize_camera(rng)
+        cloth_rec = SR.randomize_everyday_clothing_v10(person_meshes, bm, rng) if PHASE2_CHAR_REALISM else {}
         acc_name = SR.randomize_wrist_accessory(ACC_OBJS, rng, prob=WRIST_ACC_PROB) if ACC_OBJS else None
         phone_state = SR.randomize_left_hand_phone(PHONE_OBJ, rng, prob=PHONE_PROB) if PHONE_OBJ else None
         winter_rec = (

@@ -177,9 +177,12 @@ def main():
         im = np.array(Image.open(raw_path).convert("RGBA"))
         assert im.shape[0] == H and im.shape[1] == W, im.shape
         opaque = im[:, :, 3] > 128
-        ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
+        raw_ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
+        store_bg_mask = (raw_ids == 200).astype(np.uint8) * 255
+        ids = np.where(raw_ids == 200, 0, raw_ids).astype(np.uint8)
         if do_mirror:
             ids = np.fliplr(ids)
+            store_bg_mask = np.fliplr(store_bg_mask)
             rgb_path = os.path.join(OUT, s["rgb"])
             if os.path.exists(rgb_path):
                 Image.open(rgb_path).transpose(Image.FLIP_LEFT_RIGHT).save(rgb_path)
@@ -190,6 +193,7 @@ def main():
         if do_fisheye:
             map1, map2 = fe_maps
             ids = cv2.remap(ids, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            store_bg_mask = cv2.remap(store_bg_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             rgb_path = os.path.join(OUT, s["rgb"])
             if os.path.exists(rgb_path):
                 rgb_arr = np.asarray(Image.open(rgb_path).convert("RGB"))
@@ -205,6 +209,8 @@ def main():
 
         Image.fromarray(ids, mode="L").save(os.path.join(OUT, "masks", f"instance_{i:04d}.png"))
         Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
+        if (store_bg_mask > 0).any():
+            Image.fromarray(store_bg_mask, mode="L").save(os.path.join(OUT, "masks", f"store_bg_{i:04d}.png"))
 
         # Decode amodal held-only mask if available (for exact visibility ratio & amodal bbox!)
         held_amodal_area = None

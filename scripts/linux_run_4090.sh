@@ -27,10 +27,12 @@ OUT_PREFIX="${OUT_PREFIX:-output_4090}"
 GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
 RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 SDXL Depth+Canny AI refinement
-DENOISE="${DENOISE:-0.48}"
+DENOISE="${DENOISE:-0.54}"
+BG_DENOISE="${BG_DENOISE:-0.78}"
 AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
 LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_sdxl_lora}"
-LORA_SCALE="${LORA_SCALE:-0.65}"
+LORA_SCALE="${LORA_SCALE:-0.72}"
+USE_OSD="${USE_OSD:-1}"                # Set 1 to overlay authentic CCTV timestamp + CAM label
 MIN_BLENDER_VRAM_MIB="${MIN_BLENDER_VRAM_MIB:-5000}"
 MIN_SDXL_VRAM_MIB="${MIN_SDXL_VRAM_MIB:-15000}"
 
@@ -117,14 +119,20 @@ run_gpu_worker() {
     if [ -n "$LORA_PATH" ] && [ -e "$LORA_PATH" ]; then
       lora_flags+=(--lora-path "$LORA_PATH" --lora-scale "$LORA_SCALE")
     fi
-    echo "[GPU ${gid}] Starting Phase 3 SDXL Dual-CN (Depth+Canny) + Real-Cooler LoRA -> ${out_dir}/images_ai"
+    local osd_flags=()
+    if [ "$USE_OSD" = "1" ]; then
+      osd_flags+=(--osd)
+    fi
+    echo "[GPU ${gid}] Starting v10 Zone-Decoupled SDXL Dual-CN + Real-Cooler LoRA -> ${out_dir}/images_ai"
     CUDA_VISIBLE_DEVICES="$gid" "$SDXL_PYTHON" "$ROOT_DIR/scripts/07_ai_refine.py" \
       "$out_dir" \
       --backend diffusers \
       --scope "$AI_SCOPE" \
+      --bg-denoise "$BG_DENOISE" \
       --denoise "$DENOISE" \
       "${lora_flags[@]}" \
-      --cctv-finish
+      --cctv-finish \
+      "${osd_flags[@]}"
   fi
   echo "[GPU ${gid}] ALL DONE -> ${out_dir}"
 }

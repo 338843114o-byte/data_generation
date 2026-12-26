@@ -255,17 +255,17 @@ def tune_cabinet_lights_phase1():
             continue
         L = o.data
         if o.name.startswith("灯带补光"):
-            L.energy = 24.0
-            L.size = 0.035
+            L.energy = 17.0
+            L.size = 0.032
             L.size_y = 0.95
             if hasattr(L, "spread"):
-                L.spread = math.radians(85.0)
-            L.color = (0.94, 0.97, 1.0)  # cool chilled cabinet LED
+                L.spread = math.radians(82.0)
+            L.color = (0.91, 0.96, 1.0)  # crisp cool chilled cabinet LED (train_split1 style)
             tuned += 1
         elif o.name == "FantaFill":
-            L.energy = 5.0
+            L.energy = 3.5
             if hasattr(L, "spread"):
-                L.spread = math.radians(110.0)
+                L.spread = math.radians(105.0)
             tuned += 1
     # Also ensure visible LED strip mesh emission isn't excessively blown out + subtle LED bead modulation
     em_mat = bpy.data.materials.get("柜内灯带")
@@ -881,36 +881,36 @@ def _ensure_store_corner_props(floor_z):
 
 
 def randomize_store_environment(rng, enable_props=False):
-    """Per-frame clean 3D floor & realistic lighting (no fake CG clutter props by default)."""
+    """Per-frame 3D floor & real train_split1/ high-contrast 'bright cooler vs dim exterior' lighting."""
     floor_choices = [
-        "tile_light", "tile_warm_mall", "wood_store", "terrazzo_store",
-        "dirty_concrete", "green_epoxy", "outdoor_brick", "tile_warning_tape",
+        "dirty_concrete", "tile_light", "tile_warm_mall", "terrazzo_store",
+        "wood_store", "green_epoxy", "outdoor_brick", "tile_warning_tape",
     ]
     style = rng.choice(floor_choices)
     floor, cl = build_convenience_store_box(floor_style=style)
+    # Calibrated to train_split1/: 70% dim/moody exterior vs bright cool LED cabinet interior!
     lighting_mode = rng.choices(
-        ["night_dark", "warm_convenience", "cool_supermarket", "backlit_daylight"],
-        weights=[0.25, 0.35, 0.25, 0.15], k=1,
+        ["dim_convenience", "night_dark", "cool_supermarket", "warm_daylight"],
+        weights=[0.42, 0.28, 0.20, 0.10], k=1,
     )[0]
-    hdri_mult = 1.0
+    hdri_mult = 0.30
     if cl and cl.type == "LIGHT":
         if lighting_mode == "night_dark":
             cl.data.energy = rng.uniform(3.0, 9.0)
-            hdri_mult = rng.uniform(0.06, 0.15)
-            cl.data.color = (1.0, 0.80, 0.60)
+            hdri_mult = rng.uniform(0.05, 0.14)
+            cl.data.color = (0.88, 0.88, 0.92)
+        elif lighting_mode == "dim_convenience":
+            cl.data.energy = rng.uniform(11.0, 26.0)
+            hdri_mult = rng.uniform(0.15, 0.34)
+            cl.data.color = (0.92, 0.94, 0.98)
         elif lighting_mode == "cool_supermarket":
-            cl.data.energy = rng.uniform(70.0, 105.0)
-            hdri_mult = rng.uniform(0.90, 1.20)
+            cl.data.energy = rng.uniform(34.0, 58.0)
+            hdri_mult = rng.uniform(0.42, 0.68)
             cl.data.color = (0.92, 0.96, 1.0)
-        elif lighting_mode == "backlit_daylight":
-            cl.data.energy = rng.uniform(95.0, 135.0)
-            hdri_mult = rng.uniform(1.10, 1.45)
-            cl.data.color = (1.0, 0.96, 0.90)
         else:
-            cl.data.energy = rng.uniform(45.0, 75.0)
-            hdri_mult = rng.uniform(0.65, 0.95)
-            warm_t = rng.uniform(0.0, 0.7)
-            cl.data.color = (1.0, 0.82 + 0.12 * warm_t, 0.64 + 0.20 * warm_t)
+            cl.data.energy = rng.uniform(50.0, 78.0)
+            hdri_mult = rng.uniform(0.58, 0.88)
+            cl.data.color = (1.0, 0.94, 0.86)
 
     # Ensure any previously built exterior clutter props stay strictly hidden when enable_props=False
     for nm in ("Store_Prop_PlasticStool", "Store_Prop_FloorMat", "Store_Prop_TrashBin", "Store_Prop_Crate",
@@ -1303,14 +1303,149 @@ def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
             tex = bpy.data.textures.get("_ClothFoldTex")
             if tex is None:
                 tex = bpy.data.textures.new("_ClothFoldTex", type="CLOUDS")
-                tex.noise_scale = 0.14
+                tex.noise_scale = 0.18
                 tex.noise_depth = 3
             disp = o.modifiers.new(name="_Phase2_ClothDrape", type="DISPLACE")
             disp.texture = tex
             disp.texture_coords = "OBJECT"
-            disp.strength = 0.0042 if not is_pants else 0.0032
-            disp.mid_level = 0.15  # bias strictly outward -> zero body poke-through!
-    print(f"[Phase 2] Upgraded {cnt} clothing materials (weave + fold wrinkles + AO creases + gentle drape looseness).")
+            disp.strength = 0.0085 if not is_pants else 0.0075
+            disp.mid_level = 0.0  # strictly outward -> relaxed silhouette, zero body poke-through!
+    print(f"[Phase 2] Upgraded {cnt} clothing materials (weave + fold wrinkles + AO creases + relaxed drape looseness).")
+
+
+def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
+    """Per-frame casual everyday clothing looseness + sneaker/footwear color randomization (train_split1 style).
+    Breaks the 'tight spandex NPC + pointy black dress shoes' look safely with strictly outward displacement.
+    """
+    top_palette = [
+        ("charcoal_hoodie",   (0.045, 0.048, 0.055, 1.0)),
+        ("navy_denim_jacket", (0.032, 0.052, 0.095, 1.0)),
+        ("offwhite_loose_tee",(0.580, 0.565, 0.535, 1.0)),
+        ("heather_grey_top",  (0.220, 0.225, 0.235, 1.0)),
+        ("olive_casual_coat", (0.085, 0.098, 0.068, 1.0)),
+        ("slate_blue_top",    (0.095, 0.135, 0.190, 1.0)),
+        ("dark_black_jacket", (0.022, 0.023, 0.026, 1.0)),
+        ("khaki_overshirt",   (0.245, 0.205, 0.155, 1.0)),
+    ]
+    pants_palette = [
+        ("dark_jeans",        (0.035, 0.048, 0.078, 1.0)),
+        ("grey_sweatpants",   (0.185, 0.190, 0.200, 1.0)),
+        ("black_joggers",     (0.024, 0.025, 0.028, 1.0)),
+        ("washed_blue_jeans", (0.085, 0.125, 0.185, 1.0)),
+        ("khaki_chinos",      (0.200, 0.170, 0.125, 1.0)),
+    ]
+    shoe_palette = [
+        ("white_sneakers",    (0.68, 0.69, 0.71, 1.0), 0.58),
+        ("grey_trainers",     (0.24, 0.25, 0.27, 1.0), 0.66),
+        ("black_sneakers",    (0.03, 0.032, 0.036, 1.0), 0.68),
+        ("navy_sneakers",     (0.04, 0.06, 0.11, 1.0), 0.64),
+        ("beige_casual",      (0.32, 0.27, 0.21, 1.0), 0.65),
+    ]
+    top_name, top_col = rng.choice(top_palette)
+    pants_name, pants_col = rng.choice(pants_palette)
+    shoe_name, shoe_col, shoe_rough = rng.choice(shoe_palette)
+
+    # Relaxed everyday fit: smooth outward drape only (NO Solidify even_offset -> zero miter spikes!)
+    top_drape = round(rng.uniform(0.0055, 0.0105), 4)
+    pants_drape = round(rng.uniform(0.0050, 0.0095), 4)
+    jacket_thick = 0.0
+
+    for o in person_meshes:
+        if o == basemesh:
+            continue
+        lname = o.name.lower()
+        if any(k in lname for k in ("eye", "hair", "ponytail", "short0", "long0", "bob", "braid", "acc_")):
+            continue
+        is_shoe = ("shoe" in lname or "sneaker" in lname or "boot" in lname)
+        is_pants = ("pant" in lname or "jean" in lname or "trouser" in lname)
+
+        if is_shoe:
+            for slot in o.material_slots:
+                mat = slot.material
+                if not mat or not mat.use_nodes:
+                    continue
+                bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                if bsdf is None:
+                    continue
+                if "Base Color" in bsdf.inputs and not bsdf.inputs["Base Color"].is_linked:
+                    bsdf.inputs["Base Color"].default_value = shoe_col
+                elif "Base Color" in bsdf.inputs:
+                    # Tint existing shoe texture softly toward everyday sneaker color
+                    nt = mat.node_tree
+                    tn = nt.nodes.get("_V10_ShoeTint")
+                    if tn is None:
+                        tn = nt.nodes.new("ShaderNodeMix")
+                        tn.name = "_V10_ShoeTint"
+                        tn.data_type = "RGBA"
+                        tn.blend_type = "MIX"
+                        src_sock = bsdf.inputs["Base Color"].links[0].from_socket
+                        nt.links.new(src_sock, tn.inputs["A"])
+                        nt.links.new(tn.outputs["Result"], bsdf.inputs["Base Color"])
+                    tn.inputs["Factor"].default_value = 0.72
+                    tn.inputs["B"].default_value = shoe_col
+                if "Roughness" in bsdf.inputs and not bsdf.inputs["Roughness"].is_linked:
+                    bsdf.inputs["Roughness"].default_value = shoe_rough
+                if "Specular IOR Level" in bsdf.inputs:
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.25
+            continue
+
+        # Update drape looseness on tops & pants
+        disp = o.modifiers.get("_Phase2_ClothDrape")
+        if disp is not None:
+            disp.strength = pants_drape if is_pants else top_drape
+            disp.mid_level = 0.0
+
+        # Optional relaxed jacket/hoodie thickness on tops (strictly outward!)
+        if not is_pants:
+            sol = o.modifiers.get("_V10_LooseShell")
+            if jacket_thick > 0:
+                if sol is None:
+                    sol = o.modifiers.new(name="_V10_LooseShell", type="SOLIDIFY")
+                sol.thickness = jacket_thick
+                sol.offset = 1.0
+                sol.use_even_offset = True
+                sol.show_render = True
+                sol.show_viewport = True
+            elif sol is not None:
+                sol.show_render = False
+                sol.show_viewport = False
+
+        # Subtle everyday color shift on top/pants (65% blend with base pattern so weave/knit stays visible!)
+        tgt_col = pants_col if is_pants else top_col
+        for slot in o.material_slots:
+            mat = slot.material
+            if not mat or not mat.use_nodes:
+                continue
+            nt = mat.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if bsdf is None:
+                continue
+            bc_inp = bsdf.inputs.get("Base Color")
+            if bc_inp is None:
+                continue
+            tn = nt.nodes.get("_V10_ClothTint")
+            if tn is None:
+                tn = nt.nodes.new("ShaderNodeMix")
+                tn.name = "_V10_ClothTint"
+                tn.data_type = "RGBA"
+                tn.blend_type = "MIX"
+                if bc_inp.is_linked:
+                    src_sock = bc_inp.links[0].from_socket
+                    nt.links.new(src_sock, tn.inputs["A"])
+                else:
+                    tn.inputs["A"].default_value = tuple(bc_inp.default_value)
+                nt.links.new(tn.outputs["Result"], bc_inp)
+            tn.inputs["Factor"].default_value = rng.uniform(0.45, 0.78)
+            tn.inputs["B"].default_value = tgt_col
+
+    return {
+        "top": top_name,
+        "pants": pants_name,
+        "shoes": shoe_name,
+        "top_drape_m": top_drape,
+        "pants_drape_m": pants_drape,
+        "jacket_thick_m": jacket_thick,
+    }
 
 
 def randomize_winter_sleeve_bulk(person_meshes, basemesh, rng, prob=0.25):

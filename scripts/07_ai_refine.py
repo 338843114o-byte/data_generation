@@ -38,14 +38,24 @@ ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 DEFAULT_COMFY_WF = os.path.join(ROOT_DIR, "configs", "comfyui_sim2real_depth_inpaint.json")
 
 DEFAULT_PROMPT = (
-    "real_cooler_cctv, candid top-down surveillance CCTV photo inside unmanned vending fridge, "
-    "real East Asian customer hand and arm, realistic skin pores, tendons, natural dark hair, "
-    "wrinkled casual fabric clothes, cool LED glare, authentic camera grain"
+    "real_cooler_cctv, candid top-down security CCTV photo inside unmanned vending fridge, "
+    "real East Asian customer in loose casual jacket or hoodie, realistic hand skin pores, natural black hair, "
+    "bright cool LED fridge vs dim convenience store floor, authentic camera grain"
 )
 DEFAULT_NEG_PROMPT = (
-    "3d render, cgi, blender, plastic skin, doll hair, wax hand, smooth rubber clothes, "
-    "beanie, turban, helmet, extra fingers, deformed hand, mutated fingers, cartoon, anime, watermark, garbled text"
+    "3d render, cgi, blender, plastic skin, doll hair, wax hand, tight spandex clothes, empty blank tile room, "
+    "beanie, turban, helmet, holding two items, second product, extra snack, extra bottle, "
+    "extra fingers, deformed hand, mutated fingers, cartoon, anime, watermark, garbled text"
 )
+
+BG_SCENE_PROMPTS = [
+    "real_cooler_cctv, candid top-down CCTV outside vending fridge, stacked brown cardboard boxes on worn concrete floor, dim convenience store corner, realistic shadows",
+    "real_cooler_cctv, candid top-down CCTV outside vending cooler, convenience store snack shelves and scuffed floor tiles, dim ambient light, authentic security camera",
+    "real_cooler_cctv, candid top-down CCTV outside vending fridge, potted green indoor plant beside dark cement floor, dim corridor shadows, authentic surveillance camera",
+    "real_cooler_cctv, candid top-down CCTV outside vending cooler, scuffed grey epoxy floor, distant store counter and seating, moody ambient store lighting, realistic grain",
+    "real_cooler_cctv, candid top-down CCTV outside vending fridge, weathered beige mall floor tiles, plastic delivery crates near wall, candid low-light security camera",
+    "real_cooler_cctv, candid top-down CCTV outside vending cooler, weathered concrete storefront floor, metal roller shutter door edge, authentic security camera footage",
+]
 
 
 def parse_args():
@@ -70,14 +80,17 @@ def parse_args():
     ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
     ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
     ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors or dir)")
-    ap.add_argument("--lora-scale", type=float, default=0.65, help="LoRA adapter weight (recommended 0.55-0.75)")
+    ap.add_argument("--lora-scale", type=float, default=0.72, help="LoRA adapter weight (recommended 0.65-0.80)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.48, help="AI denoise strength (recommended 0.44-0.55 with LoRA)")
-    ap.add_argument("--depth-strength", type=float, default=0.72, help="ControlNet Depth strength")
-    ap.add_argument("--canny-strength", type=float, default=0.36, help="ControlNet Canny strength")
+    ap.add_argument("--denoise", type=float, default=0.54, help="Pass 2 person+scene denoise strength (0.48-0.60)")
+    ap.add_argument("--bg-denoise", type=float, default=0.78, help="Pass 1 exterior store background denoise (0.70-0.84)")
+    ap.add_argument("--bg-depth-strength", type=float, default=0.40, help="Pass 1 loose perspective Depth strength for exterior bg")
+    ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable v10 two-pass zone-decoupled bg+torso refinement")
+    ap.add_argument("--depth-strength", type=float, default=0.64, help="Pass 2 ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.34, help="Pass 2 ControlNet Canny strength")
     ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
@@ -86,6 +99,7 @@ def parse_args():
     ap.add_argument("--mask-dilate-px", type=int, default=3, help="Expand person_only edit mask outward (never into products)")
     ap.add_argument("--color-match", type=float, default=0.35, help="LAB boundary tone matching factor (0=off)")
     ap.add_argument("--cctv-finish", action="store_true", help="Apply final CCTV codec finish (CMOS grain + YUV 4:2:0 + JPEG)")
+    ap.add_argument("--osd", action="store_true", help="Overlay authentic subtle CCTV timestamp + CAM01/AI CAM OSD watermark")
     ap.add_argument("--limit", type=int, default=0, help="Optional max number of samples to process (0=all)")
     ap.add_argument("--ids", default="", help="Optional comma-separated sample IDs (e.g. 0,1,4)")
     ap.add_argument("--save-masks", action="store_true", help="Save edit/protect/zone/canny maps into _ai_masks/")
@@ -212,6 +226,79 @@ def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.
     else:
         metrics = {"product_inner_px": 0, "contact_band_px": int((cb_u8 > 0).sum()), "lock_exact_err_vs_harm": 0.0, "tone_shift_vs_raw_l1": 0.0}
     return comp, metrics
+
+
+def build_person_subzones(inst_ids, person_mask, depth_u8, held_pid=None):
+    """Split person_mask into:
+      - hand_zone  : Active reaching hand/wrist (~220px around held product, or nearest 35% of person depth)
+                     -> receives FULL crisp Canny+Depth so 5 fingers & grasp stay rock-solid!
+      - torso_zone : Clothing, shoulders, legs, hair, shoes
+                     -> receives SOFTENED Canny (x0.22) so LoRA freely generates real loose folds & hair!
+    """
+    H, W = inst_ids.shape[:2]
+    hand_zone = np.zeros((H, W), dtype=np.uint8)
+    pers_bool = person_mask > 0
+    if not pers_bool.any():
+        return hand_zone, np.zeros((H, W), dtype=np.uint8)
+
+    rad = max(40, int(round(220 * H / 1080.0)))
+    if held_pid is not None and (inst_ids == held_pid).any():
+        held_m = (inst_ids == held_pid).astype(np.uint8) * 255
+        # Fast distance transform instead of giant morphological dilate
+        dist = cv2.distanceTransform(255 - held_m, cv2.DIST_L2, 3)
+        hand_zone[(dist <= rad) & pers_bool] = 255
+    elif depth_u8 is not None:
+        # Empty-hand fallback: closest 35% of person pixels in inverse depth (brighter = closer)
+        p_vals = depth_u8[pers_bool]
+        thr = float(np.percentile(p_vals, 65.0))
+        hand_zone[(depth_u8 >= thr) & pers_bool] = 255
+
+    torso_zone = np.where(pers_bool & (hand_zone == 0), 255, 0).astype(np.uint8)
+    return hand_zone, torso_zone
+
+
+def load_or_estimate_store_bg_mask(ds, sid, inst_ids, depth_u8, masks):
+    """Load pixel-exact Store_* exterior background mask exported by 05_postprocess.py (or estimate from far depth)."""
+    H, W = inst_ids.shape[:2]
+    p = os.path.join(ds, "masks", f"store_bg_{sid:04d}.png")
+    if os.path.exists(p):
+        bg = np.asarray(Image.open(p).convert("L"))
+        if bg.shape != (H, W):
+            bg = cv2.resize(bg, (W, H), interpolation=cv2.INTER_NEAREST)
+        bg = (bg > 127).astype(np.uint8) * 255
+    elif depth_u8 is not None:
+        bg = ((depth_u8 < 125) & (masks["product"] == 0) & (masks["person"] == 0)).astype(np.uint8) * 255
+    else:
+        bg = np.zeros((H, W), dtype=np.uint8)
+    # Strictly protect products + 4px rim around person so Pass 1 never eats into fingers or products!
+    k_prot = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    forbid = cv2.dilate(((masks["product"] > 0) | (masks["person"] > 0)).astype(np.uint8) * 255, k_prot, iterations=1)
+    bg[forbid > 0] = 0
+    return bg
+
+
+def apply_cctv_osd_watermark(rgb, seed=0):
+    """Add authentic subtle Chinese vending CCTV timestamp & camera label (matches train_split1/)."""
+    rng = np.random.default_rng(seed)
+    H, W = rgb.shape[:2]
+    out = rgb.copy()
+    day = int(rng.integers(15, 29))
+    hr = int(rng.integers(7, 23))
+    mn = int(rng.integers(0, 60))
+    sc_v = int(rng.integers(0, 60))
+    ts = f"2026-10-{day:02d} {hr:02d}:{mn:02d}:{sc_v:02d}"
+    cam_lbl = str(rng.choice(["CAM01", "AI CAM", "IP Camera"]))
+    scale = max(0.55, W / 1920.0 * 0.92)
+    thick = max(1, int(round(scale * 2.0)))
+    pad_x = int(round(W * 0.018))
+    pad_y_top = int(round(H * 0.052))
+    pad_y_bot = int(round(H * 0.962))
+    font = cv2.FONT_HERSHEY_SIMPLEX
+
+    for text, org in ((ts, (pad_x, pad_y_top)), (cam_lbl, (pad_x, pad_y_bot))):
+        cv2.putText(out, text, org, font, scale, (18, 18, 20), thick + 2, cv2.LINE_AA)
+        cv2.putText(out, text, org, font, scale, (232, 235, 238), thick, cv2.LINE_AA)
+    return out
 
 
 def apply_cctv_codec_finish(rgb, seed=0):
@@ -418,8 +505,8 @@ def refine_comfyui(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed, sample_i
 _DIFFUSERS_PIPE = None
 
 
-def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
-    """Run SDXL + Multi-ControlNet (Depth + Canny) + Masked Inpaint via PyTorch Diffusers (16-24GB GPU)."""
+def _ensure_diffusers_pipe(args):
+    """Lazy-load SDXL + Multi-ControlNet (Depth + Canny) + optional Real-Cooler LoRA once per process."""
     global _DIFFUSERS_PIPE
     import torch
     from diffusers import ControlNetModel, StableDiffusionXLControlNetInpaintPipeline, DPMSolverMultistepScheduler
@@ -480,39 +567,98 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, edit_mask, args, seed):
             elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
                 pipe.vae.enable_slicing()
         _DIFFUSERS_PIPE = pipe
+    return _DIFFUSERS_PIPE
 
-    H, W = orig_rgb.shape[:2]
+
+def _run_diffusers_pass(pipe, init_rgb, depth_u8, canny_u8, edit_mask, prompt, neg_prompt, denoise, depth_s, canny_s, steps, cfg, seed, use_canny=True):
+    import torch
+    H, W = init_rgb.shape[:2]
     w_sd = (min(W, 1280) // 8) * 8
     h_sd = (int(round(w_sd * H / float(W))) // 8) * 8
 
-    im_pil = Image.fromarray(orig_rgb).resize((w_sd, h_sd), Image.LANCZOS)
+    im_pil = Image.fromarray(init_rgb).resize((w_sd, h_sd), Image.LANCZOS)
     mask_pil = Image.fromarray(edit_mask, mode="L").resize((w_sd, h_sd), Image.NEAREST)
     d_arr = depth_u8 if depth_u8 is not None else np.zeros((H, W), dtype=np.uint8)
     depth_pil = Image.fromarray(np.stack([d_arr, d_arr, d_arr], axis=-1)).resize((w_sd, h_sd), Image.LANCZOS)
 
     if use_canny:
-        c_arr = canny_u8 if canny_u8 is not None else extract_canny_edges(orig_rgb)
+        c_arr = canny_u8 if canny_u8 is not None else extract_canny_edges(init_rgb)
         canny_pil = Image.fromarray(np.stack([c_arr, c_arr, c_arr], axis=-1)).resize((w_sd, h_sd), Image.LANCZOS)
         ctrl_imgs = [depth_pil, canny_pil]
-        ctrl_scales = [float(args.depth_strength), float(args.canny_strength)]
+        ctrl_scales = [float(depth_s), float(canny_s)]
     else:
         ctrl_imgs = depth_pil
-        ctrl_scales = float(args.depth_strength)
+        ctrl_scales = float(depth_s)
 
     gen = torch.Generator(device="cuda" if torch.cuda.is_available() else "cpu").manual_seed(int(seed))
-    out_pil = _DIFFUSERS_PIPE(
-        prompt=args.prompt,
-        negative_prompt=args.neg_prompt,
+    out_pil = pipe(
+        prompt=prompt,
+        negative_prompt=neg_prompt,
         image=im_pil,
         mask_image=mask_pil,
         control_image=ctrl_imgs,
-        strength=float(args.denoise),
+        strength=float(denoise),
         controlnet_conditioning_scale=ctrl_scales,
-        num_inference_steps=int(args.steps),
-        guidance_scale=float(args.cfg),
+        num_inference_steps=int(steps),
+        guidance_scale=float(cfg),
         generator=gen,
     ).images[0]
     return np.asarray(out_pil.resize((W, H), Image.LANCZOS).convert("RGB"))
+
+
+def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_mask=None, hand_zone=None, torso_zone=None):
+    """Run v10 Zone-Decoupled Two-Pass (or single-pass) SDXL + Multi-ControlNet + Real-Cooler LoRA."""
+    pipe = _ensure_diffusers_pipe(args)
+    use_canny = (not args.no_canny)
+    do_decoupled = (not args.no_zone_decoupled) and (args.scope == "person_and_bg")
+
+    init_for_pass2 = orig_rgb
+    if do_decoupled and store_bg_mask is not None and (store_bg_mask > 0).sum() > 2500:
+        # --- PASS 1: High-denoise exterior store background hallucination (erases fake 3D tile grid!) ---
+        bg_prompt = BG_SCENE_PROMPTS[int(seed) % len(BG_SCENE_PROMPTS)]
+        # Erase fake 3D tile lines inside store_bg from Canny, and heavily smooth Depth inside store_bg (macro floor plane only!)
+        canny_p1 = canny_u8.copy()
+        canny_p1[store_bg_mask > 0] = 0
+        depth_p1 = depth_u8.copy() if depth_u8 is not None else None
+        if depth_p1 is not None:
+            d_blur = cv2.GaussianBlur(depth_p1, (61, 61), 18.0)
+            depth_p1 = np.where(store_bg_mask > 0, d_blur, depth_p1)
+
+        bg_gen = _run_diffusers_pass(
+            pipe, orig_rgb, depth_p1, canny_p1, store_bg_mask,
+            prompt=bg_prompt, neg_prompt=args.neg_prompt,
+            denoise=float(args.bg_denoise), depth_s=float(args.bg_depth_strength), canny_s=0.18,
+            steps=max(22, int(args.steps) - 4), cfg=float(args.cfg) + 0.5,
+            seed=int(seed) + 1337, use_canny=use_canny,
+        )
+        # Soft-feather Pass 1 strictly into store_bg_mask so person, door frame & products stay crisp!
+        bg_alpha = cv2.GaussianBlur(store_bg_mask.astype(np.float32) / 255.0, (11, 11), 3.0)[:, :, None]
+        init_for_pass2 = np.clip(
+            bg_gen.astype(np.float32) * bg_alpha + orig_rgb.astype(np.float32) * (1.0 - bg_alpha),
+            0, 255,
+        ).astype(np.uint8)
+
+    # --- PASS 2: Unified Person + Cooler Realism & Shadow Harmonization ---
+    # Zone-weighted Canny: 1.0 on hand + cabinet/door/products, 0.22 on torso clothes/hair, 0.35 on new real bg!
+    canny_p2 = extract_canny_edges(init_for_pass2).astype(np.float32)
+    if do_decoupled:
+        if torso_zone is not None and (torso_zone > 0).any():
+            canny_p2[torso_zone > 0] *= 0.22
+        if store_bg_mask is not None and (store_bg_mask > 0).any():
+            canny_p2[store_bg_mask > 0] *= 0.35
+        if hand_zone is not None and (hand_zone > 0).any():
+            # Restore crisp 1.0 Canny on active hand & fingers!
+            canny_orig_hand = canny_u8.astype(np.float32)
+            canny_p2[hand_zone > 0] = canny_orig_hand[hand_zone > 0]
+    canny_p2_u8 = np.clip(canny_p2, 0, 255).astype(np.uint8)
+
+    return _run_diffusers_pass(
+        pipe, init_for_pass2, depth_u8, canny_p2_u8, masks["edit"],
+        prompt=args.prompt, neg_prompt=args.neg_prompt,
+        denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
+        steps=int(args.steps), cfg=float(args.cfg),
+        seed=int(seed), use_canny=use_canny,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -598,11 +744,16 @@ def main():
             inst_ids, scope=args.scope, dilate_px=args.mask_dilate_px,
             contact_band_px=args.contact_band_px, person_id=100,
         )
+        held_pid = s["selected"]["palette_id"] if s.get("selected") else None
+        hand_zone, torso_zone = build_person_subzones(inst_ids, masks["person"], depth_u8, held_pid=held_pid)
+        store_bg_mask = load_or_estimate_store_bg_mask(ds, sid, inst_ids, depth_u8, masks)
         if args.save_masks:
             Image.fromarray(masks["edit"], mode="L").save(os.path.join(ds, "_ai_masks", f"edit_{sid:04d}.png"))
             Image.fromarray(masks["protect"], mode="L").save(os.path.join(ds, "_ai_masks", f"protect_{sid:04d}.png"))
             Image.fromarray(masks["contact_band"], mode="L").save(os.path.join(ds, "_ai_masks", f"contact_{sid:04d}.png"))
             Image.fromarray(canny_u8, mode="L").save(os.path.join(ds, "_ai_masks", f"canny_{sid:04d}.png"))
+            Image.fromarray(store_bg_mask, mode="L").save(os.path.join(ds, "_ai_masks", f"store_bg_{sid:04d}.png"))
+            Image.fromarray(hand_zone, mode="L").save(os.path.join(ds, "_ai_masks", f"hand_{sid:04d}.png"))
 
         if args.backend == "local_photofx":
             ai_raw = refine_local_photofx(orig_rgb, depth_u16, masks, seed=s["seed"])
@@ -611,7 +762,10 @@ def main():
         elif args.backend == "a1111":
             ai_raw = refine_a1111(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"])
         elif args.backend == "diffusers":
-            ai_raw = refine_diffusers(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"])
+            ai_raw = refine_diffusers(
+                orig_rgb, depth_u8, canny_u8, masks, args, seed=s["seed"],
+                store_bg_mask=store_bg_mask, hand_zone=hand_zone, torso_zone=torso_zone,
+            )
         elif args.backend == "comfyui":
             ai_raw = refine_comfyui(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"], sample_id=sid)
         else:
@@ -625,6 +779,8 @@ def main():
         )
         if args.cctv_finish:
             comp_rgb = apply_cctv_codec_finish(comp_rgb, seed=s["seed"] + 4242)
+        if args.osd:
+            comp_rgb = apply_cctv_osd_watermark(comp_rgb, seed=s["seed"] + 9191)
 
         out_path = os.path.join(out_dir, f"rgb_{sid:04d}.png")
         Image.fromarray(comp_rgb, mode="RGB").save(out_path)
