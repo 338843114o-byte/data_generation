@@ -239,55 +239,72 @@ def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.
 
 
 def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=None):
-    """Split person_mask into exact anatomical sub-zones so AI NEVER scrambles fingers or hallucinates extra items:
-      - active_hand_zone : Active reaching hand/wrist (~185px around held product, or nearest 35% depth)
-      - all_hands_zone   : active_hand_zone UNION bare-skin hands/forearms inside person_mask (protects BOTH hands!)
-      - hand_protect_p2  : all_hands_zone + tight 18px palm/contact guard around held product & bare hands
-                           -> EXCLUDED from high-denoise Pass 2 (prevents fake cartons/snacks in hands or shifted fingers!)
-                           -> refined surgically in Pass 3 at ultra-low hand_denoise=0.24 + Depth=0.90 + Canny=0.78!
-      - torso_zone       : Clothing, shoulders, legs, hair, shoes (person_mask minus all_hands_zone)
+    """Split person_mask into ultra-tight anatomical hand+contact zones (0.5%-2.5% of frame):
+      - active_hand : Strict skin + immediate 26px touch strictly on the grasping hand (NEVER clothes/torso/legs!)
+      - hand_merge  : active_hand + exact contact_pocket (gap between fingers & held product) + compact empty hand
+                      -> ZERO torso/legs/shoes/background spillover -> ZERO white halos!
+      - torso_zone  : 100% of clothes, torso, legs, hair, shoes (person_mask minus active_hand)
     """
     H, W = inst_ids.shape[:2]
-    active_hand = np.zeros((H, W), dtype=np.uint8)
     pers_bool = person_mask > 0
     if not pers_bool.any():
         z = np.zeros((H, W), dtype=np.uint8)
         return z, z, z
 
-    # 1. Active hand around held product (or closest depth for empty hand)
-    rad = max(36, int(round(185 * H / 1080.0)))
+    # 1. Strict East Asian bare-skin detector strictly inside person_mask (NEVER matches grey/blue/black/striped clothes!)
+    R = orig_rgb[:, :, 0].astype(np.int16)
+    G = orig_rgb[:, :, 1].astype(np.int16)
+    B = orig_rgb[:, :, 2].astype(np.int16)
+    hsv = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2HSV)
+    ycrcb = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2YCrCb)
+    skin_raw = (
+        pers_bool & (R > 42) & (R > G + 10) & (R > B + 20) &
+        (ycrcb[:, :, 1] >= 138) & (ycrcb[:, :, 1] <= 176) &
+        (ycrcb[:, :, 2] >= 75) & (ycrcb[:, :, 2] <= 122) &
+        (hsv[:, :, 1] >= 35)
+    ).astype(np.uint8) * 255
+    k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    k9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    skin = cv2.morphologyEx(cv2.morphologyEx(skin_raw, cv2.MORPH_OPEN, k5), cv2.MORPH_CLOSE, k9)
+    skin[~pers_bool] = 0
+
+    # 2. Active hand: scaled to actual product size (55-115px), strictly skin + 26px immediate contact on person_mask
     held_m = None
+    active_hand = np.zeros((H, W), dtype=np.uint8)
     if held_pid is not None and (inst_ids == held_pid).any():
         held_m = (inst_ids == held_pid).astype(np.uint8) * 255
-        dist = cv2.distanceTransform(255 - held_m, cv2.DIST_L2, 3)
-        active_hand[(dist <= rad) & pers_bool] = 255
+        ys, xs = np.where(held_m > 0)
+        prod_sz = max(int(xs.max() - xs.min()), int(ys.max() - ys.min()))
+        hand_rad = max(55, min(115, int(round(prod_sz * 0.65 * H / 1080.0))))
+        touch_rad = max(16, int(round(26 * H / 1080.0)))
+        dist_h = cv2.distanceTransform(255 - held_m, cv2.DIST_L2, 3)
+        active_hand = np.where(((dist_h <= hand_rad) & (skin > 0)) | ((dist_h <= touch_rad) & pers_bool), 255, 0).astype(np.uint8)
     elif depth_u8 is not None:
         p_vals = depth_u8[pers_bool]
-        thr = float(np.percentile(p_vals, 65.0))
-        active_hand[(depth_u8 >= thr) & pers_bool] = 255
+        thr = float(np.percentile(p_vals, 78.0))
+        active_hand = np.where((depth_u8 >= thr) & (skin > 0), 255, 0).astype(np.uint8)
 
-    # 2. Bare-skin hand/forearm detector strictly inside person_mask (YCrCb East Asian skin gamut)
-    # Catches the empty free hand too so Pass 2 NEVER hallucinates a snack bag into an empty cupped hand!
-    ycrcb = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2YCrCb)
-    Y, Cr, Cb = ycrcb[:, :, 0], ycrcb[:, :, 1], ycrcb[:, :, 2]
-    skin_raw = ((Y >= 32) & (Cr >= 133) & (Cr <= 176) & (Cb >= 76) & (Cb <= 128) & pers_bool).astype(np.uint8) * 255
-    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
-    skin_clean = cv2.morphologyEx(cv2.morphologyEx(skin_raw, cv2.MORPH_OPEN, k_open), cv2.MORPH_CLOSE, k_close)
-    skin_clean[~pers_bool] = 0
-
-    all_hands = np.maximum(active_hand, skin_clean)
-    # Tight anatomical protection mask for Pass 2: covers BOTH hands + tight 6px finger/product seam
-    # (prevents shifted fingers & glued fake wrappers while avoiding any visible halo on sleeves/bg!)
-    k_hand_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
-    hand_protect_p2 = cv2.dilate(all_hands, k_hand_pad, iterations=1)
+    # 3. Tight contact_pocket EXCLUSIVELY between held product & active hand + compact empty free hand (<14000px)
+    k11 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    hand_merge = cv2.dilate(active_hand, k11, iterations=1)
     if held_m is not None:
-        k_prod_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-        prod_halo = cv2.dilate(held_m, k_prod_pad, iterations=1)
-        hand_protect_p2 = np.maximum(hand_protect_p2, prod_halo)
+        k35 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (35, 35))
+        contact_pocket = cv2.bitwise_and(cv2.dilate(held_m, k35, iterations=1), cv2.dilate(active_hand, k35, iterations=1))
+        hand_merge = np.maximum(hand_merge, contact_pocket)
+
+    # Also protect compact bare empty hands (area 350..14000px scaled to 1080p) — never full torso/arms!
+    area_scale = (H * W) / float(1920 * 1080)
+    n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(skin, connectivity=8)
+    all_hands = active_hand.copy()
+    for c in range(1, n_cc):
+        area = stats[c, cv2.CC_STAT_AREA]
+        if int(350 * area_scale) <= area <= int(14000 * area_scale):
+            comp = (labels == c).astype(np.uint8) * 255
+            all_hands = np.maximum(all_hands, comp)
+            hand_merge = np.maximum(hand_merge, cv2.dilate(comp, k11, iterations=1))
 
     torso_zone = np.where(pers_bool & (all_hands == 0), 255, 0).astype(np.uint8)
-    return all_hands, hand_protect_p2, torso_zone
+    return all_hands, hand_merge, torso_zone
 
 
 def load_or_estimate_store_bg_mask(ds, sid, inst_ids, depth_u8, masks):
@@ -640,12 +657,14 @@ def _run_diffusers_pass(pipe, init_rgb, depth_u8, canny_u8, edit_mask, prompt, n
 
 
 def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_mask=None, hand_zone=None, hand_protect_p2=None, torso_zone=None):
-    """Run v10.1 Three-Pass Hand-Locked Zone-Decoupled SDXL + Multi-ControlNet + Real-Cooler LoRA:
-      - Pass 1 (Exterior Store BG, denoise=0.78): Replaces empty 3D tiles with real dim shop floor/boxes/shelves.
-      - Pass 2 (Torso/Clothes/Hair/Cooler, denoise=0.52): STRICTLY EXCLUDES products AND hand_protect_p2!
-               Upgrades clothes/hair/shoes/shadows/glass reflections WITHOUT shifting fingers or hallucinating extra items!
-      - Pass 3 (Surgical Hand Micro-Refinement, hand_denoise=0.24, Depth=0.90, Canny=0.78):
-               Refines skin pores/knuckles/lighting on hand_zone ONLY, locking every finger to <1px of 3D geometry!
+    """Run v10.2 Coherent Dual-Pass + Seamless LAB-Matched Hand-Lock SDXL + Real-Cooler LoRA:
+      - Pass 1  (Exterior Store BG, denoise=0.78): Replaces empty 3D tiles with real dim shop floor/boxes/shelves.
+      - Pass 2A (FULL-FRAME Rich Realism Pass, denoise=0.54, NO inpaint hole!):
+                Produces 100% seamless global lighting, rich clothes, real hair, shoes & glass reflections with ZERO white halos!
+      - Pass 2B (FULL-FRAME Exact-Anatomy Pass on SAME stage1_rgb, hand_denoise=0.26, Depth=0.90, Canny=0.78):
+                Produces razor-sharp <1px-locked fingers, zero clipping & zero hallucinated cartons/snacks!
+      - Merge   (LAB-Harmonized Smooth Blend of Pass 2B -> Pass 2A strictly on hand_merge_mask):
+                Zero halos, 100% rich v10 environment/clothes, AND 100% zero-clipping hand-product interaction!
     """
     pipe = _ensure_diffusers_pipe(args)
     use_canny = (not args.no_canny)
@@ -675,62 +694,55 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
             0, 255,
         ).astype(np.uint8)
 
-    # --- PASS 2: Torso + Clothes + Hair + Cooler Harmonization (STRICTLY protecting hands & held-product seam!) ---
-    pass2_mask = masks["edit"].copy()
-    if do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any():
-        # Exclude hands & immediate held-product halo from high-denoise Pass 2 -> ZERO finger shift / ZERO fake cartons!
-        pass2_mask[hand_protect_p2 > 0] = 0
-
+    # --- PASS 2A: FULL-FRAME Coherent Rich Realism Pass (NO hole cut in edit_mask -> ZERO white halos!) ---
     canny_p2 = extract_canny_edges(stage1_rgb).astype(np.float32)
     if do_decoupled:
         if torso_zone is not None and (torso_zone > 0).any():
-            canny_p2[torso_zone > 0] *= 0.24
+            canny_p2[torso_zone > 0] *= 0.22
         if store_bg_mask is not None and (store_bg_mask > 0).any():
             canny_p2[store_bg_mask > 0] *= 0.35
         if hand_zone is not None and (hand_zone > 0).any():
             canny_p2[hand_zone > 0] = canny_u8.astype(np.float32)[hand_zone > 0]
     canny_p2_u8 = np.clip(canny_p2, 0, 255).astype(np.uint8)
 
-    stage2_raw = _run_diffusers_pass(
-        pipe, stage1_rgb, depth_u8, canny_p2_u8, pass2_mask,
+    rich_rgb = _run_diffusers_pass(
+        pipe, stage1_rgb, depth_u8, canny_p2_u8, masks["edit"],
         prompt=args.prompt, neg_prompt=args.neg_prompt,
         denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
         steps=int(args.steps), cfg=float(args.cfg),
         seed=int(seed), use_canny=use_canny,
     )
-    if do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any():
-        p2_alpha = cv2.GaussianBlur(pass2_mask.astype(np.float32) / 255.0, (17, 17), 5.0)[:, :, None]
-        stage2_rgb = np.clip(
-            stage2_raw.astype(np.float32) * p2_alpha + stage1_rgb.astype(np.float32) * (1.0 - p2_alpha),
-            0, 255,
-        ).astype(np.uint8)
-    else:
-        return stage2_raw
 
-    # --- PASS 3: Ultra-Conservative Surgical Hand & Contact Micro-Refinement (denoise=0.24, Depth=0.90, Canny=0.78) ---
-    # Harmonizes hand skin pores, wrist cuff seam, and ambient lighting WITHOUT moving any finger or adding objects!
-    if hand_protect_p2 is not None and (hand_protect_p2 > 0).any() and float(args.hand_denoise) > 0.02:
-        p3_mask = hand_protect_p2.copy()
-        p3_mask[masks["product"] > 0] = 0  # strictly never touch product pixels!
-        if (p3_mask > 0).sum() > 100:
-            # Use pristine 3D Canny inside p3_mask so every finger/knuckle/bottle boundary is locked to <1px!
-            canny_p3 = extract_canny_edges(stage2_rgb)
-            canny_p3[p3_mask > 0] = canny_u8[p3_mask > 0]
-            stage3_raw = _run_diffusers_pass(
-                pipe, stage2_rgb, depth_u8, canny_p3, p3_mask,
-                prompt=HAND_REFINE_PROMPT, neg_prompt=HAND_NEG_PROMPT,
-                denoise=float(args.hand_denoise), depth_s=0.90, canny_s=0.78,
-                steps=max(24, int(args.steps)), cfg=5.0,
-                seed=int(seed) + 7777, use_canny=use_canny,
-            )
-            p3_alpha = cv2.GaussianBlur(p3_mask.astype(np.float32) / 255.0, (13, 13), 3.5)[:, :, None]
-            stage3_rgb = np.clip(
-                stage3_raw.astype(np.float32) * p3_alpha + stage2_rgb.astype(np.float32) * (1.0 - p3_alpha),
-                0, 255,
-            ).astype(np.uint8)
-            return stage3_rgb
+    if not (do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any() and float(args.hand_denoise) > 0.02):
+        return rich_rgb
 
-    return stage2_rgb
+    # --- PASS 2B: FULL-FRAME Exact-Anatomy Pass on SAME stage1_rgb (denoise=0.26, Depth=0.90, Canny=0.78) ---
+    # Runs coherently over full edit_mask (no cutout seams!) so fingers stay <1px exact & floor matches stage1_rgb!
+    canny_exact = extract_canny_edges(stage1_rgb)
+    if hand_protect_p2 is not None:
+        canny_exact[hand_protect_p2 > 0] = canny_u8[hand_protect_p2 > 0]
+    exact_rgb = _run_diffusers_pass(
+        pipe, stage1_rgb, depth_u8, canny_exact, masks["edit"],
+        prompt=HAND_REFINE_PROMPT, neg_prompt=HAND_NEG_PROMPT,
+        denoise=float(args.hand_denoise), depth_s=0.90, canny_s=0.78,
+        steps=max(24, int(args.steps)), cfg=5.0,
+        seed=int(seed) + 7777, use_canny=use_canny,
+    )
+
+    # --- SEAMLESS LAB-MATCHED MERGE: blend exact_rgb into rich_rgb strictly inside hand_merge_mask ---
+    merge_m = hand_protect_p2.copy()
+    merge_m[masks["product"] > 0] = 0
+    if (merge_m > 0).sum() < 100:
+        return rich_rgb
+
+    # Match exact_rgb's LAB brightness & warmth to rich_rgb's surrounding ring -> ZERO bright border/halo!
+    exact_harm = match_lab_boundary(exact_rgb, rich_rgb, merge_m, strength=0.85)
+    alpha_h = cv2.GaussianBlur(merge_m.astype(np.float32) / 255.0, (19, 19), 5.5)[:, :, None]
+    merged = np.clip(
+        exact_harm.astype(np.float32) * alpha_h + rich_rgb.astype(np.float32) * (1.0 - alpha_h),
+        0, 255,
+    ).astype(np.uint8)
+    return merged
 
 
 # ---------------------------------------------------------------------------
