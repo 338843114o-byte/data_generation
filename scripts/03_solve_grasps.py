@@ -45,26 +45,26 @@ ARGS = json.loads(os.environ.get("SIM5_ARGS", "{}"))
 OUT_JSON = ARGS.get("out", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "configs", "sku_grips_v5.json")))
 OUTER_ITERS = int(ARGS.get("iters", 4))
 
-# Default multi-mode plan for every SKU (covers Overhand + Side-Hold + Underhand Cradle from pose/#00..#29!)
+# Default multi-mode plan for every SKU (rich real-CCTV grasp taxonomy distilled from 1,323 real clips!)
 SKU_MODES_DEFAULT = {
-    "水溶C100": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "可口可乐": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "中沃体质能量": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "外星人电解质": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "百岁山": ["cyl_side_wrap", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "茶π": ["cyl_side_wrap", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "东鹏特饮": ["cyl_side_wrap", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger", "can_top_spider_claw", "can_underhand_cup"],
-    "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger", "can_top_spider_claw", "can_underhand_cup"],
-    "冰红茶": ["large_bottle_shoulder", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "王老吉": ["box_side_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "酸酸乳原味": ["box_side_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "酸酸乳草莓": ["box_side_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "酸酸乳蓝莓": ["box_side_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "奥利奥原味": ["long_box_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "奥利奥草莓": ["long_box_wrap", "box_end_pinch", "box_underhand_cradle"],
-    "康师傅桶面": ["bucket_full_body_hug", "bucket_wide_lid_claw"],
-    "魔法士": ["pouch_corner_pinch", "pouch_flat_pinch", "pouch_side_hold", "pouch_underhand_cradle"],
+    "水溶C100": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "可口可乐": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "中沃体质能量": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "外星人电解质": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "百岁山": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "茶π": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "东鹏特饮": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "银鹭八宝粥": ["cyl_side_wrap", "can_upper_body_grab", "cyl_precision_3finger", "can_underhand_cup"],
+    "CoCo罐": ["cyl_side_wrap", "can_upper_body_grab", "cyl_precision_3finger", "can_underhand_cup"],
+    "冰红茶": ["large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "王老吉": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "酸酸乳原味": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "酸酸乳草莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "酸酸乳蓝莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "奥利奥原味": ["long_box_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "奥利奥草莓": ["long_box_wrap", "box_diagonal_carry", "box_end_pinch", "box_underhand_cradle"],
+    "康师傅桶面": ["bucket_full_body_hug", "bucket_wide_lid_claw", "bucket_side_clamp"],
+    "魔法士": ["pouch_thumb_face_grab", "pouch_corner_pinch", "pouch_flat_pinch", "pouch_side_hold"],
 }
 
 # Allow running a targeted showcase subset via SIM5_ARGS={"plan": {"水溶C100": [...], ...}}
@@ -890,6 +890,102 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             off_lo=[-0.028, -0.035, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=14.0,
         )
 
+    elif mode == "bottle_upper_shoulder_pull":
+        # Real CCTV #05,#09,#19: Deep, natural 5-finger wrap gripping the UPPER SHOULDER/TAPER of a bottle!
+        # Index wraps high near neck collar, pinky sits lower on body, palm flush on upper shoulder,
+        # bottle angled naturally forward-down ~38 deg as customer pulls it off the shelf!
+        r_mid = 0.25 * (dx + dy)
+        bot_z = (0.76 * rad + 0.54 * fwd - 0.36 * pn); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        shift_sh = max(0.025, dz * 0.22)
+        return dict(
+            R_base=make_basis(bot_x, bot_y, bot_z),
+            nom_c=pc + (r_mid + 0.014) * pn + 0.022 * fwd - shift_sh * bot_z,
+            w_def=(6.0, 4.0, -4.0, 0.72),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={
+                2: [(10, 76), (12, 86), (6, 62)],
+                3: [(10, 78), (12, 90), (6, 64)],
+                4: [(8, 76), (10, 88), (6, 62)],
+                5: [(6, 72), (8, 84), (6, 58)],
+            },
+            t_bounds=[(6, 58), (6, 50), (4, 46)],
+            splay_b=np.array([5.5, 1.0, -2.0, -6.0]),
+            opp_b=np.array([-30.0, -22.0]),
+            palm_target=1.4, palm_w=3.5, max_palm_gap=7.5, fc_target=-0.65,
+            off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=16.0,
+        )
+
+    elif mode == "can_upper_body_grab":
+        # Real CCTV #06,#17: Reaching down onto the UPPER 40% OF CAN WALL (firmly grips 4.2cm below lid,
+        # NEVER awkwardly hovering on the top lid edge!), all 5 splayed fingers solidly clamping the cylinder!
+        bot_z = (-0.86 * pn - 0.38 * fwd - 0.32 * rad); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(rad, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        shift_can = max(0.015, dz * 0.5 - 0.044)
+        return dict(
+            R_base=make_basis(bot_x, bot_y, bot_z),
+            nom_c=pc + 0.020 * pn + 0.018 * fwd - shift_can * bot_z,
+            w_def=(-14.0, -6.0, 0.0, 0.58),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(8, 68), (12, 82), (8, 58)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(6, 58), (6, 50), (6, 46)],
+            splay_b=np.array([11.0, 3.0, -4.0, -11.5]),
+            opp_b=np.array([-24.0, -30.0]),
+            palm_target=2.0, palm_w=3.0, max_palm_gap=9.0, fc_target=-0.60,
+            off_lo=[-0.025, -0.032, -0.032], off_hi=[0.035, 0.032, 0.032], w_roll_rng=16.0,
+        )
+
+    elif mode == "box_diagonal_carry":
+        # Real CCTV #13,#14: Natural casual diagonal grab across upper corner/body of carton or Oreo box!
+        # Thumb firmly presses front/side face while index/middle/ring wrap cleanly over far edge; pinky cascades relaxed.
+        is_long_x = (dx > dz * 1.4)
+        if is_long_x:
+            bx = (0.72 * rad + 0.62 * fwd - 0.30 * pn); bx /= np.linalg.norm(bx)
+            bz = pn - bx * np.dot(pn, bx); bz /= np.linalg.norm(bz)
+            by = np.cross(bz, bx)
+            R_base = make_basis(bx, by, bz)
+            nom_c = pc + (dz * 0.5 + 0.014) * pn + 0.028 * fwd - 0.035 * bx
+        else:
+            bz = (0.76 * rad + 0.56 * fwd - 0.32 * pn); bz /= np.linalg.norm(bz)
+            by = pn - bz * np.dot(pn, bz); by /= np.linalg.norm(by)
+            bx = np.cross(by, bz)
+            R_base = make_basis(bx, by, bz)
+            nom_c = pc + (dy * 0.5 + 0.014) * pn + 0.026 * fwd - 0.026 * bz
+        return dict(
+            R_base=R_base,
+            nom_c=nom_c,
+            w_def=(8.0, 4.0, -2.0, 0.55),
+            active=[1, 2, 3, 4],
+            free_bounds={5: [(20, 58), (22, 64), (12, 42)]},
+            f_bounds={2: [(8, 72), (10, 86), (6, 56)], 3: [(8, 74), (10, 88), (6, 58)], 4: [(8, 72), (10, 86), (6, 56)]},
+            t_bounds=[(6, 56), (6, 48), (4, 44)],
+            splay_b=np.array([6.0, 1.0, -3.5, -8.5]),
+            opp_b=np.array([-28.0, -22.0]),
+            palm_target=1.8, palm_w=3.2, max_palm_gap=8.5, fc_target=-0.62,
+            off_lo=[-0.025, -0.030, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=16.0,
+        )
+
+    elif mode == "pouch_thumb_face_grab":
+        # Real CCTV #15,#18,#22: Natural firm snack-bag grip — thumb presses flush onto the broad colorful FRONT face,
+        # while 4 curled fingers grip firmly behind the back of the pouch! Zero knife-edge floating credit-card look!
+        bag_up = (0.68 * rad + 0.62 * fwd - 0.38 * pn); bag_up /= np.linalg.norm(bag_up)
+        bag_thin = pn - bag_up * np.dot(pn, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        return dict(
+            R_base=make_basis(bag_wide, bag_thin, bag_up),
+            nom_c=pc + (dy * 0.5 + 0.012) * pn + 0.036 * fwd + 0.010 * bag_wide - 0.018 * bag_up,
+            w_def=(4.0, 2.0, 0.0, 0.42),
+            active=[1, 2, 3, 4, 5],
+            f_bounds={fi: [(6, 68), (6, 48), (4, 34)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(6, 60), (6, 46), (4, 36)],
+            splay_b=np.array([6.0, 1.5, -2.5, -7.0]),
+            opp_b=np.array([-28.0, -18.0]),
+            palm_target=2.0, palm_w=2.8, max_palm_gap=10.0, fc_target=-0.68,
+            off_lo=[-0.028, -0.032, -0.038], off_hi=[0.035, 0.035, 0.038], w_roll_rng=16.0,
+        )
+
     elif mode == "pouch_side_hold":
         # Real CCTV pose/#22: Hand holds UPRIGHT snack pouch cleanly by its SIDE EDGE (for hand_orient='side_hold',
         # where rad -> +Z UP and pn -> INWARD!), 4 fingers behind bag & thumb on front face!
@@ -1072,7 +1168,7 @@ def simulate_mode(key, mode, instances, sdf_cache):
         if bc < best_c:
             best_c, best_p = bc, bp
 
-    bc, q_full, Cpos, Rmat = run_sim(best_p, target_gap_mm=0.55, fast=False, verbose=True)
+    bc, q_full, Cpos, Rmat = run_sim(best_p, target_gap_mm=0.22, fast=False, verbose=True)
 
     # Mandatory Blender DQ Evaluated Audit
     q_apply = dict(OPEN_POSE)

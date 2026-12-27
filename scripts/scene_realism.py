@@ -1863,20 +1863,20 @@ def ground_rig_shoes_to_floor(rig, floor_z):
 RIGHT_DOOR_MESH_NAMES = {"右侧玻璃门白模", "右门上横框", "右门下横框", "右门右竖框", "右门左竖框"}
 
 
-def randomize_cabinet_doors(rng, right_angle_range=(52.0, 122.0)):
-    """Randomize right glass door opening angle across real-world range (52 deg half-open -> 122 deg wide-open)."""
+def randomize_cabinet_doors(rng, right_angle_range=(58.0, 126.0)):
+    """Randomize right glass door opening angle across real-world range (58 deg half-open -> 126 deg wide-open)."""
     hinge_r = bpy.data.objects.get("右玻璃门_旋转开关")
     if hinge_r is None:
         return {"right_door_deg": 62.7}
     lo, hi = float(right_angle_range[0]), float(right_angle_range[1])
-    # Mix half-open (52-72), standard (72-98), and wide-open (98-122) like real pose/ CCTV footage!
-    band = rng.choices(["half", "normal", "wide"], weights=[0.30, 0.40, 0.30], k=1)[0]
+    # Real customers open fridge doors wide enough to stand centered or right: 25% half, 40% normal, 35% wide-open!
+    band = rng.choices(["half", "normal", "wide"], weights=[0.25, 0.40, 0.35], k=1)[0]
     if band == "half":
-        deg = rng.uniform(lo, min(72.0, hi))
+        deg = rng.uniform(lo, min(78.0, hi))
     elif band == "wide":
-        deg = rng.uniform(max(96.0, lo), hi)
+        deg = rng.uniform(max(100.0, lo), hi)
     else:
-        deg = rng.uniform(max(72.0, lo), min(98.0, hi))
+        deg = rng.uniform(max(78.0, lo), min(102.0, hi))
     hinge_r.rotation_mode = "XYZ"
     hinge_r.rotation_euler.z = math.radians(deg)
     bpy.context.view_layer.update()
@@ -1885,7 +1885,7 @@ def randomize_cabinet_doors(rng, right_angle_range=(52.0, 122.0)):
 
 def randomize_customer_stance_and_left_arm(
     rig, base_loc, base_rot_euler, char_base_pose, rng,
-    holding_phone=False, door_angle_deg=75.0, grasp_side="R",
+    holding_phone=False, door_angle_deg=75.0, grasp_side="R", spatial_zone=None,
 ):
     """Place customer across 10 alive, diverse real-world postures distilled from train_split1/ (293 real photos)
     & pose/ (30 real photos):
@@ -1924,48 +1924,73 @@ def randomize_customer_stance_and_left_arm(
 
     stance_name = rng.choices(cands, weights=weights, k=1)[0]
 
-    # World axes for cabinet doorway:
-    #   +X = toward LEFT of camera image (open right doorway is X in [0.0, +0.575])
-    #   -X = toward RIGHT of camera image (closed left door is X in [-0.575, 0.0])
-    #   +Y = closer to cabinet shelves; -Y = farther back away from cabinet
+    # World coordinates of the open right doorway bay: X in [0.00, +0.57] (center X = +0.28, camera at X = +0.34)!
+    # Previously shifting around base_loc.x = -0.15 trapped 100% of customers on the LEFT edge of the image.
+    # Now we sample true world_x cleanly across LEFT [-0.26,+0.04], CENTER [+0.04,+0.30], AND RIGHT [+0.26,x_max_door]!
+    # Smooth exact door-clearance cap for customer torso center X (door hinge X=+0.57, Y=-0.39; torso Y~-0.85)
+    if door_angle_deg < 90.0:
+        x_door_at_body = 0.57 - 0.46 / max(0.45, math.tan(math.radians(max(45.0, door_angle_deg))))
+        x_max_door = max(0.10, min(0.36, x_door_at_body - 0.22))
+    else:
+        x_max_door = min(0.46, 0.34 + 0.004 * (door_angle_deg - 90.0))
+
     if stance_name == "left_profile_lean":
-        dx = rng.uniform(-0.36, -0.14)
-        dy = rng.uniform(-0.08, 0.14)
-        dyaw_deg = rng.uniform(-72.0, -44.0)
+        world_x = rng.uniform(-0.26, 0.04)
+        dy = rng.uniform(-0.06, 0.16)
+        dyaw_deg = rng.uniform(-62.0, -34.0)
     elif stance_name == "right_profile_reach":
-        dx = rng.uniform(0.14, 0.34)
-        dy = rng.uniform(-0.08, 0.14)
-        dyaw_deg = rng.uniform(42.0, 70.0)
+        world_x = rng.uniform(max(0.16, x_max_door - 0.20), x_max_door)
+        dy = rng.uniform(-0.06, 0.16)
+        dyaw_deg = rng.uniform(32.0, 62.0)
     elif stance_name == "close_deep_lean":
-        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.18, 0.20)
-        dy = rng.uniform(0.10, 0.22)
+        world_x = rng.uniform(-0.08, min(0.42, x_max_door))
+        dy = rng.uniform(0.12, 0.26)
         dyaw_deg = rng.uniform(-28.0, 28.0)
     elif stance_name == "close_closeup_pull":
-        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.22, 0.22)
-        dy = rng.uniform(0.06, 0.18)
-        dyaw_deg = rng.uniform(-38.0, 38.0)
+        world_x = rng.uniform(-0.10, min(0.44, x_max_door))
+        dy = rng.uniform(0.08, 0.22)
+        dyaw_deg = rng.uniform(-34.0, 34.0)
     elif stance_name in ("stride_step_left", "stride_step_right"):
-        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.24, 0.24)
-        dy = rng.uniform(-0.12, 0.12)
-        dyaw_deg = rng.uniform(-40.0, 40.0)
+        world_x = rng.uniform(-0.16, min(0.46, x_max_door))
+        dy = rng.uniform(-0.10, 0.16)
+        dyaw_deg = rng.uniform(-36.0, 36.0)
     elif stance_name == "back_step_pullout":
-        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.20, 0.20)
-        dy = rng.uniform(-0.22, -0.08)
-        dyaw_deg = rng.uniform(-32.0, 32.0)
-    elif stance_name == "half_open_peek":
-        dx = rng.uniform(-0.12 if grasp_side == "L" else -0.28, 0.10)
-        dy = rng.uniform(-0.06, 0.12)
-        dyaw_deg = rng.uniform(-46.0, 18.0)
-    elif stance_name == "low_shelf_bend":
-        dx = rng.uniform(-0.10 if grasp_side == "L" else -0.18, 0.18)
-        dy = rng.uniform(-0.04, 0.12)
+        world_x = rng.uniform(-0.12, min(0.44, x_max_door))
+        dy = rng.uniform(-0.20, -0.04)
         dyaw_deg = rng.uniform(-30.0, 30.0)
+    elif stance_name == "half_open_peek":
+        world_x = rng.uniform(-0.22, min(0.18, x_max_door))
+        dy = rng.uniform(-0.02, 0.16)
+        dyaw_deg = rng.uniform(-42.0, 18.0)
+    elif stance_name == "low_shelf_bend":
+        world_x = rng.uniform(-0.08, min(0.42, x_max_door))
+        dy = rng.uniform(0.00, 0.16)
+        dyaw_deg = rng.uniform(-28.0, 28.0)
     else:  # casual_angled_browse
-        dx = rng.uniform(-0.14 if grasp_side == "L" else -0.26, 0.24)
-        dy = rng.uniform(-0.10, 0.12)
-        dyaw_deg = rng.uniform(-44.0, 44.0)
+        world_x = rng.uniform(-0.14, min(0.48, x_max_door))
+        dy = rng.uniform(-0.08, 0.16)
+        dyaw_deg = rng.uniform(-40.0, 40.0)
 
-    rig.location = Vector((base_loc.x + dx, base_loc.y + dy, base_loc.z))
+    # Align stance X/Y smoothly with the target spatial_zone while keeping shoulder >=24cm behind wrist!
+    if spatial_zone == "shelf_reach_in":
+        world_x = rng.uniform(-0.02, min(0.42, x_max_door))
+        dy = rng.uniform(0.06, 0.18)
+        dyaw_deg = rng.uniform(-22.0, 22.0)
+    elif spatial_zone == "mid_doorway_right" and x_max_door >= 0.24:
+        world_x = rng.uniform(0.14, x_max_door)
+        dy = rng.uniform(-0.02, 0.14)
+        dyaw_deg = rng.uniform(-14.0, 44.0)
+    elif spatial_zone == "lens_closeup":
+        world_x = rng.uniform(-0.04, min(0.40, x_max_door))
+        dy = rng.uniform(0.00, 0.12)
+        dyaw_deg = rng.uniform(-26.0, 26.0)
+    elif spatial_zone == "mid_doorway_left":
+        world_x = rng.uniform(-0.24, 0.14)
+        dy = rng.uniform(-0.08, 0.12)
+        dyaw_deg = rng.uniform(-48.0, 12.0)
+
+    dx = world_x - base_loc.x
+    rig.location = Vector((world_x, base_loc.y + dy, base_loc.z))
     rig.rotation_mode = "XYZ"
     rig.rotation_euler = Euler((base_rot_euler.x, base_rot_euler.y, base_rot_euler.z + math.radians(dyaw_deg)), "XYZ")
 
@@ -2070,42 +2095,38 @@ def randomize_customer_stance_and_left_arm(
 
     free_side = "L" if grasp_side == "R" else "R"
     sgn = 1.0 if free_side == "L" else -1.0
+    # Natural relaxed free-arm behaviors (eliminates floating mid-air "zombie claw" beside held item;
+    # true 2-handed assist is applied separately via IK directly onto the held product in 04_generate_dataset.py!)
     free_arm_mode = rng.choices(
-        ["chest_ready_bend", "door_brace_reach", "hip_casual_bend", "back_counterbalance", "relaxed_natural_hang"],
-        weights=[0.30, 0.25, 0.20, 0.10, 0.15],
+        ["relaxed_natural_hang", "hip_casual_bend", "door_side_rest", "back_counterbalance"],
+        weights=[0.42, 0.26, 0.18, 0.14],
         k=1,
     )[0]
 
     # Remember verified MPFB2 upperarm01.L axes: +X = forward, +Z*sgn = outward away from torso; lowerarm01 +X = elbow flexion!
-    if free_arm_mode == "chest_ready_bend":
-        # Elbow bent 72-98 deg naturally in front of stomach/lower chest (ts1_1/#00,#01,#08,#09, ts1_2/#00,#01,#04,#09)
-        _mul_euler(f"clavicle.{free_side}", 0.0, 0.0, rng.uniform(2, 6) * sgn)
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(12, 26), rng.uniform(6, 16) * sgn, rng.uniform(10, 18) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(72, 96), 0.0, 0.0)
-        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-25, 15) * sgn, 0.0)
-    elif free_arm_mode == "door_brace_reach":
-        # Free arm raised forward-outward toward open door/frame (ts1_1/#04,#14, ts1_2/#03,#07,#11, noodles/#07,#08)
-        _mul_euler(f"clavicle.{free_side}", rng.uniform(-4, 4), 0.0, rng.uniform(4, 10) * sgn)
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(30, 52), rng.uniform(-6, 10) * sgn, rng.uniform(16, 30) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(34, 62), 0.0, 0.0)
-        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-35, 10) * sgn, 0.0)
+    if free_arm_mode == "door_side_rest":
+        # Arm resting casually outward-down toward hip/door side (never hovering awkwardly into center frame!)
+        _mul_euler(f"clavicle.{free_side}", rng.uniform(-2, 4), 0.0, rng.uniform(2, 7) * sgn)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(10, 24), rng.uniform(-4, 8) * sgn, rng.uniform(14, 24) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22, 44), 0.0, 0.0)
+        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-25, 10) * sgn, 0.0)
     elif free_arm_mode == "hip_casual_bend":
-        # Casual bent elbow resting out near waist/hip
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-8, 6), rng.uniform(10, 22) * sgn, rng.uniform(16, 26) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(42, 68), 0.0, 0.0)
+        # Casual bent elbow resting naturally back near waist/pocket
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-12, 4), rng.uniform(8, 18) * sgn, rng.uniform(14, 22) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(34, 58), 0.0, 0.0)
     elif free_arm_mode == "back_counterbalance":
-        # Natural counterbalance swing slightly back-outward when leaning forward
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-22, -10), rng.uniform(-4, 6) * sgn, rng.uniform(14, 24) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22, 42), 0.0, 0.0)
+        # Natural counterbalance swing slightly back-outward when leaning forward into shelf
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-24, -10), rng.uniform(-4, 6) * sgn, rng.uniform(14, 24) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(18, 36), 0.0, 0.0)
     else:  # relaxed_natural_hang
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(2, 12), rng.uniform(-4, 6) * sgn, rng.uniform(10, 18) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(18, 34), 0.0, 0.0)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-2, 10), rng.uniform(-4, 6) * sgn, rng.uniform(8, 16) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(14, 30), 0.0, 0.0)
 
-    # Relaxed softly curled natural fingers on the free hand (never rigid straight fingers!)
-    curl_s = rng.uniform(0.65, 1.25)
+    # Relaxed softly closed natural fingers on the free hand (never rigid straight or hovering open claw!)
+    curl_s = rng.uniform(0.95, 1.45)
     for k, fi in enumerate((2, 3, 4, 5)):
         casc = 1.0 + 0.14 * k
-        for j, base_deg in ((1, 18.0), (2, 26.0), (3, 14.0)):
+        for j, base_deg in ((1, 22.0), (2, 32.0), (3, 18.0)):
             bn = f"finger{fi}-{j}.{free_side}"
             if bn in q_out:
                 e = Euler((math.radians(base_deg * casc * curl_s), 0.0, 0.0), "XYZ").to_quaternion()
