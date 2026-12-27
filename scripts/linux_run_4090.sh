@@ -27,9 +27,9 @@ OUT_PREFIX="${OUT_PREFIX:-output_4090}"
 GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
 RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 SDXL Depth+Canny AI refinement
-DENOISE="${DENOISE:-0.52}"
-HAND_DENOISE="${HAND_DENOISE:-0.24}"
-BG_DENOISE="${BG_DENOISE:-0.78}"
+DENOISE="${DENOISE:-0.38}"
+HAND_MODE="${HAND_MODE:-3d_photometric}"
+BG_DENOISE="${BG_DENOISE:-0.66}"
 AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
 LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_sdxl_lora}"
 LORA_SCALE="${LORA_SCALE:-0.72}"
@@ -131,7 +131,7 @@ run_gpu_worker() {
       --scope "$AI_SCOPE" \
       --bg-denoise "$BG_DENOISE" \
       --denoise "$DENOISE" \
-      --hand-denoise "$HAND_DENOISE" \
+      --hand-mode "$HAND_MODE" \
       "${lora_flags[@]}" \
       --cctv-finish \
       "${osd_flags[@]}"
