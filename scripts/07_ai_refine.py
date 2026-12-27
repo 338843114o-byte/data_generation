@@ -38,18 +38,18 @@ ROOT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 DEFAULT_COMFY_WF = os.path.join(ROOT_DIR, "configs", "comfyui_sim2real_depth_inpaint.json")
 
 DEFAULT_PROMPT = (
-    "real_cooler_cctv, candid top-down security CCTV photo inside unmanned vending fridge, "
-    "real East Asian customer in clean casual everyday clothes and sneakers, realistic skin texture, natural black hair, "
-    "bright cool LED fridge vs dim convenience store floor, authentic camera grain"
+    "real_cooler_cctv, candid top-down security CCTV photo, white fridge shelves at the top, "
+    "real East Asian customer in clean casual clothes and sneakers, realistic skin texture, natural black hair, "
+    "open convenience store floor on left, authentic camera grain"
 )
 DEFAULT_NEG_PROMPT = (
-    "3d render, cgi, plastic skin, doll hair, beanie, helmet, extra bottle, extra snack, "
+    "3d render, cgi, plastic skin, doll hair, left door, double door, extra bottle, extra snack, "
     "floating wire, cable, mutated shoes, extra feet, extra fingers, deformed hand, cartoon, watermark, garbled text"
 )
 
 BG_NEG_PROMPT = (
-    "person, customer, human, shoes, feet, legs, hands, arms, clothes, extra shoe, "
-    "bottle, snack, box, clutter, floating wire, cartoon, watermark, garbled text"
+    "person, customer, human, shoes, feet, legs, hands, arms, clothes, left door, double door, glass door frame, "
+    "bottle, snack, box, plastic bag, white tag, paper, clutter, floating wire, cartoon, watermark, garbled text"
 )
 
 HAND_REFINE_PROMPT = (
@@ -101,7 +101,7 @@ def parse_args():
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.47, help="Pass 2A full-frame sweet-spot realism denoise (0.44-0.50)")
+    ap.add_argument("--denoise", type=float, default=0.46, help="Pass 2A full-frame sweet-spot realism denoise (0.44-0.48)")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -109,11 +109,11 @@ def parse_args():
         help="Hand preservation mode: 3d_photometric (fingertip-only seamless lock), unified (pure Pass 2A), or ai_exact",
     )
     ap.add_argument("--hand-denoise", type=float, default=0.26, help="Pass 2B denoise when --hand-mode ai_exact")
-    ap.add_argument("--bg-denoise", type=float, default=0.70, help="Pass 1 exterior store floor denoise (0.64-0.72)")
-    ap.add_argument("--bg-depth-strength", type=float, default=0.45, help="Pass 1 perspective Depth strength for exterior floor")
+    ap.add_argument("--bg-denoise", type=float, default=0.62, help="Pass 1 exterior store floor denoise (0.58-0.66)")
+    ap.add_argument("--bg-depth-strength", type=float, default=0.52, help="Pass 1 perspective Depth strength for exterior floor")
     ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable zone-decoupled bg+person refinement")
-    ap.add_argument("--depth-strength", type=float, default=0.70, help="Pass 2 ControlNet Depth strength")
-    ap.add_argument("--canny-strength", type=float, default=0.40, help="Pass 2 ControlNet Canny strength")
+    ap.add_argument("--depth-strength", type=float, default=0.72, help="Pass 2 ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.42, help="Pass 2 ControlNet Canny strength")
     ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
@@ -276,9 +276,9 @@ def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=No
         (ycrcb[:, :, 2] >= 75) & (ycrcb[:, :, 2] <= 122) &
         (hsv[:, :, 1] >= 35)
     ).astype(np.uint8) * 255
-    k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     k9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-    skin = cv2.morphologyEx(cv2.morphologyEx(skin_raw, cv2.MORPH_OPEN, k5), cv2.MORPH_CLOSE, k9)
+    skin = cv2.morphologyEx(cv2.morphologyEx(skin_raw, cv2.MORPH_OPEN, k3), cv2.MORPH_CLOSE, k9)
     skin[~pers_bool] = 0
 
     # 2. Active hand: scaled to actual product size (55-115px), strictly skin + 26px immediate contact on person_mask
@@ -306,7 +306,7 @@ def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=No
     n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(skin, connectivity=8)
     for c in range(1, n_cc):
         area = stats[c, cv2.CC_STAT_AREA]
-        if int(350 * area_scale) <= area <= int(14000 * area_scale):
+        if int(90 * area_scale) <= area <= int(14000 * area_scale):
             comp = (labels == c).astype(np.uint8) * 255
             all_hands = np.maximum(all_hands, comp)
         elif area > int(14000 * area_scale):
@@ -712,7 +712,11 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
         canny_p1[store_bg_mask > 0] = 0
         depth_p1 = depth_u8.copy() if depth_u8 is not None else None
         if depth_p1 is not None:
-            d_blur = cv2.GaussianBlur(depth_p1, (61, 61), 18.0)
+            # Fill foreground with floor median depth BEFORE blurring so bottles/hands NEVER bleed phantom depth bumps onto floor!
+            bg_vals = depth_p1[store_bg_mask > 0]
+            floor_med = int(np.median(bg_vals)) if len(bg_vals) > 0 else 80
+            d_floor_only = np.where(store_bg_mask > 0, depth_p1, floor_med).astype(np.uint8)
+            d_blur = cv2.GaussianBlur(d_floor_only, (61, 61), 18.0)
             depth_p1 = np.where(store_bg_mask > 0, d_blur, depth_p1)
 
         bg_gen = _run_diffusers_pass(
@@ -880,7 +884,11 @@ def refine_flux(orig_rgb, depth_u8, masks, args, seed, store_bg_mask=None, hand_
         bg_prompt = BG_SCENE_PROMPTS[int(seed) % len(BG_SCENE_PROMPTS)]
         depth_p1 = depth_u8.copy() if depth_u8 is not None else None
         if depth_p1 is not None:
-            d_blur = cv2.GaussianBlur(depth_p1, (61, 61), 18.0)
+            # Fill foreground with floor median depth BEFORE blurring so bottles/hands NEVER bleed phantom depth bumps onto floor!
+            bg_vals = depth_p1[store_bg_mask > 0]
+            floor_med = int(np.median(bg_vals)) if len(bg_vals) > 0 else 80
+            d_floor_only = np.where(store_bg_mask > 0, depth_p1, floor_med).astype(np.uint8)
+            d_blur = cv2.GaussianBlur(d_floor_only, (61, 61), 18.0)
             depth_p1 = np.where(store_bg_mask > 0, d_blur, depth_p1)
         bg_gen = _run_flux_pass(
             pipe, orig_rgb, depth_p1, store_bg_mask,

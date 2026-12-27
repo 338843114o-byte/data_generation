@@ -377,11 +377,11 @@ def check_body_clear_of_door(rig, clearance_m=0.10):
         # Keep torso/head/hips strictly outside the cabinet shelf bay (Y < -0.44 for torso/head!)
         if bn in ("spine05", "spine03", "spine01", "head") and pt.y > -0.43:
             return False, f"body_in_cabinet:{bn}"
-        # Keep tall character's head >= 0.38m clear of the ceiling camera lens (never bumps/occludes camera!)
+        # Keep character's head >= 0.45m clear of the ceiling camera lens (never clipped into a weird chin/forehead blob!)
         if bn == "head" and main_cam is not None:
             head_top = rig.matrix_world @ pb.tail
             cam_pos = main_cam.matrix_world.translation
-            if (head_top - cam_pos).length < 0.38 or (pt - cam_pos).length < 0.36:
+            if (head_top - cam_pos).length < 0.45 or (pt - cam_pos).length < 0.44:
                 return False, "head_too_close_to_camera"
     return True, "ok"
 
@@ -859,22 +859,22 @@ def randomize_camera(rng):
     if not main_cam:
         return {}
     if REAL_CCTV_CAM:
-        # Tucked right below 冷藏柜内部顶部板 (Z=1.56) -> eliminates the 30% blank white top slab and enlarges shelves + hand!
+        # Tucked cleanly below 冷藏柜内部顶部板 (Z=1.56) at natural distortion-free 13.0-14.2mm CCTV lens (NO funhouse 10mm stretch!)
         loc = Vector((
-            0.34 + rng.uniform(-0.030, 0.025),
-            -0.406 + rng.uniform(-0.010, 0.010),
-            1.540 + rng.uniform(-0.008, 0.006),
+            0.34 + rng.uniform(-0.025, 0.020),
+            -0.412 + rng.uniform(-0.008, 0.008),
+            1.545 + rng.uniform(-0.005, 0.005),
         ))
-        rx_deg = rng.uniform(7.5, 13.5)
-        ry_deg = rng.uniform(-10.0, -5.5)
-        rz_deg = rng.uniform(170.0, 178.0)
+        rx_deg = rng.uniform(4.5, 9.5)
+        ry_deg = rng.uniform(-9.5, -5.5)
+        rz_deg = rng.uniform(171.0, 177.0)
         rot_m = Euler((math.radians(rx_deg), math.radians(ry_deg), math.radians(rz_deg)), "XYZ").to_matrix().to_4x4()
         inverted = (rng.random() < INVERT_CAM_PROB)
         if inverted:
             # Pure 180-deg optical-axis rotation (det=+1, NEVER mirrors text!): shelf TOP, customer BOTTOM (train_split1!)
             rot_m = rot_m @ Matrix.Rotation(math.pi, 4, "Z")
         main_cam.matrix_world = Matrix.Translation(loc) @ rot_m
-        lens_mm = rng.uniform(10.2, 11.5)  # ~116-122 deg wide-angle CCTV FOV
+        lens_mm = rng.uniform(13.0, 14.2)  # natural ~102-108 deg CCTV FOV -> zero giant-shoulder/toothpick-leg warping!
         main_cam.data.lens = lens_mm
         bpy.context.view_layer.update()
         return {

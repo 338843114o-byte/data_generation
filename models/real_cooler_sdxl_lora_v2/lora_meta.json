@@ -1,0 +1,21 @@
+{
+  "base_model": "RunDiffusion/Juggernaut-XL-v9",
+  "trigger": "real_cooler_cctv",
+  "num_images": 1993,
+  "data_dirs": [
+    "3000sku_seg/train_split1/images",
+    "3000sku_seg/train_split2/images",
+    "3000sku_seg/train_split15/images",
+    "3000sku_seg/train_split16/images",
+    "pose"
+  ],
+  "resolution": [
+    1024,
+    576
+  ],
+  "rank": 16,
+  "alpha": 16,
+  "steps": 1200,
+  "final_loss_ema": 0.10724,
+  "train_seconds": 2163.5
+}

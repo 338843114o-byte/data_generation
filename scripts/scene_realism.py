@@ -679,21 +679,22 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
 
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
-    # Floor plane centered in front of cabinet so customer stands squarely on it
+    # Floor plane centered in front of cabinet (12m wide -> continuous open store floor, ZERO fake side wall edge in FOV!)
     floor = bpy.data.objects.get("Store_Floor_Proxy")
     if floor is None:
-        bpy.ops.mesh.primitive_plane_add(size=6.0, location=(0.0, -1.8, floor_z))
+        bpy.ops.mesh.primitive_plane_add(size=12.0, location=(0.0, -2.5, floor_z))
         floor = bpy.context.active_object
         floor.name = "Store_Floor_Proxy"
         _link_only(floor)
     else:
         floor.location.z = floor_z
+        floor.scale = (2.0, 2.0, 1.0)
         floor.hide_render = False
         floor.hide_viewport = False
     floor.data.materials.clear()
     floor.data.materials.append(mat_floor)
 
-    # 2. Subtle Store Back & Side Walls + Baseboard (adds realistic store depth & glass reflections)
+    # 2. Far Store Walls (pushed well outside camera FOV -> natural glass reflections without fake side walls/doors!)
     mat_wall = bpy.data.materials.get("Mat_Store_Wall")
     if mat_wall is None:
         mat_wall = bpy.data.materials.new("Mat_Store_Wall")
@@ -707,9 +708,9 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
     wnt.links.new(wbsdf.outputs["BSDF"], wout.inputs["Surface"])
 
     wall_specs = [
-        ("Store_Wall_Front", (0.0, -3.6, floor_z + 1.5), (math.radians(90), 0.0, 0.0), (6.0, 3.0, 1.0)),
-        ("Store_Wall_Right", (2.4, -1.5, floor_z + 1.5), (math.radians(90), 0.0, math.radians(90)), (4.5, 3.0, 1.0)),
-        ("Store_Wall_Left", (-2.4, -1.5, floor_z + 1.5), (math.radians(90), 0.0, math.radians(90)), (4.5, 3.0, 1.0)),
+        ("Store_Wall_Front", (0.0, -6.0, floor_z + 1.8), (math.radians(90), 0.0, 0.0), (12.0, 3.6, 1.0)),
+        ("Store_Wall_Right", (5.2, -2.5, floor_z + 1.8), (math.radians(90), 0.0, math.radians(90)), (8.0, 3.6, 1.0)),
+        ("Store_Wall_Left", (-5.2, -2.5, floor_z + 1.8), (math.radians(90), 0.0, math.radians(90)), (8.0, 3.6, 1.0)),
     ]
     for wname, wloc, wrot, wscale in wall_specs:
         wo = bpy.data.objects.get(wname)
@@ -719,6 +720,9 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
             wo.name = wname
             wo.scale = wscale
             _link_only(wo)
+        else:
+            wo.location = wloc
+            wo.scale = wscale
         wo.data.materials.clear()
         wo.data.materials.append(mat_wall)
 
@@ -1298,19 +1302,12 @@ def upgrade_clothing_sheen_phase2(person_meshes, basemesh):
                     nt.links.new(mix_ao.outputs["Result"], bc_inp)
             cnt += 1
 
-        # Add gentle organic cloth-drape outward displace so tops/pants look slightly worn & looser (not spandex!)
-        if not any(m.name == "_Phase2_ClothDrape" for m in o.modifiers):
-            tex = bpy.data.textures.get("_ClothFoldTex")
-            if tex is None:
-                tex = bpy.data.textures.new("_ClothFoldTex", type="CLOUDS")
-                tex.noise_scale = 0.18
-                tex.noise_depth = 3
-            disp = o.modifiers.new(name="_Phase2_ClothDrape", type="DISPLACE")
-            disp.texture = tex
-            disp.texture_coords = "OBJECT"
-            disp.strength = 0.0085 if not is_pants else 0.0075
-            disp.mid_level = 0.0  # strictly outward -> relaxed silhouette, zero body poke-through!
-    print(f"[Phase 2] Upgraded {cnt} clothing materials (weave + fold wrinkles + AO creases + relaxed drape looseness).")
+        # Disable mesh-deforming CLOUDS Displace (prevented belly/hip/shoulder bulges!); rely on clean normal-bump folds & AO.
+        disp = o.modifiers.get("_Phase2_ClothDrape")
+        if disp is not None:
+            disp.show_render = False
+            disp.show_viewport = False
+    print(f"[Phase 2] Upgraded {cnt} clothing materials (weave + fold wrinkles + AO creases, clean zero-distortion silhouette).")
 
 
 def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
@@ -1345,9 +1342,9 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
     pants_name, pants_col = rng.choice(pants_palette)
     shoe_name, shoe_col, shoe_rough = rng.choice(shoe_palette)
 
-    # Relaxed everyday fit: smooth outward drape only (NO Solidify even_offset -> zero miter spikes!)
-    top_drape = round(rng.uniform(0.0055, 0.0105), 4)
-    pants_drape = round(rng.uniform(0.0050, 0.0095), 4)
+    # Zero mesh-warping displacement -> preserves 100% clean natural human anatomy & proportions!
+    top_drape = 0.0
+    pants_drape = 0.0
     jacket_thick = 0.0
 
     for o in person_meshes:
@@ -1389,11 +1386,12 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
                     bsdf.inputs["Specular IOR Level"].default_value = 0.25
             continue
 
-        # Update drape looseness on tops & pants
+        # Keep mesh-warping drape disabled so torso/hip/leg proportions stay 100% undistorted
         disp = o.modifiers.get("_Phase2_ClothDrape")
         if disp is not None:
-            disp.strength = pants_drape if is_pants else top_drape
-            disp.mid_level = 0.0
+            disp.strength = 0.0
+            disp.show_render = False
+            disp.show_viewport = False
 
         # Optional relaxed jacket/hoodie thickness on tops (strictly outward!)
         if not is_pants:
