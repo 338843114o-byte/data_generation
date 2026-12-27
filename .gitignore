@@ -8,6 +8,7 @@ assets/dr_characters/*.blend1
 assets/dr_characters/manifest.json
 models/**/*.safetensors
 models/*.safetensors
+models/**/captions.json
 pose/
 train_split1/
 3000sku_seg/

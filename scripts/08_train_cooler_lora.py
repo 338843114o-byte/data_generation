@@ -62,7 +62,7 @@ def parse_args():
     ap.add_argument("--model", default="RunDiffusion/Juggernaut-XL-v9", help="Base SDXL model ID/path")
     ap.add_argument("--data-dirs", nargs="+", default=DEFAULT_DATA_DIRS, help="Real CCTV image directories")
     ap.add_argument("--out-dir", default="models/real_cooler_sdxl_lora_v2", help="Output directory for LoRA weights")
-    ap.add_argument("--captions-json", default="models/real_cooler_flux_lora/captions.json", help="Shared per-clip VLM captions JSON")
+    ap.add_argument("--captions-json", default="models/real_cooler_sdxl_lora_v2/captions.json", help="Shared per-clip VLM captions JSON")
     ap.add_argument("--vlm-caption", action="store_true", help="Auto-caption any uncaptioned clips with local Qwen2.5-VL-7B")
     ap.add_argument("--max-per-clip", type=int, default=2, help="Max frames per video clip for balanced diversity (0=unlimited)")
     ap.add_argument("--width", type=int, default=1024, help="Training width (multiple of 64)")
