@@ -39,12 +39,12 @@ DEFAULT_COMFY_WF = os.path.join(ROOT_DIR, "configs", "comfyui_sim2real_depth_inp
 
 DEFAULT_PROMPT = (
     "real_cooler_cctv, candid top-down security CCTV photo, white fridge shelves at the top, "
-    "real East Asian customer in clean casual clothes and sneakers, realistic skin texture, natural black hair, "
-    "open convenience store floor on left, authentic camera grain"
+    "real East Asian customer with natural messy black hair strands, wrinkled everyday casual jacket or shirt and dark trousers, "
+    "realistic human skin pores, dim convenience store floor, authentic camera grain"
 )
 DEFAULT_NEG_PROMPT = (
-    "3d render, cgi, plastic skin, doll hair, left door, double door, extra bottle, extra snack, "
-    "floating wire, cable, mutated shoes, extra feet, extra fingers, deformed hand, cartoon, watermark, garbled text"
+    "3d render, cgi, smooth clay, plastic skin, rubber hair, swim cap, helmet, bodysuit, left door, double door, "
+    "extra bottle, extra snack, phone, receipt, floating wire, mutated shoes, extra fingers, deformed hand, cartoon, watermark"
 )
 
 BG_NEG_PROMPT = (
@@ -96,12 +96,12 @@ def parse_args():
     ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
     ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
     ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors or dir)")
-    ap.add_argument("--lora-scale", type=float, default=0.76, help="LoRA adapter weight (recommended 0.70-0.80)")
+    ap.add_argument("--lora-scale", type=float, default=0.84, help="LoRA adapter weight (recommended 0.78-0.86)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.46, help="Pass 2A full-frame sweet-spot realism denoise (0.44-0.48)")
+    ap.add_argument("--denoise", type=float, default=0.55, help="Pass 2A full-frame sweet-spot realism denoise (0.52-0.58)")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -112,8 +112,8 @@ def parse_args():
     ap.add_argument("--bg-denoise", type=float, default=0.62, help="Pass 1 exterior store floor denoise (0.58-0.66)")
     ap.add_argument("--bg-depth-strength", type=float, default=0.52, help="Pass 1 perspective Depth strength for exterior floor")
     ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable zone-decoupled bg+person refinement")
-    ap.add_argument("--depth-strength", type=float, default=0.72, help="Pass 2 ControlNet Depth strength")
-    ap.add_argument("--canny-strength", type=float, default=0.42, help="Pass 2 ControlNet Canny strength")
+    ap.add_argument("--depth-strength", type=float, default=0.60, help="Pass 2 ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.36, help="Pass 2 ControlNet Canny strength")
     ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
@@ -732,14 +732,19 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
             0, 255,
         ).astype(np.uint8)
 
-    # --- PASS 2A: FULL-FRAME Clean Unified Realism Pass (strong person Canny/Depth -> ZERO mutated shoes, ZERO floating cables!) ---
+    # --- PASS 2A: FULL-FRAME Clean Unified Realism Pass ---
+    # Keep outer body silhouette contour (0.68) so limbs/shoes NEVER mutate, while dropping INTERIOR 3D polygon
+    # stripes on torso/hair to 0.12 so SDXL + LoRA v2 transforms plastic hair caps & smooth clay shirts into REAL hair & fabric!
     canny_p2 = extract_canny_edges(stage1_rgb).astype(np.float32)
     if do_decoupled:
         if torso_zone is not None and (torso_zone > 0).any():
-            # Sweet-spot 0.55 Canny on clothes/shoes/limbs: enough room for real hair & fabric weave, prevents mutated shoes/cables!
-            canny_p2[torso_zone > 0] = np.maximum(canny_p2[torso_zone > 0] * 0.55, canny_u8.astype(np.float32)[torso_zone > 0] * 0.48)
+            k_sil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            sil = (cv2.morphologyEx(masks["person"], cv2.MORPH_GRADIENT, k_sil) > 0) & (torso_zone > 0)
+            interior = (torso_zone > 0) & (~sil)
+            canny_p2[interior] = canny_p2[interior] * 0.12
+            canny_p2[sil] = np.maximum(canny_p2[sil] * 0.68, canny_u8.astype(np.float32)[sil] * 0.65)
         if store_bg_mask is not None and (store_bg_mask > 0).any():
-            canny_p2[store_bg_mask > 0] *= 0.35
+            canny_p2[store_bg_mask > 0] *= 0.28
         if hand_zone is not None and (hand_zone > 0).any():
             canny_p2[hand_zone > 0] = canny_u8.astype(np.float32)[hand_zone > 0]
     canny_p2_u8 = np.clip(canny_p2, 0, 255).astype(np.uint8)

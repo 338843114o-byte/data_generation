@@ -378,11 +378,11 @@ def check_body_clear_of_door(rig, clearance_m=0.10):
         # Keep torso/head/hips strictly outside the cabinet shelf bay (Y < -0.44 for torso/head!)
         if bn in ("spine05", "spine03", "spine01", "head") and pt.y > -0.43:
             return False, f"body_in_cabinet:{bn}"
-        # Keep character's head >= 0.45m clear of the ceiling camera lens (never clipped into a weird chin/forehead blob!)
+        # Keep character's head >= 0.56m clear of the ceiling camera lens (eliminates giant black egg head & clipped chin blobs!)
         if bn == "head" and main_cam is not None:
             head_top = rig.matrix_world @ pb.tail
             cam_pos = main_cam.matrix_world.translation
-            if (head_top - cam_pos).length < 0.45 or (pt - cam_pos).length < 0.44:
+            if (head_top - cam_pos).length < 0.56 or (pt - cam_pos).length < 0.54:
                 return False, "head_too_close_to_camera"
     return True, "ok"
 
@@ -515,12 +515,12 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
         # Wrist must stay clearly in front of shoulder along rig's forward direction
         if (W_w - S_w).dot(fwd_w) < 0.16:
             return False, "wrist_behind_shoulder"
-        # Natural bent elbow: 22 deg to 112 deg (eliminates stiff straight 11-18 deg mannequin stick arms!)
+        # Natural relaxed bent elbow: 36 deg to 108 deg (100% eliminates stiff ramrod-straight broomstick arms!)
         v_up = (E_w - S_w).normalized()
         v_lo = (W_w - E_w).normalized()
         cos_el = max(-1.0, min(1.0, v_up.dot(v_lo)))
         elbow_bend_deg = math.degrees(math.acos(cos_el))
-        if elbow_bend_deg < 22.0 or elbow_bend_deg > 112.0:
+        if elbow_bend_deg < 36.0 or elbow_bend_deg > 108.0:
             return False, f"awkward_elbow:{elbow_bend_deg:.0f}"
         # Wrist continuity: hand forward direction must not snap > 55 deg away from forearm direction!
         if f3_pb is not None:
@@ -933,7 +933,7 @@ MODE_VALID_ORIENTS = {
     # True opposing-clamp oblique underhand & side-hold modes
     "bottle_underhand_cradle":   ["underhand"],
     "bottle_upper_shoulder_pull": ["overhand", "side_hold", "underhand"],
-    "pouch_thumb_face_grab":     ["overhand", "side_hold", "underhand"],
+    "pouch_thumb_face_grab":     ["side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
     # Wide-span full-hand cup noodle hug (ts1_noodles/#00..#09) + wide top claw (#04)
     "bucket_full_body_hug":      ["overhand", "side_hold", "underhand"],
@@ -1115,10 +1115,10 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
 
             target = Vector((tx, ty, tz))
             offset = target - S_w
-            # Clamp radial distance to natural human arm bend envelope [0.54, 0.89] * arm_len!
+            # Clamp radial distance to relaxed human arm bend envelope [0.54, 0.81] * arm_len (always naturally bent elbow!)
             r_dist = offset.length
             r_min = 0.54 * arm_len
-            r_max = 0.89 * arm_len
+            r_max = 0.81 * arm_len
             if r_dist > r_max:
                 offset *= (r_max / r_dist)
             elif r_dist < r_min and r_dist > 1e-4:
@@ -1225,17 +1225,23 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng):
     if not ok_cab:
         _revert(); return False
 
-    # Verify secondary fingertips stay cleanly outside the held object mesh (zero clipping!)
+    # Verify secondary fingertips stay cleanly outside the held object mesh AND actually contact/support it (<=1.8cm, zero mid-air hover!)
     obj_bvh = _build_world_bvh(obj)
     if obj_bvh is not None:
+        near_cnt = 0
         for fi in (1, 2, 3, 4, 5):
             pb_f = rig.pose.bones.get(f"finger{fi}-3.{other}")
             if pb_f is None:
                 continue
             tip = rig.matrix_world @ pb_f.tail
             loc, nrm, _, dist = obj_bvh.find_nearest(tip)
-            if loc is not None and (tip - loc).dot(nrm) < -0.002:
-                _revert(); return False
+            if loc is not None:
+                if (tip - loc).dot(nrm) < -0.002:
+                    _revert(); return False
+                if dist <= 0.018:
+                    near_cnt += 1
+        if near_cnt < 2:
+            _revert(); return False
     return True
 
 
@@ -1509,7 +1515,7 @@ def main():
                 break
 
         two_handed_used = False
-        if clear_ok and TWO_HAND_PROB > 0.0 and w_actual.y < -0.36 and rng.random() < TWO_HAND_PROB:
+        if clear_ok and TWO_HAND_PROB > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < TWO_HAND_PROB:
             two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng)
 
         if IK_TRAJ_ENABLED:

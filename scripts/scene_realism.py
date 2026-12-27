@@ -1314,22 +1314,16 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
     """Per-frame casual everyday clothing looseness + sneaker/footwear color randomization (train_split1 style).
     Breaks the 'tight spandex NPC + pointy black dress shoes' look safely with strictly outward displacement.
     """
-    top_palette = [
-        ("charcoal_hoodie",   (0.045, 0.048, 0.055, 1.0)),
-        ("navy_denim_jacket", (0.032, 0.052, 0.095, 1.0)),
-        ("offwhite_loose_tee",(0.580, 0.565, 0.535, 1.0)),
-        ("heather_grey_top",  (0.220, 0.225, 0.235, 1.0)),
-        ("olive_casual_coat", (0.085, 0.098, 0.068, 1.0)),
-        ("slate_blue_top",    (0.095, 0.135, 0.190, 1.0)),
-        ("dark_black_jacket", (0.022, 0.023, 0.026, 1.0)),
-        ("khaki_overshirt",   (0.245, 0.205, 0.155, 1.0)),
-    ]
-    pants_palette = [
-        ("dark_jeans",        (0.035, 0.048, 0.078, 1.0)),
-        ("grey_sweatpants",   (0.185, 0.190, 0.200, 1.0)),
-        ("black_joggers",     (0.024, 0.025, 0.028, 1.0)),
-        ("washed_blue_jeans", (0.085, 0.125, 0.185, 1.0)),
-        ("khaki_chinos",      (0.200, 0.170, 0.125, 1.0)),
+    # Curated high-contrast everyday outfits (top + pants NEVER fuse into a flat monochrome grey bodysuit!)
+    outfit_pairs = [
+        ("navy_denim_jacket", (0.032, 0.052, 0.105, 1.0), "khaki_chinos",      (0.220, 0.185, 0.135, 1.0)),
+        ("offwhite_loose_tee",(0.600, 0.585, 0.550, 1.0), "dark_jeans",        (0.032, 0.045, 0.082, 1.0)),
+        ("olive_casual_coat", (0.080, 0.105, 0.068, 1.0), "black_joggers",     (0.024, 0.025, 0.030, 1.0)),
+        ("charcoal_hoodie",   (0.055, 0.058, 0.066, 1.0), "washed_blue_jeans", (0.095, 0.145, 0.220, 1.0)),
+        ("slate_blue_top",    (0.095, 0.145, 0.215, 1.0), "black_joggers",     (0.026, 0.028, 0.034, 1.0)),
+        ("khaki_overshirt",   (0.255, 0.210, 0.155, 1.0), "dark_jeans",        (0.035, 0.048, 0.085, 1.0)),
+        ("burgundy_jacket",   (0.165, 0.045, 0.052, 1.0), "dark_jeans",        (0.034, 0.046, 0.080, 1.0)),
+        ("dark_black_jacket", (0.024, 0.025, 0.030, 1.0), "grey_sweatpants",   (0.235, 0.240, 0.250, 1.0)),
     ]
     shoe_palette = [
         ("white_sneakers",    (0.68, 0.69, 0.71, 1.0), 0.58),
@@ -1338,8 +1332,7 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
         ("navy_sneakers",     (0.04, 0.06, 0.11, 1.0), 0.64),
         ("beige_casual",      (0.32, 0.27, 0.21, 1.0), 0.65),
     ]
-    top_name, top_col = rng.choice(top_palette)
-    pants_name, pants_col = rng.choice(pants_palette)
+    top_name, top_col, pants_name, pants_col = rng.choice(outfit_pairs)
     shoe_name, shoe_col, shoe_rough = rng.choice(shoe_palette)
 
     # Zero mesh-warping displacement -> preserves 100% clean natural human anatomy & proportions!
@@ -2003,80 +1996,80 @@ def randomize_customer_stance_and_left_arm(
             qn = (q0 @ dq).normalized()
             q_out[bn] = [qn.w, qn.x, qn.y, qn.z]
 
-    # Natural multi-segment spine flexion, axial twist, lateral tilt & asymmetric leg stride/knee-bend!
+        # Natural, relaxed multi-segment spine flexion (6-16 deg, NEVER a 31-deg giant hunched back!)
     if stance_name == "close_deep_lean":
-        bend = rng.uniform(20.0, 31.0)
-        tw = rng.uniform(-14.0, 14.0)
-        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-4, 4))
-        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-4, 4))
+        bend = rng.uniform(11.0, 16.5)
+        tw = rng.uniform(-12.0, 12.0)
+        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-3, 3))
+        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-3, 3))
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-10, 4), rng.uniform(-14, 14), 0.0)
-        kn = rng.uniform(10.0, 20.0)
-        _mul_euler("upperleg01.L", -kn * 0.6 + rng.uniform(-4, 4), rng.uniform(4, 14), rng.uniform(3, 9))
-        _mul_euler("upperleg01.R", -kn * 0.5 + rng.uniform(-4, 4), rng.uniform(-14, -4), rng.uniform(-9, -3))
+        _mul_euler("neck01", rng.uniform(-8, 4), rng.uniform(-12, 12), 0.0)
+        kn = rng.uniform(8.0, 15.0)
+        _mul_euler("upperleg01.L", -kn * 0.6 + rng.uniform(-4, 4), rng.uniform(4, 12), rng.uniform(3, 8))
+        _mul_euler("upperleg01.R", -kn * 0.5 + rng.uniform(-4, 4), rng.uniform(-12, -4), rng.uniform(-8, -3))
         _mul_euler("lowerleg01.L", kn, 0.0, 0.0)
         _mul_euler("lowerleg01.R", kn * 0.9, 0.0, 0.0)
     elif stance_name == "low_shelf_bend":
-        bend = rng.uniform(22.0, 33.0)
-        tw = rng.uniform(-16.0, 16.0)
+        bend = rng.uniform(12.0, 17.5)
+        tw = rng.uniform(-14.0, 14.0)
         _mul_euler("spine05", bend * 0.35, tw * 0.4, 0.0)
         _mul_euler("spine04", bend * 0.35, tw * 0.4, 0.0)
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-12, 2), rng.uniform(-12, 12), 0.0)
-        kn = rng.uniform(16.0, 28.0)
-        _mul_euler("upperleg01.L", -kn * 0.75, rng.uniform(5, 14), rng.uniform(4, 10))
-        _mul_euler("upperleg01.R", -kn * 0.65, rng.uniform(-14, -5), rng.uniform(-10, -4))
-        _mul_euler("lowerleg01.L", kn * 1.1, 0.0, 0.0)
-        _mul_euler("lowerleg01.R", kn, 0.0, 0.0)
+        _mul_euler("neck01", rng.uniform(-10, 2), rng.uniform(-12, 12), 0.0)
+        kn = rng.uniform(12.0, 22.0)
+        _mul_euler("upperleg01.L", -kn * 0.75, rng.uniform(5, 12), rng.uniform(4, 9))
+        _mul_euler("upperleg01.R", -kn * 0.65, rng.uniform(-12, -5), rng.uniform(-9, -4))
+        _mul_euler("lowerleg01.L", kn * 1.05, 0.0, 0.0)
+        _mul_euler("lowerleg01.R", kn * 0.95, 0.0, 0.0)
     elif stance_name in ("left_profile_lean", "half_open_peek"):
-        bend = rng.uniform(12.0, 24.0)
-        tw = rng.uniform(8.0, 22.0)  # torso twists cleanly toward open cabinet!
-        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-5, 3))
-        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-4, 4))
+        bend = rng.uniform(7.0, 14.0)
+        tw = rng.uniform(6.0, 18.0)  # torso twists cleanly toward open cabinet!
+        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-4, 2))
+        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-3, 3))
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(6, 20), 0.0)
-        step = rng.uniform(10.0, 18.0)
-        _mul_euler("upperleg01.R", -step, rng.uniform(-14, -4), rng.uniform(-8, -2))
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(6, 18), 0.0)
+        step = rng.uniform(8.0, 16.0)
+        _mul_euler("upperleg01.R", -step, rng.uniform(-12, -4), rng.uniform(-8, -2))
         _mul_euler("lowerleg01.R", step * 0.75, 0.0, 0.0)
-        _mul_euler("upperleg01.L", step * 0.7, rng.uniform(4, 14), rng.uniform(3, 9))
-        _mul_euler("lowerleg01.L", rng.uniform(6, 14), 0.0, 0.0)
+        _mul_euler("upperleg01.L", step * 0.7, rng.uniform(4, 12), rng.uniform(3, 8))
+        _mul_euler("lowerleg01.L", rng.uniform(6, 12), 0.0, 0.0)
     elif stance_name == "right_profile_reach":
-        bend = rng.uniform(12.0, 24.0)
-        tw = rng.uniform(-22.0, -8.0)
-        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-3, 5))
-        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-4, 4))
+        bend = rng.uniform(7.0, 14.0)
+        tw = rng.uniform(-18.0, -6.0)
+        _mul_euler("spine05", bend * 0.32, tw * 0.4, rng.uniform(-2, 4))
+        _mul_euler("spine04", bend * 0.38, tw * 0.4, rng.uniform(-3, 3))
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-20, -6), 0.0)
-        step = rng.uniform(10.0, 18.0)
-        _mul_euler("upperleg01.L", -step, rng.uniform(4, 14), rng.uniform(2, 8))
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-18, -6), 0.0)
+        step = rng.uniform(8.0, 16.0)
+        _mul_euler("upperleg01.L", -step, rng.uniform(4, 12), rng.uniform(2, 8))
         _mul_euler("lowerleg01.L", step * 0.75, 0.0, 0.0)
-        _mul_euler("upperleg01.R", step * 0.7, rng.uniform(-14, -4), rng.uniform(-9, -3))
-        _mul_euler("lowerleg01.R", rng.uniform(6, 14), 0.0, 0.0)
+        _mul_euler("upperleg01.R", step * 0.7, rng.uniform(-12, -4), rng.uniform(-8, -3))
+        _mul_euler("lowerleg01.R", rng.uniform(6, 12), 0.0, 0.0)
     elif stance_name in ("stride_step_left", "stride_step_right"):
-        bend = rng.uniform(10.0, 20.0)
+        bend = rng.uniform(6.0, 13.0)
         s_dir = 1.0 if stance_name == "stride_step_left" else -1.0
-        tw = rng.uniform(-16.0, 16.0)
-        _mul_euler("spine05", bend * 0.35, tw * 0.4, rng.uniform(-4, 4))
+        tw = rng.uniform(-14.0, 14.0)
+        _mul_euler("spine05", bend * 0.35, tw * 0.4, rng.uniform(-3, 3))
         _mul_euler("spine04", bend * 0.35, tw * 0.4, 0.0)
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-14, 14), 0.0)
-        step = rng.uniform(13.0, 22.0) * s_dir
-        _mul_euler("upperleg01.L", -step, rng.uniform(4, 14), rng.uniform(3, 9))
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-12, 12), 0.0)
+        step = rng.uniform(10.0, 18.0) * s_dir
+        _mul_euler("upperleg01.L", -step, rng.uniform(4, 12), rng.uniform(3, 8))
         _mul_euler("lowerleg01.L", max(5.0, abs(step) * (0.75 if s_dir > 0 else 0.45)), 0.0, 0.0)
-        _mul_euler("upperleg01.R", step * 0.85, rng.uniform(-14, -4), rng.uniform(-9, -3))
+        _mul_euler("upperleg01.R", step * 0.85, rng.uniform(-12, -4), rng.uniform(-8, -3))
         _mul_euler("lowerleg01.R", max(5.0, abs(step) * (0.75 if s_dir < 0 else 0.45)), 0.0, 0.0)
     else:  # close_closeup_pull, back_step_pullout, casual_angled_browse
-        bend = rng.uniform(8.0, 20.0)
-        tw = rng.uniform(-18.0, 18.0)
-        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-5, 5))
-        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-4, 4))
+        bend = rng.uniform(6.0, 13.0)
+        tw = rng.uniform(-15.0, 15.0)
+        _mul_euler("spine05", bend * 0.34, tw * 0.4, rng.uniform(-4, 4))
+        _mul_euler("spine04", bend * 0.36, tw * 0.4, rng.uniform(-3, 3))
         _mul_euler("spine03", bend * 0.30, tw * 0.2, 0.0)
-        _mul_euler("neck01", rng.uniform(-4, 10), rng.uniform(-16, 16), 0.0)
-        ab = rng.uniform(4.0, 11.0)
-        _mul_euler("upperleg01.L", rng.uniform(-10, 6), rng.uniform(4, 15), ab)
-        _mul_euler("upperleg01.R", rng.uniform(-6, 10), rng.uniform(-15, -4), -ab)
-        _mul_euler("lowerleg01.L", rng.uniform(5, 14), 0.0, 0.0)
-        _mul_euler("lowerleg01.R", rng.uniform(5, 14), 0.0, 0.0)
+        _mul_euler("neck01", rng.uniform(-4, 8), rng.uniform(-14, 14), 0.0)
+        ab = rng.uniform(4.0, 10.0)
+        _mul_euler("upperleg01.L", rng.uniform(-9, 5), rng.uniform(4, 13), ab)
+        _mul_euler("upperleg01.R", rng.uniform(-5, 9), rng.uniform(-13, -4), -ab)
+        _mul_euler("lowerleg01.L", rng.uniform(5, 12), 0.0, 0.0)
+        _mul_euler("lowerleg01.R", rng.uniform(5, 12), 0.0, 0.0)
 
     # Pose the NON-GRASPING free arm in 5 natural, alive human behaviors (no more stiff mannequin hanging stick!)
     if grasp_side == "L":
@@ -2095,32 +2088,22 @@ def randomize_customer_stance_and_left_arm(
 
     free_side = "L" if grasp_side == "R" else "R"
     sgn = 1.0 if free_side == "L" else -1.0
-    # Natural relaxed free-arm behaviors (eliminates floating mid-air "zombie claw" beside held item;
-    # true 2-handed assist is applied separately via IK directly onto the held product in 04_generate_dataset.py!)
     free_arm_mode = rng.choices(
-        ["relaxed_natural_hang", "hip_casual_bend", "door_side_rest", "back_counterbalance"],
-        weights=[0.42, 0.26, 0.18, 0.14],
+        ["relaxed_natural_hang", "hip_casual_bend", "back_counterbalance"],
+        weights=[0.52, 0.30, 0.18],
         k=1,
     )[0]
 
-    # Remember verified MPFB2 upperarm01.L axes: +X = forward, +Z*sgn = outward away from torso; lowerarm01 +X = elbow flexion!
-    if free_arm_mode == "door_side_rest":
-        # Arm resting casually outward-down toward hip/door side (never hovering awkwardly into center frame!)
-        _mul_euler(f"clavicle.{free_side}", rng.uniform(-2, 4), 0.0, rng.uniform(2, 7) * sgn)
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(10, 24), rng.uniform(-4, 8) * sgn, rng.uniform(14, 24) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22, 44), 0.0, 0.0)
-        _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-25, 10) * sgn, 0.0)
-    elif free_arm_mode == "hip_casual_bend":
-        # Casual bent elbow resting naturally back near waist/pocket
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-12, 4), rng.uniform(8, 18) * sgn, rng.uniform(14, 22) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(34, 58), 0.0, 0.0)
+    # Natural relaxed free arm tucked cleanly beside thigh/waist/hip (NEVER hovering into doorway or touching glass!)
+    if free_arm_mode == "hip_casual_bend":
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-14, 2), rng.uniform(6, 14) * sgn, rng.uniform(8, 15) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(26, 46), 0.0, 0.0)
     elif free_arm_mode == "back_counterbalance":
-        # Natural counterbalance swing slightly back-outward when leaning forward into shelf
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-24, -10), rng.uniform(-4, 6) * sgn, rng.uniform(14, 24) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(18, 36), 0.0, 0.0)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-22, -8), rng.uniform(-4, 6) * sgn, rng.uniform(8, 15) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(16, 32), 0.0, 0.0)
     else:  # relaxed_natural_hang
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-2, 10), rng.uniform(-4, 6) * sgn, rng.uniform(8, 16) * sgn)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(14, 30), 0.0, 0.0)
+        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-6, 6), rng.uniform(-4, 6) * sgn, rng.uniform(5, 12) * sgn)
+        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(14, 28), 0.0, 0.0)
 
     # Relaxed softly closed natural fingers on the free hand (never rigid straight or hovering open claw!)
     curl_s = rng.uniform(0.95, 1.45)

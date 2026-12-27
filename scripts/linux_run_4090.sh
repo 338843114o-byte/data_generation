@@ -28,12 +28,12 @@ GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
 RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 AI refinement
 AI_BACKEND="${AI_BACKEND:-diffusers}"  # diffusers (SDXL Dual-CN + LoRA v2, audited default) or flux (experimental)
-DENOISE="${DENOISE:-0.46}"
+DENOISE="${DENOISE:-0.55}"
 HAND_MODE="${HAND_MODE:-3d_photometric}"
 BG_DENOISE="${BG_DENOISE:-0.62}"
 BG_DEPTH_STRENGTH="${BG_DEPTH_STRENGTH:-0.52}"
-DEPTH_STRENGTH="${DEPTH_STRENGTH:-0.72}"
-CANNY_STRENGTH="${CANNY_STRENGTH:-0.42}"
+DEPTH_STRENGTH="${DEPTH_STRENGTH:-0.60}"
+CANNY_STRENGTH="${CANNY_STRENGTH:-0.36}"
 FISHEYE_PROB="${FISHEYE_PROB:-0.0}"    # 0.0 recommended (distortion-free 13.0-14.2mm CCTV lens)
 AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
 if [ "$AI_BACKEND" = "flux" ]; then
@@ -41,7 +41,7 @@ if [ "$AI_BACKEND" = "flux" ]; then
   LORA_SCALE="${LORA_SCALE:-0.85}"
 else
   LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_sdxl_lora_v2}"
-  LORA_SCALE="${LORA_SCALE:-0.76}"
+  LORA_SCALE="${LORA_SCALE:-0.84}"
 fi
 USE_OSD="${USE_OSD:-1}"                # Set 1 to overlay authentic CCTV timestamp + CAM label
 MIN_BLENDER_VRAM_MIB="${MIN_BLENDER_VRAM_MIB:-5000}"
