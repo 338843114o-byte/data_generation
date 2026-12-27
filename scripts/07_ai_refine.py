@@ -93,12 +93,12 @@ def parse_args():
     ap.add_argument("--controlnet-canny", default="diffusers/controlnet-canny-sdxl-1.0", help="Canny ControlNet model")
     ap.add_argument("--no-canny", action="store_true", help="Disable Canny ControlNet (use Depth only)")
     ap.add_argument("--lora-path", default="", help="Optional path/repo ID to a trained Real-Cooler SDXL LoRA (.safetensors or dir)")
-    ap.add_argument("--lora-scale", type=float, default=0.72, help="LoRA adapter weight (recommended 0.65-0.80)")
+    ap.add_argument("--lora-scale", type=float, default=0.76, help="LoRA adapter weight (recommended 0.70-0.80)")
     ap.add_argument("--external-dir", default="", help="Folder containing externally AI-refined rgb_XXXX.png files")
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.38, help="Pass 2A full-frame clean realism denoise (0.34-0.42 keeps anatomy & shoes intact)")
+    ap.add_argument("--denoise", type=float, default=0.47, help="Pass 2A full-frame sweet-spot realism denoise (0.44-0.50)")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -106,11 +106,11 @@ def parse_args():
         help="Hand preservation mode: 3d_photometric (fingertip-only seamless lock), unified (pure Pass 2A), or ai_exact",
     )
     ap.add_argument("--hand-denoise", type=float, default=0.26, help="Pass 2B denoise when --hand-mode ai_exact")
-    ap.add_argument("--bg-denoise", type=float, default=0.66, help="Pass 1 exterior store floor denoise (0.60-0.70, zero mushy blobs)")
-    ap.add_argument("--bg-depth-strength", type=float, default=0.48, help="Pass 1 perspective Depth strength for exterior floor")
+    ap.add_argument("--bg-denoise", type=float, default=0.70, help="Pass 1 exterior store floor denoise (0.64-0.72)")
+    ap.add_argument("--bg-depth-strength", type=float, default=0.45, help="Pass 1 perspective Depth strength for exterior floor")
     ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable zone-decoupled bg+person refinement")
-    ap.add_argument("--depth-strength", type=float, default=0.80, help="Pass 2 ControlNet Depth strength (strong anatomy lock)")
-    ap.add_argument("--canny-strength", type=float, default=0.52, help="Pass 2 ControlNet Canny strength (clean shoes, sleeves & hands)")
+    ap.add_argument("--depth-strength", type=float, default=0.70, help="Pass 2 ControlNet Depth strength")
+    ap.add_argument("--canny-strength", type=float, default=0.40, help="Pass 2 ControlNet Canny strength")
     ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
@@ -729,10 +729,10 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
     canny_p2 = extract_canny_edges(stage1_rgb).astype(np.float32)
     if do_decoupled:
         if torso_zone is not None and (torso_zone > 0).any():
-            # Preserve strong 0.78 Canny on clothes/shoes/limbs so SDXL NEVER mutates shoes or sleeves into blobs!
-            canny_p2[torso_zone > 0] = np.maximum(canny_p2[torso_zone > 0] * 0.78, canny_u8.astype(np.float32)[torso_zone > 0] * 0.72)
+            # Sweet-spot 0.55 Canny on clothes/shoes/limbs: enough room for real hair & fabric weave, prevents mutated shoes/cables!
+            canny_p2[torso_zone > 0] = np.maximum(canny_p2[torso_zone > 0] * 0.55, canny_u8.astype(np.float32)[torso_zone > 0] * 0.48)
         if store_bg_mask is not None and (store_bg_mask > 0).any():
-            canny_p2[store_bg_mask > 0] *= 0.40
+            canny_p2[store_bg_mask > 0] *= 0.35
         if hand_zone is not None and (hand_zone > 0).any():
             canny_p2[hand_zone > 0] = canny_u8.astype(np.float32)[hand_zone > 0]
     canny_p2_u8 = np.clip(canny_p2, 0, 255).astype(np.uint8)
@@ -758,10 +758,10 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
         hand_only[masks["product"] > 0] = 0
         out = rich_rgb.copy()
         if (hand_only > 0).sum() > 30:
-            hand_harm = match_lab_boundary(orig_rgb, rich_rgb, hand_only, strength=0.90)
-            # Soft gradual blend (max 0.78 on fingertips, smoothly feathered 25px across wrist/forearm -> ZERO seam!)
-            a_hand = cv2.GaussianBlur(hand_only.astype(np.float32) / 255.0, (25, 25), 7.0)
-            a_hand = np.where(masks["person"] > 0, a_hand * 0.80, 0.0)[:, :, None]
+            hand_harm = match_lab_boundary(orig_rgb, rich_rgb, hand_only, strength=0.92)
+            # Subtle fingertip-weighted blend (max 0.62, wide 29px feather -> photographic skin + crisp nails + ZERO arm seam!)
+            a_hand = cv2.GaussianBlur(hand_only.astype(np.float32) / 255.0, (29, 29), 8.5)
+            a_hand = np.where(masks["person"] > 0, a_hand * 0.62, 0.0)[:, :, None]
             out = np.clip(hand_harm.astype(np.float32) * a_hand + out.astype(np.float32) * (1.0 - a_hand), 0, 255).astype(np.uint8)
         return out
 
