@@ -1,0 +1,17 @@
+{
+  "base_model": "diffusers/FLUX.1-dev-bnb-4bit",
+  "trigger": "real_cooler_cctv",
+  "num_images": 774,
+  "num_unique_captions": 415,
+  "vlm_captioned": false,
+  "resolution": [
+    1024,
+    576
+  ],
+  "steps": 800,
+  "grad_accum": 2,
+  "rank": 16,
+  "alpha": 16,
+  "final_loss_ema": 0.43383,
+  "train_seconds": 1979.4
+}

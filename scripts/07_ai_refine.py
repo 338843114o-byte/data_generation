@@ -77,9 +77,12 @@ def parse_args():
     ap.add_argument(
         "--backend",
         default="diffusers",
-        choices=["diffusers", "comfyui", "a1111", "external_dir", "local_photofx"],
-        help="Refinement backend (default: diffusers for GPU server)",
+        choices=["diffusers", "flux", "comfyui", "a1111", "external_dir", "local_photofx"],
+        help="Refinement backend (diffusers=SDXL Dual-CN, flux=FLUX.1-dev-bnb-4bit + Depth ControlNet)",
     )
+    ap.add_argument("--flux-model", default="diffusers/FLUX.1-dev-bnb-4bit", help="FLUX.1-dev diffusers repo/path")
+    ap.add_argument("--flux-controlnet-depth", default="jasperai/Flux.1-dev-Controlnet-Depth", help="FLUX Depth ControlNet repo/path")
+    ap.add_argument("--flux-guidance", type=float, default=3.5, help="FLUX guidance scale (recommended 3.0-4.0)")
     ap.add_argument(
         "--scope",
         default="person_and_bg",
@@ -797,6 +800,119 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
     return merged
 
 
+_FLUX_PIPE = None
+
+
+def _ensure_flux_pipe(args):
+    """Lazy-load FLUX.1-dev-bnb-4bit + Depth ControlNet + optional Real-Cooler FLUX LoRA (24GB 4090 safe)."""
+    global _FLUX_PIPE
+    import torch
+    from diffusers import FluxControlNetModel, FluxControlNetInpaintPipeline
+
+    if _FLUX_PIPE is None:
+        dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
+        try:
+            cn_depth = FluxControlNetModel.from_pretrained(args.flux_controlnet_depth, torch_dtype=dtype, local_files_only=True)
+        except Exception:
+            cn_depth = FluxControlNetModel.from_pretrained(args.flux_controlnet_depth, torch_dtype=dtype)
+
+        try:
+            pipe = FluxControlNetInpaintPipeline.from_pretrained(
+                args.flux_model, controlnet=cn_depth, torch_dtype=dtype, local_files_only=True
+            )
+        except Exception:
+            pipe = FluxControlNetInpaintPipeline.from_pretrained(
+                args.flux_model, controlnet=cn_depth, torch_dtype=dtype
+            )
+
+        if args.lora_path:
+            pipe.load_lora_weights(args.lora_path)
+            # Never call fuse_lora() on 4-bit NF4 weights — pass scale cleanly via joint_attention_kwargs!
+            print(f"[Sim2Real/FLUX] Loaded Real-Cooler FLUX LoRA: {args.lora_path} (scale={args.lora_scale})")
+        if torch.cuda.is_available():
+            pipe.enable_model_cpu_offload()
+            if hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
+                pipe.vae.enable_slicing()
+        _FLUX_PIPE = pipe
+    return _FLUX_PIPE
+
+
+def _run_flux_pass(pipe, init_rgb, depth_u8, edit_mask, prompt, denoise, depth_s, steps, guidance, lora_scale, seed, has_lora=False):
+    import torch
+    H, W = init_rgb.shape[:2]
+    w_fl = (min(W, 1280) // 16) * 16
+    h_fl = (int(round(w_fl * H / float(W))) // 16) * 16
+
+    im_pil = Image.fromarray(init_rgb).resize((w_fl, h_fl), Image.LANCZOS)
+    mask_pil = Image.fromarray(edit_mask, mode="L").resize((w_fl, h_fl), Image.NEAREST)
+    d_arr = depth_u8 if depth_u8 is not None else np.zeros((H, W), dtype=np.uint8)
+    depth_pil = Image.fromarray(np.stack([d_arr, d_arr, d_arr], axis=-1)).resize((w_fl, h_fl), Image.LANCZOS)
+
+    gen = torch.Generator(device="cuda" if torch.cuda.is_available() else "cpu").manual_seed(int(seed))
+    kw = dict(
+        prompt=prompt,
+        image=im_pil,
+        mask_image=mask_pil,
+        control_image=depth_pil,
+        height=h_fl,
+        width=w_fl,
+        strength=float(denoise),
+        controlnet_conditioning_scale=float(depth_s),
+        num_inference_steps=int(steps),
+        guidance_scale=float(guidance),
+        generator=gen,
+    )
+    if has_lora:
+        kw["joint_attention_kwargs"] = {"scale": float(lora_scale)}
+    out_pil = pipe(**kw).images[0]
+    return np.asarray(out_pil.resize((W, H), Image.LANCZOS).convert("RGB"))
+
+
+def refine_flux(orig_rgb, depth_u8, masks, args, seed, store_bg_mask=None, hand_zone=None):
+    """Run 2-pass Zone-Decoupled FLUX.1-dev + Depth ControlNet + Real-Cooler FLUX LoRA + 3D Photometric Hand Lock."""
+    pipe = _ensure_flux_pipe(args)
+    do_decoupled = (not args.no_zone_decoupled) and (args.scope == "person_and_bg")
+    has_lora = bool(args.lora_path)
+    g_scale = float(args.flux_guidance)
+
+    stage1_rgb = orig_rgb
+    if do_decoupled and store_bg_mask is not None and (store_bg_mask > 0).sum() > 2500:
+        bg_prompt = BG_SCENE_PROMPTS[int(seed) % len(BG_SCENE_PROMPTS)]
+        depth_p1 = depth_u8.copy() if depth_u8 is not None else None
+        if depth_p1 is not None:
+            d_blur = cv2.GaussianBlur(depth_p1, (61, 61), 18.0)
+            depth_p1 = np.where(store_bg_mask > 0, d_blur, depth_p1)
+        bg_gen = _run_flux_pass(
+            pipe, orig_rgb, depth_p1, store_bg_mask,
+            prompt=bg_prompt, denoise=min(0.62, float(args.bg_denoise)), depth_s=float(args.bg_depth_strength),
+            steps=max(20, int(args.steps) - 4), guidance=g_scale,
+            lora_scale=float(args.lora_scale) * 0.60, seed=int(seed) + 1337, has_lora=has_lora,
+        )
+        bg_alpha = cv2.GaussianBlur(store_bg_mask.astype(np.float32) / 255.0, (11, 11), 3.0)[:, :, None]
+        stage1_rgb = np.clip(
+            bg_gen.astype(np.float32) * bg_alpha + orig_rgb.astype(np.float32) * (1.0 - bg_alpha),
+            0, 255,
+        ).astype(np.uint8)
+
+    # Full-frame coherent FLUX Depth pass (16-ch VAE + MMDiT preserves top-down human anatomy & clothes cleanly!)
+    rich_rgb = _run_flux_pass(
+        pipe, stage1_rgb, depth_u8, masks["edit"],
+        prompt=args.prompt, denoise=float(args.denoise), depth_s=float(args.depth_strength),
+        steps=int(args.steps), guidance=g_scale,
+        lora_scale=float(args.lora_scale), seed=int(seed), has_lora=has_lora,
+    )
+
+    hmode = getattr(args, "hand_mode", "3d_photometric")
+    if hmode == "3d_photometric" and hand_zone is not None and (hand_zone > 0).sum() > 30:
+        hand_only = (hand_zone > 0).astype(np.uint8) * 255
+        hand_only[masks["product"] > 0] = 0
+        hand_harm = match_lab_boundary(orig_rgb, rich_rgb, hand_only, strength=0.92)
+        a_hand = cv2.GaussianBlur(hand_only.astype(np.float32) / 255.0, (29, 29), 8.5)
+        a_hand = np.where(masks["person"] > 0, a_hand * 0.58, 0.0)[:, :, None]
+        return np.clip(hand_harm.astype(np.float32) * a_hand + rich_rgb.astype(np.float32) * (1.0 - a_hand), 0, 255).astype(np.uint8)
+    return rich_rgb
+
+
 # ---------------------------------------------------------------------------
 # 3. 4-Panel Comparison Strip Builder & Main Loop
 # ---------------------------------------------------------------------------
@@ -902,6 +1018,11 @@ def main():
             ai_raw = refine_diffusers(
                 orig_rgb, depth_u8, canny_u8, masks, args, seed=s["seed"],
                 store_bg_mask=store_bg_mask, hand_zone=hand_zone, hand_protect_p2=hand_protect_p2, torso_zone=torso_zone,
+            )
+        elif args.backend == "flux":
+            ai_raw = refine_flux(
+                orig_rgb, depth_u8, masks, args, seed=s["seed"],
+                store_bg_mask=store_bg_mask, hand_zone=hand_zone,
             )
         elif args.backend == "comfyui":
             ai_raw = refine_comfyui(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"], sample_id=sid)
