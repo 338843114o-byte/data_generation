@@ -48,6 +48,15 @@ DEFAULT_NEG_PROMPT = (
     "extra fingers, deformed hand, mutated fingers, cartoon, anime, watermark, garbled text"
 )
 
+HAND_REFINE_PROMPT = (
+    "real_cooler_cctv, photorealistic East Asian human hand and fingers, natural skin pores, "
+    "subtle veins and knuckles, realistic fingernails, exact finger pose, natural ambient lighting, authentic CCTV grain"
+)
+HAND_NEG_PROMPT = (
+    "3d render, cgi, plastic skin, wax hand, extra fingers, missing fingers, fused fingers, deformed fingers, "
+    "shifted fingers, clipping, extra object, extra bottle, extra carton, extra snack, plastic wrapper, sticker, "
+    "holding two items, watermark, garbled text"
+)
 BG_SCENE_PROMPTS = [
     "real_cooler_cctv, candid top-down CCTV outside vending fridge, stacked brown cardboard boxes on worn concrete floor, dim convenience store corner, realistic shadows",
     "real_cooler_cctv, candid top-down CCTV outside vending cooler, convenience store snack shelves and scuffed floor tiles, dim ambient light, authentic security camera",
@@ -85,17 +94,18 @@ def parse_args():
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.54, help="Pass 2 person+scene denoise strength (0.48-0.60)")
+    ap.add_argument("--denoise", type=float, default=0.52, help="Pass 2 torso+cabinet harmonization denoise (0.46-0.56)")
+    ap.add_argument("--hand-denoise", type=float, default=0.24, help="Pass 3 ultra-conservative hand/finger micro-texture denoise (0.20-0.28)")
     ap.add_argument("--bg-denoise", type=float, default=0.78, help="Pass 1 exterior store background denoise (0.70-0.84)")
     ap.add_argument("--bg-depth-strength", type=float, default=0.40, help="Pass 1 loose perspective Depth strength for exterior bg")
-    ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable v10 two-pass zone-decoupled bg+torso refinement")
+    ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable v10 three-pass zone-decoupled bg+torso+hand refinement")
     ap.add_argument("--depth-strength", type=float, default=0.64, help="Pass 2 ControlNet Depth strength")
     ap.add_argument("--canny-strength", type=float, default=0.34, help="Pass 2 ControlNet Canny strength")
     ap.add_argument("--steps", type=int, default=28, help="Diffusion sampling steps")
     ap.add_argument("--cfg", type=float, default=5.5, help="Classifier-free guidance scale")
     ap.add_argument("--feather-px", type=float, default=2.0, help="Gaussian feather radius (px) at product-lock rim")
     ap.add_argument("--contact-band-px", type=int, default=10, help="Hand-product contact transition band width (px)")
-    ap.add_argument("--contact-ai-weight", type=float, default=0.65, help="Conservative AI blend weight inside contact band")
+    ap.add_argument("--contact-ai-weight", type=float, default=0.42, help="Conservative AI blend weight inside contact band")
     ap.add_argument("--mask-dilate-px", type=int, default=3, help="Expand person_only edit mask outward (never into products)")
     ap.add_argument("--color-match", type=float, default=0.35, help="LAB boundary tone matching factor (0=off)")
     ap.add_argument("--cctv-finish", action="store_true", help="Apply final CCTV codec finish (CMOS grain + YUV 4:2:0 + JPEG)")
@@ -228,33 +238,56 @@ def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.
     return comp, metrics
 
 
-def build_person_subzones(inst_ids, person_mask, depth_u8, held_pid=None):
-    """Split person_mask into:
-      - hand_zone  : Active reaching hand/wrist (~220px around held product, or nearest 35% of person depth)
-                     -> receives FULL crisp Canny+Depth so 5 fingers & grasp stay rock-solid!
-      - torso_zone : Clothing, shoulders, legs, hair, shoes
-                     -> receives SOFTENED Canny (x0.22) so LoRA freely generates real loose folds & hair!
+def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=None):
+    """Split person_mask into exact anatomical sub-zones so AI NEVER scrambles fingers or hallucinates extra items:
+      - active_hand_zone : Active reaching hand/wrist (~185px around held product, or nearest 35% depth)
+      - all_hands_zone   : active_hand_zone UNION bare-skin hands/forearms inside person_mask (protects BOTH hands!)
+      - hand_protect_p2  : all_hands_zone + tight 18px palm/contact guard around held product & bare hands
+                           -> EXCLUDED from high-denoise Pass 2 (prevents fake cartons/snacks in hands or shifted fingers!)
+                           -> refined surgically in Pass 3 at ultra-low hand_denoise=0.24 + Depth=0.90 + Canny=0.78!
+      - torso_zone       : Clothing, shoulders, legs, hair, shoes (person_mask minus all_hands_zone)
     """
     H, W = inst_ids.shape[:2]
-    hand_zone = np.zeros((H, W), dtype=np.uint8)
+    active_hand = np.zeros((H, W), dtype=np.uint8)
     pers_bool = person_mask > 0
     if not pers_bool.any():
-        return hand_zone, np.zeros((H, W), dtype=np.uint8)
+        z = np.zeros((H, W), dtype=np.uint8)
+        return z, z, z
 
-    rad = max(40, int(round(220 * H / 1080.0)))
+    # 1. Active hand around held product (or closest depth for empty hand)
+    rad = max(36, int(round(185 * H / 1080.0)))
+    held_m = None
     if held_pid is not None and (inst_ids == held_pid).any():
         held_m = (inst_ids == held_pid).astype(np.uint8) * 255
-        # Fast distance transform instead of giant morphological dilate
         dist = cv2.distanceTransform(255 - held_m, cv2.DIST_L2, 3)
-        hand_zone[(dist <= rad) & pers_bool] = 255
+        active_hand[(dist <= rad) & pers_bool] = 255
     elif depth_u8 is not None:
-        # Empty-hand fallback: closest 35% of person pixels in inverse depth (brighter = closer)
         p_vals = depth_u8[pers_bool]
         thr = float(np.percentile(p_vals, 65.0))
-        hand_zone[(depth_u8 >= thr) & pers_bool] = 255
+        active_hand[(depth_u8 >= thr) & pers_bool] = 255
 
-    torso_zone = np.where(pers_bool & (hand_zone == 0), 255, 0).astype(np.uint8)
-    return hand_zone, torso_zone
+    # 2. Bare-skin hand/forearm detector strictly inside person_mask (YCrCb East Asian skin gamut)
+    # Catches the empty free hand too so Pass 2 NEVER hallucinates a snack bag into an empty cupped hand!
+    ycrcb = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2YCrCb)
+    Y, Cr, Cb = ycrcb[:, :, 0], ycrcb[:, :, 1], ycrcb[:, :, 2]
+    skin_raw = ((Y >= 32) & (Cr >= 133) & (Cr <= 176) & (Cb >= 76) & (Cb <= 128) & pers_bool).astype(np.uint8) * 255
+    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    skin_clean = cv2.morphologyEx(cv2.morphologyEx(skin_raw, cv2.MORPH_OPEN, k_open), cv2.MORPH_CLOSE, k_close)
+    skin_clean[~pers_bool] = 0
+
+    all_hands = np.maximum(active_hand, skin_clean)
+    # Tight anatomical protection mask for Pass 2: covers BOTH hands + tight 6px finger/product seam
+    # (prevents shifted fingers & glued fake wrappers while avoiding any visible halo on sleeves/bg!)
+    k_hand_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+    hand_protect_p2 = cv2.dilate(all_hands, k_hand_pad, iterations=1)
+    if held_m is not None:
+        k_prod_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        prod_halo = cv2.dilate(held_m, k_prod_pad, iterations=1)
+        hand_protect_p2 = np.maximum(hand_protect_p2, prod_halo)
+
+    torso_zone = np.where(pers_bool & (all_hands == 0), 255, 0).astype(np.uint8)
+    return all_hands, hand_protect_p2, torso_zone
 
 
 def load_or_estimate_store_bg_mask(ds, sid, inst_ids, depth_u8, masks):
@@ -606,17 +639,22 @@ def _run_diffusers_pass(pipe, init_rgb, depth_u8, canny_u8, edit_mask, prompt, n
     return np.asarray(out_pil.resize((W, H), Image.LANCZOS).convert("RGB"))
 
 
-def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_mask=None, hand_zone=None, torso_zone=None):
-    """Run v10 Zone-Decoupled Two-Pass (or single-pass) SDXL + Multi-ControlNet + Real-Cooler LoRA."""
+def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_mask=None, hand_zone=None, hand_protect_p2=None, torso_zone=None):
+    """Run v10.1 Three-Pass Hand-Locked Zone-Decoupled SDXL + Multi-ControlNet + Real-Cooler LoRA:
+      - Pass 1 (Exterior Store BG, denoise=0.78): Replaces empty 3D tiles with real dim shop floor/boxes/shelves.
+      - Pass 2 (Torso/Clothes/Hair/Cooler, denoise=0.52): STRICTLY EXCLUDES products AND hand_protect_p2!
+               Upgrades clothes/hair/shoes/shadows/glass reflections WITHOUT shifting fingers or hallucinating extra items!
+      - Pass 3 (Surgical Hand Micro-Refinement, hand_denoise=0.24, Depth=0.90, Canny=0.78):
+               Refines skin pores/knuckles/lighting on hand_zone ONLY, locking every finger to <1px of 3D geometry!
+    """
     pipe = _ensure_diffusers_pipe(args)
     use_canny = (not args.no_canny)
     do_decoupled = (not args.no_zone_decoupled) and (args.scope == "person_and_bg")
 
-    init_for_pass2 = orig_rgb
+    stage1_rgb = orig_rgb
     if do_decoupled and store_bg_mask is not None and (store_bg_mask > 0).sum() > 2500:
         # --- PASS 1: High-denoise exterior store background hallucination (erases fake 3D tile grid!) ---
         bg_prompt = BG_SCENE_PROMPTS[int(seed) % len(BG_SCENE_PROMPTS)]
-        # Erase fake 3D tile lines inside store_bg from Canny, and heavily smooth Depth inside store_bg (macro floor plane only!)
         canny_p1 = canny_u8.copy()
         canny_p1[store_bg_mask > 0] = 0
         depth_p1 = depth_u8.copy() if depth_u8 is not None else None
@@ -631,34 +669,68 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
             steps=max(22, int(args.steps) - 4), cfg=float(args.cfg) + 0.5,
             seed=int(seed) + 1337, use_canny=use_canny,
         )
-        # Soft-feather Pass 1 strictly into store_bg_mask so person, door frame & products stay crisp!
         bg_alpha = cv2.GaussianBlur(store_bg_mask.astype(np.float32) / 255.0, (11, 11), 3.0)[:, :, None]
-        init_for_pass2 = np.clip(
+        stage1_rgb = np.clip(
             bg_gen.astype(np.float32) * bg_alpha + orig_rgb.astype(np.float32) * (1.0 - bg_alpha),
             0, 255,
         ).astype(np.uint8)
 
-    # --- PASS 2: Unified Person + Cooler Realism & Shadow Harmonization ---
-    # Zone-weighted Canny: 1.0 on hand + cabinet/door/products, 0.22 on torso clothes/hair, 0.35 on new real bg!
-    canny_p2 = extract_canny_edges(init_for_pass2).astype(np.float32)
+    # --- PASS 2: Torso + Clothes + Hair + Cooler Harmonization (STRICTLY protecting hands & held-product seam!) ---
+    pass2_mask = masks["edit"].copy()
+    if do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any():
+        # Exclude hands & immediate held-product halo from high-denoise Pass 2 -> ZERO finger shift / ZERO fake cartons!
+        pass2_mask[hand_protect_p2 > 0] = 0
+
+    canny_p2 = extract_canny_edges(stage1_rgb).astype(np.float32)
     if do_decoupled:
         if torso_zone is not None and (torso_zone > 0).any():
-            canny_p2[torso_zone > 0] *= 0.22
+            canny_p2[torso_zone > 0] *= 0.24
         if store_bg_mask is not None and (store_bg_mask > 0).any():
             canny_p2[store_bg_mask > 0] *= 0.35
         if hand_zone is not None and (hand_zone > 0).any():
-            # Restore crisp 1.0 Canny on active hand & fingers!
-            canny_orig_hand = canny_u8.astype(np.float32)
-            canny_p2[hand_zone > 0] = canny_orig_hand[hand_zone > 0]
+            canny_p2[hand_zone > 0] = canny_u8.astype(np.float32)[hand_zone > 0]
     canny_p2_u8 = np.clip(canny_p2, 0, 255).astype(np.uint8)
 
-    return _run_diffusers_pass(
-        pipe, init_for_pass2, depth_u8, canny_p2_u8, masks["edit"],
+    stage2_raw = _run_diffusers_pass(
+        pipe, stage1_rgb, depth_u8, canny_p2_u8, pass2_mask,
         prompt=args.prompt, neg_prompt=args.neg_prompt,
         denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
         steps=int(args.steps), cfg=float(args.cfg),
         seed=int(seed), use_canny=use_canny,
     )
+    if do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any():
+        p2_alpha = cv2.GaussianBlur(pass2_mask.astype(np.float32) / 255.0, (17, 17), 5.0)[:, :, None]
+        stage2_rgb = np.clip(
+            stage2_raw.astype(np.float32) * p2_alpha + stage1_rgb.astype(np.float32) * (1.0 - p2_alpha),
+            0, 255,
+        ).astype(np.uint8)
+    else:
+        return stage2_raw
+
+    # --- PASS 3: Ultra-Conservative Surgical Hand & Contact Micro-Refinement (denoise=0.24, Depth=0.90, Canny=0.78) ---
+    # Harmonizes hand skin pores, wrist cuff seam, and ambient lighting WITHOUT moving any finger or adding objects!
+    if hand_protect_p2 is not None and (hand_protect_p2 > 0).any() and float(args.hand_denoise) > 0.02:
+        p3_mask = hand_protect_p2.copy()
+        p3_mask[masks["product"] > 0] = 0  # strictly never touch product pixels!
+        if (p3_mask > 0).sum() > 100:
+            # Use pristine 3D Canny inside p3_mask so every finger/knuckle/bottle boundary is locked to <1px!
+            canny_p3 = extract_canny_edges(stage2_rgb)
+            canny_p3[p3_mask > 0] = canny_u8[p3_mask > 0]
+            stage3_raw = _run_diffusers_pass(
+                pipe, stage2_rgb, depth_u8, canny_p3, p3_mask,
+                prompt=HAND_REFINE_PROMPT, neg_prompt=HAND_NEG_PROMPT,
+                denoise=float(args.hand_denoise), depth_s=0.90, canny_s=0.78,
+                steps=max(24, int(args.steps)), cfg=5.0,
+                seed=int(seed) + 7777, use_canny=use_canny,
+            )
+            p3_alpha = cv2.GaussianBlur(p3_mask.astype(np.float32) / 255.0, (13, 13), 3.5)[:, :, None]
+            stage3_rgb = np.clip(
+                stage3_raw.astype(np.float32) * p3_alpha + stage2_rgb.astype(np.float32) * (1.0 - p3_alpha),
+                0, 255,
+            ).astype(np.uint8)
+            return stage3_rgb
+
+    return stage2_rgb
 
 
 # ---------------------------------------------------------------------------
@@ -745,7 +817,7 @@ def main():
             contact_band_px=args.contact_band_px, person_id=100,
         )
         held_pid = s["selected"]["palette_id"] if s.get("selected") else None
-        hand_zone, torso_zone = build_person_subzones(inst_ids, masks["person"], depth_u8, held_pid=held_pid)
+        hand_zone, hand_protect_p2, torso_zone = build_person_subzones(orig_rgb, inst_ids, masks["person"], depth_u8, held_pid=held_pid)
         store_bg_mask = load_or_estimate_store_bg_mask(ds, sid, inst_ids, depth_u8, masks)
         if args.save_masks:
             Image.fromarray(masks["edit"], mode="L").save(os.path.join(ds, "_ai_masks", f"edit_{sid:04d}.png"))
@@ -754,6 +826,7 @@ def main():
             Image.fromarray(canny_u8, mode="L").save(os.path.join(ds, "_ai_masks", f"canny_{sid:04d}.png"))
             Image.fromarray(store_bg_mask, mode="L").save(os.path.join(ds, "_ai_masks", f"store_bg_{sid:04d}.png"))
             Image.fromarray(hand_zone, mode="L").save(os.path.join(ds, "_ai_masks", f"hand_{sid:04d}.png"))
+            Image.fromarray(hand_protect_p2, mode="L").save(os.path.join(ds, "_ai_masks", f"hand_protect_{sid:04d}.png"))
 
         if args.backend == "local_photofx":
             ai_raw = refine_local_photofx(orig_rgb, depth_u16, masks, seed=s["seed"])
@@ -764,7 +837,7 @@ def main():
         elif args.backend == "diffusers":
             ai_raw = refine_diffusers(
                 orig_rgb, depth_u8, canny_u8, masks, args, seed=s["seed"],
-                store_bg_mask=store_bg_mask, hand_zone=hand_zone, torso_zone=torso_zone,
+                store_bg_mask=store_bg_mask, hand_zone=hand_zone, hand_protect_p2=hand_protect_p2, torso_zone=torso_zone,
             )
         elif args.backend == "comfyui":
             ai_raw = refine_comfyui(orig_rgb, depth_u8, canny_u8, masks["edit"], args, seed=s["seed"], sample_id=sid)
