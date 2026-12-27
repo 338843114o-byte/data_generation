@@ -94,8 +94,14 @@ def parse_args():
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.52, help="Pass 2 torso+cabinet harmonization denoise (0.46-0.56)")
-    ap.add_argument("--hand-denoise", type=float, default=0.24, help="Pass 3 ultra-conservative hand/finger micro-texture denoise (0.20-0.28)")
+    ap.add_argument("--denoise", type=float, default=0.54, help="Pass 2A full-frame rich realism denoise (0.48-0.58)")
+    ap.add_argument(
+        "--hand-mode",
+        default="3d_photometric",
+        choices=["3d_photometric", "ai_exact"],
+        help="Hand preservation mode: 3d_photometric (zero VAE finger warping, default) or ai_exact (Pass 2B)",
+    )
+    ap.add_argument("--hand-denoise", type=float, default=0.26, help="Pass 2B denoise when --hand-mode ai_exact")
     ap.add_argument("--bg-denoise", type=float, default=0.78, help="Pass 1 exterior store background denoise (0.70-0.84)")
     ap.add_argument("--bg-depth-strength", type=float, default=0.40, help="Pass 1 loose perspective Depth strength for exterior bg")
     ap.add_argument("--no-zone-decoupled", action="store_true", help="Disable v10 three-pass zone-decoupled bg+torso+hand refinement")
@@ -284,25 +290,31 @@ def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=No
         thr = float(np.percentile(p_vals, 78.0))
         active_hand = np.where((depth_u8 >= thr) & (skin > 0), 255, 0).astype(np.uint8)
 
-    # 3. Tight contact_pocket EXCLUSIVELY between held product & active hand + compact empty free hand (<14000px)
-    k11 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
-    hand_merge = cv2.dilate(active_hand, k11, iterations=1)
-    if held_m is not None:
-        k35 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (35, 35))
-        contact_pocket = cv2.bitwise_and(cv2.dilate(held_m, k35, iterations=1), cv2.dilate(active_hand, k35, iterations=1))
-        hand_merge = np.maximum(hand_merge, contact_pocket)
-
-    # Also protect compact bare empty hands (area 350..14000px scaled to 1080p) — never full torso/arms!
+    # 3. Tight contact_pocket EXCLUSIVELY between held product & active hand + compact empty hand (<14000px)
+    all_hands = active_hand.copy()
     area_scale = (H * W) / float(1920 * 1080)
     n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(skin, connectivity=8)
-    all_hands = active_hand.copy()
     for c in range(1, n_cc):
         area = stats[c, cv2.CC_STAT_AREA]
         if int(350 * area_scale) <= area <= int(14000 * area_scale):
             comp = (labels == c).astype(np.uint8) * 255
             all_hands = np.maximum(all_hands, comp)
-            hand_merge = np.maximum(hand_merge, cv2.dilate(comp, k11, iterations=1))
 
+    k35 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (35, 35))
+    contact_pocket = np.zeros((H, W), dtype=np.uint8)
+    if held_m is not None:
+        contact_pocket = cv2.bitwise_and(cv2.dilate(held_m, k35, iterations=1), cv2.dilate(active_hand, k35, iterations=1))
+    # Also guard small cupped palm interior of empty free hand (prevents Pass 2A white strap/ramen hallucination!)
+    empty_hands = np.where((all_hands > 0) & (active_hand == 0), 255, 0).astype(np.uint8)
+    if (empty_hands > 0).any():
+        k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+        empty_pocket = cv2.dilate(empty_hands, k25, iterations=1)
+        empty_pocket[pers_bool] = 0
+        contact_pocket = np.maximum(contact_pocket, empty_pocket)
+
+    # hand_merge combines exact hands + contact_pocket (strictly excluding products)
+    k7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    hand_merge = np.maximum(cv2.dilate(all_hands, k7, iterations=1), contact_pocket)
     torso_zone = np.where(pers_bool & (all_hands == 0), 255, 0).astype(np.uint8)
     return all_hands, hand_merge, torso_zone
 
@@ -713,10 +725,49 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
         seed=int(seed), use_canny=use_canny,
     )
 
-    if not (do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any() and float(args.hand_denoise) > 0.02):
+    if not (do_decoupled and hand_protect_p2 is not None and (hand_protect_p2 > 0).any()):
         return rich_rgb
 
-    # --- PASS 2B: FULL-FRAME Exact-Anatomy Pass on SAME stage1_rgb (denoise=0.26, Depth=0.90, Canny=0.78) ---
+    if getattr(args, "hand_mode", "3d_photometric") == "3d_photometric":
+        # --- v10.4 ZERO-DISTORTION 3D PHYSICAL HAND + PHOTOMETRIC HARMONIZATION (NO VAE FINGER WARPING!) ---
+        # 1) Inside exact hands (strictly inside person_mask): keep full-res 1920x1080 Cycles RANDOM_WALK_SKIN hands
+        #    (100% crisp nails, knuckles & 5-finger anatomy!), LAB-matched to rich_rgb's lighting + subtle CCTV grain!
+        # 2) Inside non-person contact_pocket (gap between fingers & product / empty palm cup):
+        #    use LAB-matched stage1_rgb (real Pass 1 store floor, ZERO hallucinated cartons/wrappers/white straps!).
+        hand_only = (hand_zone > 0).astype(np.uint8) * 255 if hand_zone is not None else np.zeros(orig_rgb.shape[:2], dtype=np.uint8)
+        hand_only[masks["product"] > 0] = 0
+        pocket_bg = ((hand_protect_p2 > 0) & (masks["person"] == 0) & (masks["product"] == 0)).astype(np.uint8) * 255
+
+        out = rich_rgb.copy()
+        # A) Clean contact_pocket background gaps with LAB-harmonized stage1_rgb (real dim Pass 1 floor!)
+        if (pocket_bg > 0).sum() > 30:
+            s1_harm = match_lab_boundary(stage1_rgb, rich_rgb, pocket_bg, strength=0.88)
+            a_bg = cv2.GaussianBlur(pocket_bg.astype(np.float32) / 255.0, (13, 13), 3.5)[:, :, None]
+            out = np.clip(s1_harm.astype(np.float32) * a_bg + out.astype(np.float32) * (1.0 - a_bg), 0, 255).astype(np.uint8)
+
+        # B) Restore crisp full-res 1920x1080 3D Cycles physical hands + LAB lighting match + subtle skin micro-contrast
+        if (hand_only > 0).sum() > 30:
+            hand_harm = match_lab_boundary(orig_rgb, rich_rgb, hand_only, strength=0.82)
+            # Subtle local skin micro-contrast + realistic micro-grain matching CCTV footage
+            lab_h = cv2.cvtColor(hand_harm, cv2.COLOR_RGB2LAB)
+            clahe = cv2.createCLAHE(clipLimit=1.35, tileGridSize=(16, 16))
+            lab_enh = lab_h.copy()
+            lab_enh[:, :, 0] = clahe.apply(lab_h[:, :, 0])
+            hand_tex = cv2.addWeighted(hand_harm, 0.80, cv2.cvtColor(lab_enh, cv2.COLOR_LAB2RGB), 0.20, 0)
+            # Tight 3px inner core (100% sharp 3D fingernails/fingers!) + smooth 7px edge feather into wrist/cuff
+            k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+            hand_core = cv2.erode(hand_only, k3, iterations=1).astype(np.float32) / 255.0
+            a_hand = np.maximum(hand_core, cv2.GaussianBlur(hand_only.astype(np.float32) / 255.0, (9, 9), 2.2))
+            # Never spill outside 2px of person_mask into background!
+            hand_lim = cv2.dilate(hand_only, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)), iterations=1) > 0
+            a_hand = np.where(hand_lim, a_hand, 0.0)[:, :, None]
+            out = np.clip(hand_tex.astype(np.float32) * a_hand + out.astype(np.float32) * (1.0 - a_hand), 0, 255).astype(np.uint8)
+        return out
+
+    if float(args.hand_denoise) <= 0.02:
+        return rich_rgb
+
+    # --- Optional Pass 2B (--hand-mode ai_exact): FULL-FRAME low-denoise pass ---
     # Runs coherently over full edit_mask (no cutout seams!) so fingers stay <1px exact & floor matches stage1_rgb!
     canny_exact = extract_canny_edges(stage1_rgb)
     if hand_protect_p2 is not None:

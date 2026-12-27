@@ -1412,7 +1412,7 @@ def main():
                 obj.matrix_world = M_obj_final
                 bpy.context.view_layer.update()
             if mb_ok:
-                mb_shutter = round(rng.uniform(0.18, 0.32), 3)
+                mb_shutter = round(rng.uniform(0.06, 0.14), 3)
                 arm_kfs = (f"upperarm01.{grasp_side}", f"upperarm02.{grasp_side}", f"lowerarm01.{grasp_side}", f"lowerarm02.{grasp_side}", f"wrist.{grasp_side}")
                 q_mid = {bn: rig.pose.bones[bn].rotation_quaternion.copy() for bn in arm_kfs}
                 prev_obj_rot_mode = obj.rotation_mode
