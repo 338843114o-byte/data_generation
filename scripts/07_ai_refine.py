@@ -290,15 +290,30 @@ def build_person_subzones(orig_rgb, inst_ids, person_mask, depth_u8, held_pid=No
         thr = float(np.percentile(p_vals, 78.0))
         active_hand = np.where((depth_u8 >= thr) & (skin > 0), 255, 0).astype(np.uint8)
 
-    # 3. Tight contact_pocket EXCLUSIVELY between held product & active hand + compact empty hand (<14000px)
+    # 3. Tight contact_pocket EXCLUSIVELY between held product & active hand + compact empty hand (or distal tip of bare arm)
     all_hands = active_hand.copy()
     area_scale = (H * W) / float(1920 * 1080)
+    pers_ys, pers_xs = np.where(pers_bool)
+    body_cx = float(pers_xs.mean()) if len(pers_xs) else W * 0.5
+    body_cy = float(pers_ys.mean()) if len(pers_ys) else H * 0.5
     n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(skin, connectivity=8)
     for c in range(1, n_cc):
         area = stats[c, cv2.CC_STAT_AREA]
         if int(350 * area_scale) <= area <= int(14000 * area_scale):
             comp = (labels == c).astype(np.uint8) * 255
             all_hands = np.maximum(all_hands, comp)
+        elif area > int(14000 * area_scale):
+            # Short-sleeve bare arm (e.g. T-shirt/polo): isolate ONLY the distal hand (~115px around farthest fingertip from torso!)
+            comp_mask = (labels == c)
+            if (comp_mask & (active_hand > 0)).sum() < int(300 * area_scale):
+                cy_arr, cx_arr = np.where(comp_mask)
+                d2 = (cx_arr - body_cx) ** 2 + (cy_arr - body_cy) ** 2
+                far_i = int(np.argmax(d2))
+                fx, fy = float(cx_arr[far_i]), float(cy_arr[far_i])
+                tip_r = max(65, int(round(115 * H / 1080.0)))
+                yy, xx = np.ogrid[:H, :W]
+                free_hand = comp_mask & (((xx - fx) ** 2 + (yy - fy) ** 2) <= tip_r * tip_r)
+                all_hands[free_hand] = 255
 
     k35 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (35, 35))
     contact_pocket = np.zeros((H, W), dtype=np.uint8)

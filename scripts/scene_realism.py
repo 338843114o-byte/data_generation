@@ -1504,8 +1504,8 @@ def setup_fingertip_soft_tissue_compression(basemesh):
     if mod is None:
         mod = basemesh.modifiers.new(name="_Phase2_PadCompress", type="SHRINKWRAP")
         mod.wrap_method = "NEAREST_SURFACEPOINT"
-        mod.wrap_mode = "INSIDE"
-        mod.offset = -0.0005  # 0.5mm gentle soft-tissue flattening against bottle/box
+        mod.wrap_mode = "OUTSIDE"  # NEVER "INSIDE"! Only gently push penetrating pad verts outward, never crush dorsal/nails!
+        mod.offset = 0.0004
         mod.vertex_group = "fingertip_pads_R"
         mod.show_viewport = False
         mod.show_render = False

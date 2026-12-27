@@ -56,8 +56,8 @@ PHONE_PROB = float(ARGS.get("phone_prob", 0.0))
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
-PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))
-MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.25 if ENGINE == "CYCLES" else 0.0))
+PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Disabled by default: keeps 100% natural plump 3D fingertips!
+MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.20 if ENGINE == "CYCLES" else 0.0))
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
 
