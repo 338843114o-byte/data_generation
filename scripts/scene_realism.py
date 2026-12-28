@@ -2434,108 +2434,330 @@ def randomize_wrist_accessory(acc_objs, rng, prob=0.45):
     return None
 
 
-def build_left_hand_phone_prop(rig, person_id=100):
-    """Build a lightweight low-poly smartphone snugly aligned to the left palm ('wrist.L' bone-child space)."""
-    import bmesh as _bmesh
-    from mathutils import Matrix
+def _make_phone_materials():
+    """Create shared photorealistic smartphone materials: everyday silicone/matte case, Gorilla Glass screen,
+    anodized camera ring metal, dark sapphire lens glass, and warm LED flash."""
+    # 0: Everyday phone case (color & roughness randomized per frame)
+    m_case = bpy.data.materials.get("_Acc_PhoneCase")
+    if m_case is None:
+        m_case = bpy.data.materials.new("_Acc_PhoneCase")
+    m_case.use_nodes = True
+    nt = m_case.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.045, 0.048, 0.055, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.48
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.15
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    gr = nt.nodes.new("ShaderNodeTexNoise")
+    gr.inputs["Scale"].default_value = 320.0
+    gr.inputs["Detail"].default_value = 4.0
+    bp = nt.nodes.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value = 0.04
+    bp.inputs["Distance"].default_value = 0.0005
+    nt.links.new(tc.outputs["Object"], gr.inputs["Vector"])
+    nt.links.new(gr.outputs["Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs["Normal"], bsdf.inputs["Normal"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
-    existing = bpy.data.objects.get("Acc_Left_Phone")
-    if existing and existing.parent == rig:
-        return existing
-    pb_wl = rig.pose.bones.get("wrist.L")
-    if pb_wl is None:
-        return None
-
-    # Measure exact left palm frame in world space -> transform into wrist.L bone-child space (origin at bone tail)
-    p_w = rig.matrix_world @ pb_wl.head
-    p_idx = rig.matrix_world @ rig.pose.bones["finger2-1.L"].head
-    p_pnk = rig.matrix_world @ rig.pose.bones["finger5-1.L"].head
-    p_f2tip = rig.matrix_world @ rig.pose.bones["finger2-3.L"].tail
-    hand_fwd = ((p_idx + p_pnk) * 0.5 - p_w).normalized()
-    radial = (p_idx - p_pnk).normalized()
-    palm_n = radial.cross(hand_fwd).normalized()
-    if (p_f2tip - p_idx).dot(palm_n) < 0:
-        palm_n = -palm_n
-    # Re-orthogonalize basis: X=radial (phone width), Y=hand_fwd (phone length), Z=palm_n (screen normal)
-    radial = hand_fwd.cross(palm_n).normalized()
-    palm_center_w = (p_idx + p_pnk) * 0.5 + hand_fwd * 0.006 + palm_n * 0.013
-    R_phone_w = Matrix((radial, hand_fwd, palm_n)).transposed().to_4x4()
-    M_phone_w = Matrix.Translation(palm_center_w) @ R_phone_w
-
-    M_wl = rig.matrix_world @ pb_wl.matrix
-    M_bone_child = M_wl @ Matrix.Translation((0.0, pb_wl.length, 0.0))
-    M_phone_child = M_bone_child.inverted() @ M_phone_w
-
-    bm_o = _bmesh.new()
-    # Standard ~145 x 71 x 8.5 mm smartphone body centered in palm frame
-    ret = _bmesh.ops.create_cube(bm_o, size=1.0)
-    for v in ret["verts"]:
-        v.co = Vector((v.co.x * 0.071, v.co.y * 0.145, v.co.z * 0.0085))
-    for f in bm_o.faces:
-        f.material_index = 1 if f.normal.z > 0.7 else 0
-    _bmesh.ops.transform(bm_o, matrix=M_phone_child, verts=bm_o.verts)
-
-    m_body = _make_simple_mat("_Acc_PhoneBody", (0.06, 0.065, 0.075), metallic=0.65, roughness=0.26, coat=0.6)
+    # 1: Glossy Gorilla Glass Screen (supports both screen-off mirror black & PIL UI textures!)
     m_screen = bpy.data.materials.get("_Acc_PhoneScreen")
     if m_screen is None:
         m_screen = bpy.data.materials.new("_Acc_PhoneScreen")
     m_screen.use_nodes = True
-    nt = m_screen.node_tree
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = (0.015, 0.02, 0.03, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.05
-    if "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = 1.0
-    if "Emission Color" in bsdf.inputs:
-        bsdf.inputs["Emission Color"].default_value = (0.45, 0.68, 0.92, 1.0)
-    if "Emission Strength" in bsdf.inputs:
-        bsdf.inputs["Emission Strength"].default_value = 0.0
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    nt_s = m_screen.node_tree
+    nt_s.nodes.clear()
+    out_s = nt_s.nodes.new("ShaderNodeOutputMaterial")
+    bsdf_s = nt_s.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf_s.inputs["Base Color"].default_value = (0.008, 0.010, 0.014, 1.0)
+    bsdf_s.inputs["IOR"].default_value = 1.52
+    bsdf_s.inputs["Roughness"].default_value = 0.032
+    if "Specular IOR Level" in bsdf_s.inputs:
+        bsdf_s.inputs["Specular IOR Level"].default_value = 0.65
+    if "Coat Weight" in bsdf_s.inputs:
+        bsdf_s.inputs["Coat Weight"].default_value = 1.0
+        bsdf_s.inputs["Coat Roughness"].default_value = 0.02
+    if "Emission Strength" in bsdf_s.inputs:
+        bsdf_s.inputs["Emission Strength"].default_value = 0.0
+    nt_s.links.new(bsdf_s.outputs["BSDF"], out_s.inputs["Surface"])
 
-    mesh = bpy.data.meshes.new("Acc_Left_Phone_Mesh")
+    # 2: Anodized metallic camera rings & side buttons
+    m_metal = _make_simple_mat("_Acc_PhoneCamMetal", (0.28, 0.30, 0.33), metallic=0.90, roughness=0.22, coat=0.3)
+    # 3: Recessed glossy sapphire camera lens glass
+    m_lens = _make_simple_mat("_Acc_PhoneLensGlass", (0.006, 0.010, 0.022), metallic=0.15, roughness=0.02, coat=1.0)
+    # 4: Warm LED flash module
+    m_flash = _make_simple_mat("_Acc_PhoneFlash", (0.85, 0.80, 0.65), metallic=0.10, roughness=0.18, coat=0.6)
+    return [m_case, m_screen, m_metal, m_lens, m_flash]
+
+
+def _build_single_phone_for_side(rig, side="L", person_id=100, mats=None):
+    """Build a realistic multi-part rounded smartphone (case + UV screen + triple rear camera island + buttons)
+    rigidly anchored in 'wrist.{side}' bone-child space with zero palm/finger penetration."""
+    import bmesh as _bmesh
+
+    obj_name = f"Acc_Phone_{side}"
+    existing = bpy.data.objects.get(obj_name)
+    if existing and existing.parent == rig:
+        return existing
+    pb_w = rig.pose.bones.get(f"wrist.{side}")
+    if pb_w is None:
+        return None
+
+    # Exact anatomical hand frame on .L or .R (guaranteed outward palm normal on both hands!)
+    mw = rig.matrix_world
+    p_w = mw @ pb_w.head
+    p_idx = mw @ rig.pose.bones[f"finger2-1.{side}"].head
+    p_mid = mw @ rig.pose.bones[f"finger3-1.{side}"].head
+    p_rng = mw @ rig.pose.bones[f"finger4-1.{side}"].head
+    p_pnk = mw @ rig.pose.bones[f"finger5-1.{side}"].head
+    knuckle_mid = (p_idx + p_mid + p_rng + p_pnk) * 0.25
+    hand_fwd = (knuckle_mid - p_w).normalized()
+    radial_raw = (p_idx - p_pnk).normalized()
+    palm_n = radial_raw.cross(hand_fwd) if side == "R" else hand_fwd.cross(radial_raw)
+    palm_n.normalize()
+    radial = (hand_fwd.cross(palm_n) if side == "R" else palm_n.cross(hand_fwd)).normalized()
+
+    # Phone local axes: X = across width (towards thumb=+radial), Y = along length (towards fingers=+hand_fwd), Z = screen normal (+palm_n)
+    # Rests cleanly on top of palm skin (+21mm along palm_n -> ~1-2mm snug contact, zero skin poke-through!)
+    # Slight natural oblique hold (~7 deg tilt) & shifted 6mm toward fingers so 4 fingers wrap cleanly behind & around far bezel
+    phone_x = radial
+    phone_y = hand_fwd
+    phone_z = palm_n
+    if side == "L":
+        # Flip local X so UV screen reads left-to-right upright on left hand too!
+        phone_x = -radial
+        phone_y = hand_fwd
+        phone_z = phone_x.cross(phone_y).normalized()
+        if phone_z.dot(palm_n) < 0:
+            phone_x = -phone_x
+            phone_z = palm_n
+
+    tilt_ang = math.radians(-7.0 if side == "R" else 7.0)
+    R_tilt = Matrix.Rotation(tilt_ang, 3, phone_z)
+    px = (R_tilt @ phone_x).normalized()
+    py = (R_tilt @ phone_y).normalized()
+    pz = phone_z
+
+    palm_center_w = (knuckle_mid * 0.48 + p_w * 0.52) + hand_fwd * 0.028 - radial * 0.004 + palm_n * 0.0255
+    R_phone_w = Matrix((px, py, pz)).transposed().to_4x4()
+    M_phone_w = Matrix.Translation(palm_center_w) @ R_phone_w
+
+    M_wb = mw @ pb_w.matrix
+    M_bone_child = M_wb @ Matrix.Translation((0.0, pb_w.length, 0.0))
+    M_phone_child = M_bone_child.inverted() @ M_phone_w
+
+    W_p, L_p, T_p = 0.073, 0.156, 0.0092  # Realistic modern smartphone with slim case (73 x 156 x 9.2 mm)
+    bm_o = _bmesh.new()
+    uv_layer = bm_o.loops.layers.uv.new("UVMap")
+
+    # 1) Rounded Smartphone Case Body (mat 0)
+    ret_body = _bmesh.ops.create_cube(bm_o, size=1.0)
+    for v in ret_body["verts"]:
+        v.co = Vector((v.co.x * W_p, v.co.y * L_p, v.co.z * T_p))
+    # Round the 4 vertical corners sharply (5mm radius) and soften top/bottom case edges (1.5mm)
+    bm_o.edges.ensure_lookup_table()
+    vert_edges = [e for e in bm_o.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > T_p * 0.5]
+    _bmesh.ops.bevel(bm_o, geom=vert_edges, offset=0.0075, segments=4, affect="EDGES", clamp_overlap=True)
+    bm_o.edges.ensure_lookup_table()
+    rim_edges = [e for e in bm_o.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 0.0005]
+    _bmesh.ops.bevel(bm_o, geom=rim_edges, offset=0.0016, segments=2, affect="EDGES", clamp_overlap=True)
+    for f in bm_o.faces:
+        f.material_index = 0
+        f.smooth = True
+
+    # 2) Crisp UV-Mapped Gorilla Glass Screen Panel inset inside top bezel (mat 1)
+    sw, sl = (W_p - 0.0064) * 0.5, (L_p - 0.0080) * 0.5
+    sz = T_p * 0.5 + 0.00025
+    sv0 = bm_o.verts.new(Vector((-sw, -sl, sz)))
+    sv1 = bm_o.verts.new(Vector((+sw, -sl, sz)))
+    sv2 = bm_o.verts.new(Vector((+sw, +sl, sz)))
+    sv3 = bm_o.verts.new(Vector((-sw, +sl, sz)))
+    sf = bm_o.faces.new((sv0, sv1, sv2, sv3))
+    sf.material_index = 1
+    sf.smooth = False
+    uv_coords = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    for loop, uvc in zip(sf.loops, uv_coords):
+        loop[uv_layer].uv = uvc
+
+    # 3) Rear Triple-Camera Island (-Z face, upper-left corner) so phone looks 100% real from back too!
+    isl_x, isl_y = -0.0155, +0.0505
+    isl_w, isl_l, isl_h = 0.032, 0.033, 0.0022
+    ret_isl = _bmesh.ops.create_cube(bm_o, size=1.0)
+    for v in ret_isl["verts"]:
+        v.co = Vector((v.co.x * isl_w + isl_x, v.co.y * isl_l + isl_y, v.co.z * isl_h - T_p * 0.5 - isl_h * 0.5))
+    isl_faces = [f for f in bm_o.faces if all(v in ret_isl["verts"] for v in f.verts)]
+    for f in isl_faces:
+        f.material_index = 0
+        f.smooth = True
+
+    # 3 Metallic Camera Rings (mat 2) + 3 Recessed Sapphire Glass Lenses (mat 3) + LED Flash (mat 4)
+    cam_z_ring = -T_p * 0.5 - isl_h - 0.0007
+    for lx, ly in ((-0.0225, +0.0585), (-0.0225, +0.0435), (-0.0085, +0.0510)):
+        ret_ring = _bmesh.ops.create_cone(
+            bm_o, cap_ends=True, cap_tris=False, segments=16, radius1=0.0060, radius2=0.0058, depth=0.0014
+        )
+        for v in ret_ring["verts"]:
+            v.co += Vector((lx, ly, cam_z_ring))
+        for f in bm_o.faces:
+            if all(v in ret_ring["verts"] for v in f.verts):
+                f.material_index = 2
+                f.smooth = True
+        ret_lens = _bmesh.ops.create_cone(
+            bm_o, cap_ends=True, cap_tris=False, segments=14, radius1=0.0044, radius2=0.0044, depth=0.0006
+        )
+        for v in ret_lens["verts"]:
+            v.co += Vector((lx, ly, cam_z_ring - 0.00055))
+        for f in bm_o.faces:
+            if all(v in ret_lens["verts"] for v in f.verts):
+                f.material_index = 3
+                f.smooth = True
+
+    ret_fl = _bmesh.ops.create_cone(
+        bm_o, cap_ends=True, cap_tris=False, segments=10, radius1=0.0023, radius2=0.0023, depth=0.0006
+    )
+    for v in ret_fl["verts"]:
+        v.co += Vector((-0.0085, +0.0605, -T_p * 0.5 - isl_h - 0.0002))
+    for f in bm_o.faces:
+        if all(v in ret_fl["verts"] for v in f.verts):
+            f.material_index = 4
+            f.smooth = True
+
+    # 4) Side metallic power & volume buttons (mat 2)
+    for by, bl in ((+0.022, 0.015), (+0.046, 0.022)):
+        ret_bt = _bmesh.ops.create_cube(bm_o, size=1.0)
+        for v in ret_bt["verts"]:
+            v.co = Vector((v.co.x * 0.0016 + W_p * 0.5 + 0.0004, v.co.y * bl + by, v.co.z * 0.0028))
+        for f in bm_o.faces:
+            if all(v in ret_bt["verts"] for v in f.verts):
+                f.material_index = 2
+
+    _bmesh.ops.transform(bm_o, matrix=M_phone_child, verts=bm_o.verts)
+
+    mesh = bpy.data.meshes.new(f"{obj_name}_Mesh")
     bm_o.to_mesh(mesh)
     bm_o.free()
-    mesh.materials.append(m_body)
-    mesh.materials.append(m_screen)
+    for m in mats:
+        mesh.materials.append(m)
 
-    obj = bpy.data.objects.new("Acc_Left_Phone", mesh)
+    obj = bpy.data.objects.new(obj_name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     obj.parent = rig
     obj.parent_type = "BONE"
-    obj.parent_bone = "wrist.L"
+    obj.parent_bone = f"wrist.{side}"
     obj.color = (person_id / 255.0, 0.0, 0.0, 1.0)
     obj.hide_viewport = True
     obj.hide_render = True
-    print("[Sim2Real] Built palm-aligned left-hand smartphone prop (Acc_Left_Phone).")
     return obj
 
 
-def randomize_left_hand_phone(phone_obj, rng, prob=0.45):
-    """Show/hide left-hand smartphone; 55% of shown phones have a dim glowing payment/QR screen."""
-    if phone_obj is None:
+def build_hand_phone_props(rig, person_id=100):
+    """Build paired high-detail rounded smartphones for BOTH free hands (.L and .R)."""
+    mats = _make_phone_materials()
+    pool = {}
+    for side in ("L", "R"):
+        obj = _build_single_phone_for_side(rig, side=side, person_id=person_id, mats=mats)
+        if obj is not None:
+            pool[side] = obj
+    print(f"[Sim2Real] Built dual-hand detailed smartphone props: {list(pool.keys())} (rounded case + UV screen + triple camera).")
+    return pool
+
+
+def build_left_hand_phone_prop(rig, person_id=100):
+    """Backward-compatible wrapper returning the dual-hand smartphone pool."""
+    return build_hand_phone_props(rig, person_id=person_id)
+
+
+def hide_hand_phones(phone_pool):
+    """Hide all smartphone props cleanly (used on two-handed grips or fallback frames)."""
+    if not phone_pool:
+        return
+    objs = phone_pool.values() if isinstance(phone_pool, dict) else [phone_pool]
+    for o in objs:
+        if o is not None:
+            o.hide_viewport = True
+            o.hide_render = True
+
+
+def randomize_hand_phone(phone_pool, rng, free_side="L", prob=0.55):
+    """Show/hide smartphone strictly on the NON-GRASPING free_side (.L or .R), randomizing everyday case color
+    and screen state (55% sleek dark mirror screen-off, 45% realistic low-brightness UI texture)."""
+    hide_hand_phones(phone_pool)
+    if not phone_pool:
         return None
-    show = (rng.random() < prob)
-    phone_obj.hide_viewport = not show
-    phone_obj.hide_render = not show
-    if not show:
+    phone_obj = phone_pool.get(free_side) if isinstance(phone_pool, dict) else (phone_pool if free_side == "L" else None)
+    if phone_obj is None or (rng.random() >= prob):
         return None
-    screen_on = (rng.random() < 0.55)
+
+    phone_obj.hide_viewport = False
+    phone_obj.hide_render = False
+
+    # Randomize everyday phone case color & matte/silicone sheen
+    m_case = bpy.data.materials.get("_Acc_PhoneCase")
+    if m_case and m_case.use_nodes:
+        bsdf_c = next((n for n in m_case.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf_c:
+            case_rgb = rng.choice([
+                (0.032, 0.035, 0.040),  # matte obsidian black (most common)
+                (0.055, 0.060, 0.068),  # dark space grey
+                (0.065, 0.095, 0.165),  # midnight navy silicone
+                (0.140, 0.185, 0.155),  # muted sage green
+                (0.580, 0.545, 0.485),  # warm sand / cream case
+                (0.195, 0.058, 0.072),  # deep wine burgundy
+                (0.260, 0.275, 0.300),  # translucent smoky grey
+            ])
+            bsdf_c.inputs["Base Color"].default_value = (*case_rgb, 1.0)
+            bsdf_c.inputs["Roughness"].default_value = rng.uniform(0.36, 0.62)
+
+    # Randomize screen: 65% glossy black mirror screen-off (most authentic in CCTV, like pose/1000153881!), 35% dimmed UI!
+    screen_on = (rng.random() < 0.35)
     m_screen = bpy.data.materials.get("_Acc_PhoneScreen")
+    screen_label = "screen_off"
     if m_screen and m_screen.use_nodes:
-        bsdf = next((n for n in m_screen.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-        if bsdf and "Emission Strength" in bsdf.inputs:
-            if screen_on:
-                bsdf.inputs["Emission Color"].default_value = rng.choice([
-                    (0.42, 0.72, 0.96, 1.0),  # Alipay/blue UI
-                    (0.32, 0.85, 0.48, 1.0),  # WeChat/green QR
-                    (0.88, 0.90, 0.92, 1.0),  # neutral bright screen
-                ])
-                bsdf.inputs["Emission Strength"].default_value = rng.uniform(0.6, 1.8)
-            else:
-                bsdf.inputs["Emission Strength"].default_value = 0.0
-    return "screen_on" if screen_on else "screen_off"
+        nt_s = m_screen.node_tree
+        nt_s.nodes.clear()
+        out_s = nt_s.nodes.new("ShaderNodeOutputMaterial")
+        bsdf_s = nt_s.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf_s.inputs["IOR"].default_value = 1.52
+        bsdf_s.inputs["Roughness"].default_value = 0.032
+        if "Specular IOR Level" in bsdf_s.inputs:
+            bsdf_s.inputs["Specular IOR Level"].default_value = 0.65
+        if "Coat Weight" in bsdf_s.inputs:
+            bsdf_s.inputs["Coat Weight"].default_value = 1.0
+            bsdf_s.inputs["Coat Roughness"].default_value = 0.02
+
+        ui_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "phone_screens")
+        ui_files = sorted(
+            os.path.join(ui_dir, f) for f in os.listdir(ui_dir) if f.lower().endswith(".png")
+        ) if os.path.isdir(ui_dir) else []
+
+        if screen_on and ui_files:
+            ui_path = rng.choice(ui_files)
+            img = _load_image_cached(ui_path, colorspace="sRGB")
+            tex = nt_s.nodes.new("ShaderNodeTexImage")
+            tex.image = img
+            tex.extension = "CLIP"
+            nt_s.links.new(tex.outputs["Color"], bsdf_s.inputs["Base Color"])
+            if "Emission Color" in bsdf_s.inputs:
+                nt_s.links.new(tex.outputs["Color"], bsdf_s.inputs["Emission Color"])
+            if "Emission Strength" in bsdf_s.inputs:
+                # Subtle realistic indoor CCTV phone screen brightness (NEVER bright flat cartoon white!)
+                bsdf_s.inputs["Emission Strength"].default_value = rng.uniform(0.28, 0.52)
+            screen_label = f"ui:{os.path.splitext(os.path.basename(ui_path))[0]}"
+        else:
+            bsdf_s.inputs["Base Color"].default_value = (0.008, 0.010, 0.014, 1.0)
+            if "Emission Strength" in bsdf_s.inputs:
+                bsdf_s.inputs["Emission Strength"].default_value = 0.0
+            screen_label = "screen_off"
+        nt_s.links.new(bsdf_s.outputs["BSDF"], out_s.inputs["Surface"])
+
+    return f"{free_side}:{screen_label}"
+
+
+def randomize_left_hand_phone(phone_obj, rng, prob=0.45):
+    """Backward-compatible wrapper."""
+    return randomize_hand_phone(phone_obj, rng, free_side="L", prob=prob)
 
 
 # ---------------------------------------------------------------------------
@@ -2804,32 +3026,64 @@ def randomize_customer_stance_and_left_arm(
 
     free_side = "L" if grasp_side == "R" else "R"
     out_z = 1.0 if free_side == "L" else -1.0  # +Z moves .L outward, -Z moves .R outward!
-    free_arm_mode = rng.choices(
-        ["relaxed_natural_hang", "gentle_waist_rest", "subtle_stride_swing"],
-        weights=[0.55, 0.30, 0.15],
-        k=1,
-    )[0]
+    supin_sign = -1.0 if free_side == "L" else 1.0  # Verified in Blender: -Y supinates .L (palm up), +Y supinates .R!
 
-    # Always keep free arm comfortably hanging near hip/thigh (NEVER sticking straight forward or jammed behind hip!)
-    if free_arm_mode == "gentle_waist_rest":
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-3.0, 7.0), rng.uniform(-4, 4), rng.uniform(3.0, 8.0) * out_z)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22.0, 38.0), 0.0, 0.0)
-    elif free_arm_mode == "subtle_stride_swing":
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-10.0, -3.0), rng.uniform(-4, 4), rng.uniform(3.0, 8.0) * out_z)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(12.0, 22.0), 0.0, 0.0)
-    else:  # relaxed_natural_hang
-        _mul_euler(f"upperarm01.{free_side}", rng.uniform(-4.0, 5.0), rng.uniform(-4, 4), rng.uniform(2.0, 6.5) * out_z)
-        _mul_euler(f"lowerarm01.{free_side}", rng.uniform(12.0, 24.0), 0.0, 0.0)
+    if holding_phone:
+        # Authentic QR-scan customer phone-holding postures (distilled from pose/1000153881 & train_split1/):
+        #   65% waist_screen_up : raised gently in front of waist/stomach, screen facing UP toward customer/lens!
+        #   35% side_carry      : relaxed downward hold beside hip/thigh (shows rear camera island or side bezel!)
+        free_arm_mode = rng.choices(["phone_waist_screen_up", "phone_side_carry"], weights=[0.65, 0.35], k=1)[0]
+        if free_arm_mode == "phone_waist_screen_up":
+            _mul_euler(f"upperarm01.{free_side}", rng.uniform(6.0, 14.0), rng.uniform(-4.0, 4.0), rng.uniform(9.5, 15.5) * out_z)
+            _mul_euler(f"lowerarm01.{free_side}", rng.uniform(52.0, 72.0), 0.0, 0.0)
+            _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(42.0, 62.0) * supin_sign, 0.0)
+            _mul_euler(f"wrist.{free_side}", rng.uniform(-5.0, 7.0), 0.0, rng.uniform(-5.0, 5.0))
+        else:
+            _mul_euler(f"upperarm01.{free_side}", rng.uniform(1.0, 8.0), rng.uniform(-4.0, 4.0), rng.uniform(8.0, 14.0) * out_z)
+            _mul_euler(f"lowerarm01.{free_side}", rng.uniform(26.0, 44.0), 0.0, 0.0)
+            _mul_euler(f"lowerarm02.{free_side}", 0.0, rng.uniform(-18.0, 22.0) * supin_sign, 0.0)
+            _mul_euler(f"wrist.{free_side}", rng.uniform(-6.0, 6.0), 0.0, rng.uniform(-5.0, 5.0))
 
-    # Relaxed softly closed natural fingers on the free hand (never rigid straight or hovering open claw!)
-    curl_s = rng.uniform(0.95, 1.45)
-    for k, fi in enumerate((2, 3, 4, 5)):
-        casc = 1.0 + 0.14 * k
-        for j, base_deg in ((1, 22.0), (2, 32.0), (3, 18.0)):
-            bn = f"finger{fi}-{j}.{free_side}"
+        # Anatomical phone-cradle finger wrap: 4 fingers gently hug the phone back & lip WITHOUT poking over the front screen!
+        for k, fi in enumerate((2, 3, 4, 5)):
+            for j, base_deg in ((1, 10.0 + 1.5 * k), (2, 26.0 + 2.5 * k), (3, 18.0 + 2.0 * k)):
+                bn = f"finger{fi}-{j}.{free_side}"
+                if bn in q_out:
+                    e = Euler((math.radians(base_deg), 0.0, 0.0), "XYZ").to_quaternion()
+                    q_out[bn] = [e.w, e.x, e.y, e.z]
+        th_sgn = 1.0 if free_side == "R" else -1.0
+        for j, (rx, ry, rz) in ((1, (14.0, -16.0 * th_sgn, -10.0 * th_sgn)), (2, (10.0, 0.0, 0.0)), (3, (8.0, 0.0, 0.0))):
+            bn = f"finger1-{j}.{free_side}"
             if bn in q_out:
-                e = Euler((math.radians(base_deg * casc * curl_s), 0.0, 0.0), "XYZ").to_quaternion()
+                e = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), "XYZ").to_quaternion()
                 q_out[bn] = [e.w, e.x, e.y, e.z]
+    else:
+        free_arm_mode = rng.choices(
+            ["relaxed_natural_hang", "gentle_waist_rest", "subtle_stride_swing"],
+            weights=[0.55, 0.30, 0.15],
+            k=1,
+        )[0]
+
+        # Always keep free arm comfortably hanging near hip/thigh (NEVER sticking straight forward or jammed behind hip!)
+        if free_arm_mode == "gentle_waist_rest":
+            _mul_euler(f"upperarm01.{free_side}", rng.uniform(-3.0, 7.0), rng.uniform(-4, 4), rng.uniform(3.0, 8.0) * out_z)
+            _mul_euler(f"lowerarm01.{free_side}", rng.uniform(22.0, 38.0), 0.0, 0.0)
+        elif free_arm_mode == "subtle_stride_swing":
+            _mul_euler(f"upperarm01.{free_side}", rng.uniform(-10.0, -3.0), rng.uniform(-4, 4), rng.uniform(3.0, 8.0) * out_z)
+            _mul_euler(f"lowerarm01.{free_side}", rng.uniform(12.0, 22.0), 0.0, 0.0)
+        else:  # relaxed_natural_hang
+            _mul_euler(f"upperarm01.{free_side}", rng.uniform(-4.0, 5.0), rng.uniform(-4, 4), rng.uniform(2.0, 6.5) * out_z)
+            _mul_euler(f"lowerarm01.{free_side}", rng.uniform(12.0, 24.0), 0.0, 0.0)
+
+        # Relaxed softly closed natural fingers on the free hand (never rigid straight or hovering open claw!)
+        curl_s = rng.uniform(0.95, 1.45)
+        for k, fi in enumerate((2, 3, 4, 5)):
+            casc = 1.0 + 0.14 * k
+            for j, base_deg in ((1, 22.0), (2, 32.0), (3, 18.0)):
+                bn = f"finger{fi}-{j}.{free_side}"
+                if bn in q_out:
+                    e = Euler((math.radians(base_deg * casc * curl_s), 0.0, 0.0), "XYZ").to_quaternion()
+                    q_out[bn] = [e.w, e.x, e.y, e.z]
 
     return q_out, {
         "stance": stance_name,

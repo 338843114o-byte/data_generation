@@ -52,7 +52,7 @@ STORE_BOX_ENABLED = bool(ARGS.get("store_box", True))
 GLASS_CONDENSATION = bool(ARGS.get("glass_condensation", True))
 PHASE2_CHAR_REALISM = bool(ARGS.get("phase2_char_realism", True))
 WRIST_ACC_PROB = float(ARGS.get("wrist_acc_prob", 0.35))
-PHONE_PROB = float(ARGS.get("phone_prob", 0.0))
+PHONE_PROB = float(ARGS.get("phone_prob", 0.55))  # Realistic QR-scan customer holding detailed smartphone in free hand
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
@@ -182,7 +182,7 @@ if STORE_BOX_ENABLED:
 
 # Apply Phase 2 East Asian character realism (RANDOM_WALK_SKIN + AO creases, cloth Sheen, pad compression, wrist accessories, left-hand phone)
 ACC_OBJS = []
-PHONE_OBJ = None
+PHONE_POOL = {}
 if PHASE2_CHAR_REALISM:
     SR.upgrade_character_skin_and_nails_phase2(bm, engine=ENGINE)
     SR.upgrade_character_hair_phase2(person_meshes, bm)
@@ -193,9 +193,9 @@ if PHASE2_CHAR_REALISM:
         ACC_OBJS = SR.build_wrist_accessories_pool(rig, bm, person_id=PERSON_ID)
         person_meshes = list(person_meshes) + ACC_OBJS
     if PHONE_PROB > 0:
-        PHONE_OBJ = SR.build_left_hand_phone_prop(rig, person_id=PERSON_ID)
-        if PHONE_OBJ is not None:
-            person_meshes = list(person_meshes) + [PHONE_OBJ]
+        PHONE_POOL = SR.build_hand_phone_props(rig, person_id=PERSON_ID)
+        if PHONE_POOL:
+            person_meshes = list(person_meshes) + list(PHONE_POOL.values())
 
 POSE_BANK = None
 if POSE_BANK_PATH and os.path.exists(POSE_BANK_PATH):
@@ -1368,7 +1368,8 @@ def main():
         cam_rec = randomize_camera(rng)
         cloth_rec = SR.randomize_everyday_clothing_v10(person_meshes, bm, rng) if PHASE2_CHAR_REALISM else {}
         acc_name = SR.randomize_wrist_accessory(ACC_OBJS, rng, prob=WRIST_ACC_PROB) if ACC_OBJS else None
-        phone_state = SR.randomize_left_hand_phone(PHONE_OBJ, rng, prob=PHONE_PROB) if PHONE_OBJ else None
+        free_side = "L" if grasp_side == "R" else "R"
+        phone_state = SR.randomize_hand_phone(PHONE_POOL, rng, free_side=free_side, prob=PHONE_PROB) if PHONE_POOL else None
         winter_rec = (
             SR.randomize_winter_sleeve_bulk(person_meshes, bm, rng, prob=WINTER_SLEEVE_PROB)
             if (PHASE2_CHAR_REALISM and WINTER_SLEEVE_PROB > 0) else {}
@@ -1565,7 +1566,7 @@ def main():
                 break
 
         two_handed_used = False
-        if clear_ok and TWO_HAND_PROB > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < TWO_HAND_PROB:
+        if clear_ok and (phone_state is None) and TWO_HAND_PROB > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < TWO_HAND_PROB:
             two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng)
 
         if IK_TRAJ_ENABLED:
@@ -1584,6 +1585,8 @@ def main():
             }
         if not clear_ok:
             # Safe fallback: upright centered doorway stance (never near head/hair!) with clean overhand/mode pose
+            SR.hide_hand_phones(PHONE_POOL)
+            phone_state = None
             grasp_side = "R"
             rig.location = Vector((0.18, RIG_BASE_LOC.y - 0.04, RIG_BASE_LOC.z))
             rig.rotation_euler = RIG_BASE_ROT.copy()

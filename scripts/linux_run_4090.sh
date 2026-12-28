@@ -35,6 +35,7 @@ BG_DEPTH_STRENGTH="${BG_DEPTH_STRENGTH:-0.52}"
 DEPTH_STRENGTH="${DEPTH_STRENGTH:-0.60}"
 CANNY_STRENGTH="${CANNY_STRENGTH:-0.35}"
 FISHEYE_PROB="${FISHEYE_PROB:-0.0}"    # 0.0 recommended (distortion-free 13.0-14.2mm CCTV lens)
+PHONE_PROB="${PHONE_PROB:-0.55}"       # 0.55 realistic QR-scan smart-cooler customer holding smartphone in free hand
 AI_SCOPE="${AI_SCOPE:-clothes_hair_only}"  # clothes_hair_only (audited zero-defect default), person_only, or person_and_bg
 if [ "$AI_BACKEND" = "flux" ]; then
   LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_flux_lora}"
@@ -125,6 +126,7 @@ run_gpu_worker() {
     --samples "$SAMPLES" \
     --res-x "$RES_X" \
     --res-y "$RES_Y" \
+    --phone-prob "$PHONE_PROB" \
     --fisheye-prob "$FISHEYE_PROB" \
     --isp \
     "${osd_post_flags[@]}" \
