@@ -313,7 +313,7 @@ def _build_world_bvh(obj):
 
 def build_cabinet_occluder_bvhs():
     """Build world-space BVHTrees for STATIC cabinet structures (excluding dynamic right door meshes)."""
-    skip_prefixes = ("Store_", "Object_", "A_Pose", "棱角球")
+    skip_prefixes = ("Store_", "Object_", "A_Pose", "棱角球", "_Cab_")
     visible_names = set()
     def _walk_lc(lc):
         if lc.exclude or lc.collection.hide_render:
