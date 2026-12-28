@@ -307,7 +307,8 @@ def solve_arm_ik_to_wrist(
     rig.pose.bones[wr].rotation_quaternion = q_wr_saved
     bpy.context.view_layer.update()
 
-    # 0) Natural anatomical clavicle protraction & elevation follow-through (prevents stiff socket arms on far/high reaches!)
+    # 0) Natural anatomical clavicle protraction & elevation follow-through (verified MPFB2 axes:
+    #    +X = forward protraction (-Y) on BOTH .R & .L; +Z = elevation (+Z) on .L, depression (-Z) on .R!)
     pb_cl = rig.pose.bones.get(clav)
     if pb_cl is not None:
         pb_cl.rotation_mode = "QUATERNION"
@@ -315,13 +316,13 @@ def solve_arm_ik_to_wrist(
         T_v = Vector(wrist_target_world)
         R_rig0 = rig.matrix_world.to_3x3().normalized()
         rel_loc = R_rig0.transposed() @ (T_v - S0)
-        # Rig local -Y is forward, +Z is up; gently protract/elevate shoulder proportionally (max 9 deg)
-        fwd_amt = max(0.0, min(1.0, (-rel_loc.y - 0.18) / 0.36))
-        up_amt = max(-0.4, min(1.0, (rel_loc.z + 0.10) / 0.38))
-        sgn_cl = 1.0 if side == "R" else -1.0
-        cl_elev = math.radians(max(-3.0, min(8.5, up_amt * 7.0)))
-        cl_prot = math.radians(max(0.0, min(9.0, fwd_amt * 8.0))) * sgn_cl
-        dq_cl = Euler((cl_elev, 0.0, cl_prot), "XYZ").to_quaternion()
+        # Rig local -Y is forward, +Z is up; keep subtle (max 5 deg) so shoulder NEVER shrugs into neck/ear!
+        fwd_amt = max(0.0, min(1.0, (-rel_loc.y - 0.20) / 0.36))
+        up_amt = max(-0.3, min(1.0, (rel_loc.z + 0.06) / 0.38))
+        elev_sign = -1.0 if side == "R" else 1.0  # -Z elevates R clavicle, +Z elevates L clavicle!
+        cl_prot = math.radians(max(0.0, min(5.0, fwd_amt * 4.5)))
+        cl_elev = math.radians(max(-2.0, min(4.5, up_amt * 4.0))) * elev_sign
+        dq_cl = Euler((cl_prot, 0.0, cl_elev), "XYZ").to_quaternion()
         pb_cl.rotation_quaternion = (pb_cl.rotation_quaternion @ dq_cl).normalized()
         bpy.context.view_layer.update()
 

@@ -522,32 +522,50 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
     if w_actual.x < -0.24 or w_actual.x > 0.62:
         return False, "outside_open_doorway_x"
 
-    # Anatomical elbow, wrist & orientation-matched hand sanity check
+    # Anatomical shoulder cone, elbow, wrist & orientation-matched hand sanity check
     ua_pb = rig.pose.bones.get(f"upperarm01.{side}")
     la_pb = rig.pose.bones.get(f"lowerarm01.{side}")
     wr_pb = rig.pose.bones.get(f"wrist.{side}")
     f3_pb = rig.pose.bones.get(f"finger3-1.{side}")
-    fwd_w = (rig.matrix_world.to_3x3().normalized() @ Vector((0.0, -1.0, 0.0))).normalized()
+    R_rig_c = rig.matrix_world.to_3x3().normalized()
+    fwd_w = (R_rig_c @ Vector((0.0, -1.0, 0.0))).normalized()
+    right_w = (R_rig_c @ Vector((-1.0, 0.0, 0.0))).normalized()
     if ua_pb and la_pb and wr_pb:
         S_w = rig.matrix_world @ ua_pb.head
         E_w = rig.matrix_world @ la_pb.head
         W_w = rig.matrix_world @ wr_pb.head
-        # Wrist must stay clearly in front of shoulder along rig's forward direction
-        if (W_w - S_w).dot(fwd_w) < 0.16:
-            return False, "wrist_behind_shoulder"
-        # Natural relaxed bent elbow: 38 deg to 106 deg (100% eliminates stiff ramrod-straight broomstick arms!)
-        v_up = (E_w - S_w).normalized()
+        SW = W_w - S_w
+        SE = E_w - S_w
+        sw_fwd = SW.dot(fwd_w)
+        # Signed lateral displacement: positive = OUTWARD away from torso, negative = INWARD cross-body!
+        lat_sign = 1.0 if side == "R" else -1.0
+        sw_out = SW.dot(right_w) * lat_sign
+        se_out = SE.dot(right_w) * lat_sign
+        # 1) Wrist must stay clearly in front of shoulder (>=22cm) — never crammed against chest/chin!
+        if sw_fwd < 0.22:
+            return False, f"wrist_too_close_chest:{sw_fwd:.2f}"
+        # 2) Strict ergonomic shoulder horizontal adduction & abduction cone:
+        #    Keep wrist & elbow naturally within shoulder corridor (never cross-body throat reach OR outward chicken-wing!)
+        if sw_out < -0.09 or sw_out > 0.12:
+            return False, f"cross_body_or_abduct_wrist:{sw_out:.2f}"
+        if se_out < -0.04 or se_out > 0.12:
+            return False, f"elbow_cross_body_or_wing:{se_out:.2f}"
+        # 3) Shoulder elevation guard: elbow must stay below ear/shoulder impingement height
+        if (E_w.z - S_w.z) > 0.06 or (W_w.z - S_w.z) > 0.16 or (W_w.z - S_w.z) < -0.36:
+            return False, f"shoulder_impingement_z:ez={E_w.z-S_w.z:.2f},wz={W_w.z-S_w.z:.2f}"
+        # 4) Natural relaxed bent elbow: 36 deg to 96 deg (eliminates both broomstick straight & hyper-folded chin arms!)
+        v_up = SE.normalized()
         v_lo = (W_w - E_w).normalized()
         cos_el = max(-1.0, min(1.0, v_up.dot(v_lo)))
         elbow_bend_deg = math.degrees(math.acos(cos_el))
-        if elbow_bend_deg < 38.0 or elbow_bend_deg > 106.0:
+        if elbow_bend_deg < 36.0 or elbow_bend_deg > 96.0:
             return False, f"awkward_elbow:{elbow_bend_deg:.0f}"
-        # Wrist continuity: hand forward direction must not snap > 55 deg away from forearm direction!
+        # 5) Wrist continuity: hand forward direction must not snap > 48 deg away from forearm direction!
         if f3_pb is not None:
             H_w = rig.matrix_world @ f3_pb.head
             v_hand = (H_w - W_w).normalized()
             wrist_bend_deg = math.degrees(math.acos(max(-1.0, min(1.0, v_lo.dot(v_hand)))))
-            if wrist_bend_deg > 55.0:
+            if wrist_bend_deg > 48.0:
                 return False, f"awkward_wrist:{wrist_bend_deg:.0f}"
 
         # Orientation-matched hand realism guard (matches pose/#00..#29 overhand / side_hold / underhand!)
@@ -610,10 +628,9 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
             if _point_to_seg_dist(pt, a, b) < rad:
                 return False, f"self_clip:{nm}"
 
-    # CRITICAL anti-deformation guard: verify REACHING ARM (elbow & forearm) stays strictly clear of torso, hips, thighs & free arm!
-    # Prevents elbow/forearm jamming into hip/thigh (like v7 rgb_0003.png)!
+    # CRITICAL anti-deformation guard: verify REACHING ARM (upperarm mid, elbow & forearm) stays clear of torso, neck, hips & thighs!
     arm_pts = []
-    for bn in (f"lowerarm01.{side}", f"lowerarm02.{side}", f"wrist.{side}"):
+    for bn in (f"upperarm02.{side}", f"lowerarm01.{side}", f"lowerarm02.{side}", f"wrist.{side}"):
         pb = rig.pose.bones.get(bn)
         if pb is not None:
             arm_pts.append((bn, rig.matrix_world @ pb.head))
@@ -638,7 +655,8 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
 
 
 def aim_head_toward_point(rig, target_world, rng=None):
-    """Gently turn neck01 & head to look toward the held product / shelf (breaks zombie-stare stiffness!)."""
+    """Gently turn neck01 & head toward the held product while keeping natural upright cervical posture
+    (NEVER stacks 35 deg neck flexion on top of spine bend -> zero turtle-neck / chin-jutting!)."""
     pb_n = rig.pose.bones.get("neck01")
     pb_h = rig.pose.bones.get("head")
     if pb_n is None:
@@ -651,17 +669,21 @@ def aim_head_toward_point(rig, target_world, rng=None):
         return
     # Rig local forward is -Y, right is -X, up is +Z
     fwd = max(0.05, -v_loc.y)
-    yaw_deg = math.degrees(math.atan2(v_loc.x, fwd)) * 0.65
-    pitch_deg = math.degrees(math.atan2(-v_loc.z, math.hypot(v_loc.x, fwd))) * 0.55
+    yaw_deg = math.degrees(math.atan2(v_loc.x, fwd)) * 0.45
+    # Measure existing head forward tilt from spine flexion so we NEVER over-flex into turtle-neck!
+    cur_head_up = (rig.matrix_world.to_3x3().normalized() @ pb_h.matrix.to_3x3() @ Vector((0, 1, 0))).normalized() if pb_h else Vector((0, 0, 1))
+    cur_tilt_deg = math.degrees(math.acos(max(-1.0, min(1.0, cur_head_up.z))))
+    des_pitch = math.degrees(math.atan2(-v_loc.z, math.hypot(v_loc.x, fwd))) * 0.35
     if rng is not None:
-        yaw_deg += rng.uniform(-8.0, 8.0)
-        pitch_deg += rng.uniform(-5.0, 5.0)
-    yaw_deg = max(-30.0, min(30.0, yaw_deg))
-    pitch_deg = max(14.0, min(34.0, pitch_deg))  # Always look gently down toward shelves/item (never tilt face up at ceiling lens!)
-    for bn, frac in (("neck01", 0.55), ("head", 0.45)):
+        yaw_deg += rng.uniform(-6.0, 6.0)
+        des_pitch += rng.uniform(-3.0, 3.0)
+    yaw_deg = max(-18.0, min(18.0, yaw_deg))
+    # Target total head-forward pitch in comfortable human range [10, 20] deg (natural downward gaze, zero jutting chin!)
+    add_pitch = max(0.0, min(14.0, max(10.0, min(20.0, des_pitch)) - cur_tilt_deg))
+    for bn, frac in (("neck01", 0.45), ("head", 0.55)):
         pb = rig.pose.bones.get(bn)
         if pb is not None:
-            dq = Euler((math.radians(pitch_deg * frac), math.radians(yaw_deg * frac), 0.0), "XYZ").to_quaternion()
+            dq = Euler((math.radians(add_pitch * frac), math.radians(yaw_deg * frac), 0.0), "XYZ").to_quaternion()
             pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
     bpy.context.view_layer.update()
 
@@ -1133,10 +1155,15 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
 
             target = Vector((tx, ty, tz))
             offset = target - S_w
-            # Clamp radial distance to relaxed human arm bend envelope [0.54, 0.81] * arm_len (always naturally bent elbow!)
+            # Enforce ergonomic shoulder reach cone BEFORE radial clamp so arm NEVER crosses chest OR wings sideways!
+            o_fwd = max(0.24, offset.dot(fwd_w))
+            o_out = max(-0.08, min(0.11, offset.dot(right_w) * lat_sign))
+            o_up = max(-0.32, min(0.14, offset.z))
+            offset = fwd_w * o_fwd + right_w * (o_out * lat_sign) + up_w * o_up
+            # Clamp radial distance to relaxed human arm bend envelope [0.58, 0.82] * arm_len (natural 36-92 deg elbow!)
             r_dist = offset.length
-            r_min = 0.54 * arm_len
-            r_max = 0.81 * arm_len
+            r_min = 0.58 * arm_len
+            r_max = 0.82 * arm_len
             if r_dist > r_max:
                 offset *= (r_max / r_dist)
             elif r_dist < r_min and r_dist > 1e-4:
@@ -1325,8 +1352,14 @@ def main():
         door_rec = SR.randomize_cabinet_doors(rng, right_angle_range=DOOR_ANGLE_RANGE) if DOOR_RAND_ENABLED else {"right_door_deg": 62.7}
         refresh_dynamic_door_bvhs()
 
-        # Stratified grasping hand: ~45% TRUE 3D Left Hand (un-mirrored product text!), ~55% Right Hand
+        # Stratified grasping hand aligned naturally with spatial zone (no cross-body far-right left-hand reaches!)
+        spatial_zone = zone_schedule[local_idx]
         grasp_side = side_schedule[local_idx]
+        if forced_side not in ("L", "R"):
+            if spatial_zone == "mid_doorway_right" and grasp_side == "L":
+                spatial_zone = "mid_doorway_left"
+            elif spatial_zone == "mid_doorway_left" and grasp_side == "R":
+                spatial_zone = "mid_doorway_right"
 
         # Randomize store floor/lighting mode, HDRI, cabinet cool LEDs, camera, wrist accessory & stance
         store_rec = SR.randomize_store_environment(rng) if STORE_BOX_ENABLED else {}
@@ -1347,7 +1380,6 @@ def main():
         if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
             SR.update_fingertip_compression(bm, None)
 
-        spatial_zone = zone_schedule[local_idx]
         if STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM:
             for _st_try in range(10):
                 cur_base_pose, stance_rec = SR.randomize_customer_stance_and_left_arm(

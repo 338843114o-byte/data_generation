@@ -76,10 +76,9 @@ HAIR_ONLY_PROMPT = (
     "dim overhead convenience store lighting, authentic surveillance camera grain"
 )
 HAIR_ONLY_NEG_PROMPT = (
-    "baseball cap, cap brim, visor, hat, beanie, hood, hoodie, backpack, strap, logo, patch, embroidery, text, "
-    "jacket, vest, sweater, shirt, collar, fabric, clothes, cloth, fleece, "
-    "grey hair, silver hair, white hair, bleached hair, shiny wig, fur, carpet, "
-    "face, eyes, nose, mouth, forehead, person looking up, helmet, swim cap, rubber hair, plastic, smooth polygon stripes, cartoon, watermark"
+    "baseball cap, cap brim, visor, hat, beanie, hoodie, backpack, logo, text, "
+    "jacket, vest, sweater, fabric, clothes, grey hair, silver hair, wig, fur, "
+    "face, eyes, nose, forehead, helmet, swim cap, rubber hair, plastic, cartoon, watermark"
 )
 
 BG_SCENE_PROMPTS = [
