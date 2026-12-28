@@ -64,11 +64,21 @@ HAND_NEG_PROMPT = (
 CLOTHES_HAIR_PROMPT = (
     "real_cooler_cctv, candid top-down security CCTV photo, realistic wrinkled everyday clothing with natural fabric weave, "
     "seams and authentic cloth creases, casual cotton jacket knit sweater shirt and dark trousers, "
-    "natural messy East Asian black hair strands, dim overhead convenience store lighting, authentic camera grain"
+    "dim overhead convenience store lighting, authentic camera grain"
 )
 CLOTHES_HAIR_NEG_PROMPT = (
-    "3d render, cgi, smooth clay, plastic fabric, shiny latex, bodysuit, rubber hair, swim cap, helmet, "
+    "3d render, cgi, smooth clay, plastic fabric, shiny latex, bodysuit, hair, fur, wig, rubber hair, swim cap, helmet, "
     "bare skin, extra hands, extra fingers, extra legs, extra shoes, distorted logo, text, watermark, cartoon"
+)
+HAIR_ONLY_PROMPT = (
+    "overhead close-up photo of dark black human hair texture only, natural straight and slightly messy East Asian black hair strands "
+    "radiating from top crown hair whorl, fine individual glossy dark hair fibers, realistic indoor overhead ceiling lighting sheen, "
+    "subtle surveillance camera grain, top and back of hair only"
+)
+HAIR_ONLY_NEG_PROMPT = (
+    "face, eyes, nose, mouth, eyebrows, forehead, bangs over face, person looking up, skin, "
+    "jacket, vest, hoodie, hood, hat, cap, beanie, sweater, shirt, collar, zipper, fabric, clothing, cloth, fleece, knit, "
+    "helmet, swim cap, rubber hair, plastic shell, smooth polygon stripes, clay, bald, cartoon, watermark"
 )
 
 BG_SCENE_PROMPTS = [
@@ -111,7 +121,10 @@ def parse_args():
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.52, help="AI realism denoise (recommended 0.50-0.55 for clothes_hair_only)")
+    ap.add_argument("--denoise", type=float, default=0.52, help="AI realism denoise for clothes (recommended 0.50-0.55)")
+    ap.add_argument("--hair-denoise", type=float, default=0.56, help="Dedicated high-res hair pass denoise (recommended 0.54-0.58)")
+    ap.add_argument("--hair-depth-strength", type=float, default=0.54, help="Dedicated hair pass Depth ControlNet strength")
+    ap.add_argument("--hair-canny-strength", type=float, default=0.20, help="Dedicated hair pass outer-contour Canny strength")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -151,29 +164,41 @@ def extract_canny_edges(orig_rgb, low_thresh=80, high_thresh=180):
 
 
 def load_or_estimate_clothes_hair_masks(ds, sid, orig_rgb, inst_ids, person_mask):
-    """Load pixel-exact clothes_hair & skin_shoe masks from 05_postprocess.py (or estimate cleanly on legacy datasets)."""
+    """Load pixel-exact clothes (102), hair (103), clothes_hair, and skin_shoe (100+101) masks from 05_postprocess.py."""
     H, W = inst_ids.shape[:2]
-    p_ch = os.path.join(ds, "masks", f"clothes_hair_{sid:04d}.png")
-    p_ss = os.path.join(ds, "masks", f"skin_shoe_{sid:04d}.png")
-    if os.path.exists(p_ch):
-        ch = np.asarray(Image.open(p_ch).convert("L"))
-        if ch.shape != (H, W):
-            ch = cv2.resize(ch, (W, H), interpolation=cv2.INTER_NEAREST)
-        ch = ((ch > 127) & (person_mask > 0)).astype(np.uint8) * 255
-        if os.path.exists(p_ss):
-            ss = np.asarray(Image.open(p_ss).convert("L"))
-            if ss.shape != (H, W):
-                ss = cv2.resize(ss, (W, H), interpolation=cv2.INTER_NEAREST)
-            ss = ((ss > 127) & (person_mask > 0)).astype(np.uint8) * 255
-        else:
+
+    def _load_bin(fname):
+        p = os.path.join(ds, "masks", fname)
+        if not os.path.exists(p):
+            return None
+        arr = np.asarray(Image.open(p).convert("L"))
+        if arr.shape != (H, W):
+            arr = cv2.resize(arr, (W, H), interpolation=cv2.INTER_NEAREST)
+        return ((arr > 127) & (person_mask > 0)).astype(np.uint8) * 255
+
+    cl = _load_bin(f"clothes_{sid:04d}.png")
+    hr = _load_bin(f"hair_{sid:04d}.png")
+    ch = _load_bin(f"clothes_hair_{sid:04d}.png")
+    ss = _load_bin(f"skin_shoe_{sid:04d}.png")
+
+    if cl is not None or hr is not None:
+        cl = cl if cl is not None else np.zeros((H, W), dtype=np.uint8)
+        hr = hr if hr is not None else np.zeros((H, W), dtype=np.uint8)
+        ch = np.maximum(cl, hr)
+        if ss is None:
             ss = np.where((person_mask > 0) & (ch == 0), 255, 0).astype(np.uint8)
-        return ch, ss
+        return cl, hr, ch, ss
+
+    if ch is not None:
+        if ss is None:
+            ss = np.where((person_mask > 0) & (ch == 0), 255, 0).astype(np.uint8)
+        return ch.copy(), np.zeros((H, W), dtype=np.uint8), ch, ss
 
     # Fallback for older datasets without semantic sub-masks: exclude bare skin + bottom 12% shoe strip
     pers_bool = person_mask > 0
     if not pers_bool.any():
         z = np.zeros((H, W), dtype=np.uint8)
-        return z, z
+        return z, z, z, z
     R = orig_rgb[:, :, 0].astype(np.int16)
     G = orig_rgb[:, :, 1].astype(np.int16)
     B = orig_rgb[:, :, 2].astype(np.int16)
@@ -195,17 +220,19 @@ def load_or_estimate_clothes_hair_masks(ds, sid, orig_rgb, inst_ids, person_mask
     ss = np.maximum(skin, shoe_est)
     ss[~pers_bool] = 0
     ch = np.where(pers_bool & (ss == 0), 255, 0).astype(np.uint8)
-    return ch, ss
+    return ch.copy(), np.zeros((H, W), dtype=np.uint8), ch, ss
 
 
 def build_three_zone_masks(
     instance_ids, scope="clothes_hair_only", dilate_px=3, contact_band_px=10,
-    person_id=100, clothes_hair_mask=None, skin_shoe_mask=None,
+    person_id=100, clothes_mask=None, hair_mask=None, clothes_hair_mask=None, skin_shoe_mask=None,
 ):
     """Build exact 3-zone uint8 masks:
       - product       : ALL shelf + held products (1 <= id < person_id) — Zone 0 ALWAYS 100% LOCKED
       - person        : Customer hand, arm, wrist accessory, clothes, hair (id == person_id)
       - contact_band  : Zone 1 hand-product boundary ring (dilate(product, 10px) & person)
+      - clothes       : Strictly guarded clothes-only mask (ID=102, disjoint from hair/skin/shoes/products)
+      - hair          : Strictly guarded hair-only mask (ID=103, disjoint from skin/shoes/products)
       - edit          : Editable region passed to AI inpainting (strictly disjoint from product!)
       - protect       : Pixels restored from 3D render after AI refinement
     """
@@ -216,16 +243,39 @@ def build_three_zone_masks(
     prod_dil = cv2.dilate(product_mask, k_cb, iterations=1)
     contact_band = ((prod_dil > 0) & (person_mask > 0)).astype(np.uint8) * 255
 
+    cl_safe = np.zeros_like(person_mask)
+    hr_safe = np.zeros_like(person_mask)
+
     if scope == "clothes_hair_only":
         # STRICT HYBRID LOCK: ONLY clothes & hair are editable!
         # Products, bare hands/fingers/wrists, shoes/feet, cabinet/doors, AND 2K PBR store floor are 100% BIT-LOCKED!
-        edit = clothes_hair_mask.copy() if clothes_hair_mask is not None else person_mask.copy()
-        edit[person_mask == 0] = 0
         k_prod_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-        edit[cv2.dilate(product_mask, k_prod_guard, iterations=1) > 0] = 0
-        if skin_shoe_mask is not None and (skin_shoe_mask > 0).any():
-            k_ss_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-            edit[cv2.dilate(skin_shoe_mask, k_ss_guard, iterations=1) > 0] = 0
+        prod_guard = cv2.dilate(product_mask, k_prod_guard, iterations=1) > 0
+        ss_guard_cl = (
+            cv2.dilate(skin_shoe_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)), iterations=1) > 0
+            if (skin_shoe_mask is not None and (skin_shoe_mask > 0).any())
+            else np.zeros_like(prod_guard)
+        )
+        ss_guard_hr = (
+            cv2.dilate(skin_shoe_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1) > 0
+            if (skin_shoe_mask is not None and (skin_shoe_mask > 0).any())
+            else np.zeros_like(prod_guard)
+        )
+
+        if hair_mask is not None and (hair_mask > 0).any():
+            hr_safe = hair_mask.copy()
+            hr_safe[(person_mask == 0) | prod_guard | ss_guard_hr] = 0
+        if clothes_mask is not None and (clothes_mask > 0).any():
+            cl_safe = clothes_mask.copy()
+            cl_safe[(person_mask == 0) | prod_guard | ss_guard_cl | (hr_safe > 0)] = 0
+        elif clothes_hair_mask is not None:
+            cl_safe = clothes_hair_mask.copy()
+            cl_safe[(person_mask == 0) | prod_guard | ss_guard_cl | (hr_safe > 0)] = 0
+        else:
+            cl_safe = person_mask.copy()
+            cl_safe[prod_guard | ss_guard_cl | (hr_safe > 0)] = 0
+
+        edit = np.maximum(cl_safe, hr_safe)
         protect = 255 - edit
     elif scope == "person_only":
         edit = person_mask.copy()
@@ -242,6 +292,8 @@ def build_three_zone_masks(
         "product": product_mask,
         "person": person_mask,
         "contact_band": contact_band,
+        "clothes": cl_safe,
+        "hair": hr_safe,
         "edit": edit,
         "protect": protect,
         "clothes_hair": clothes_hair_mask if clothes_hair_mask is not None else np.zeros_like(person_mask),
@@ -305,11 +357,20 @@ def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.
 
     if scope == "clothes_hair_only":
         edit_u8 = masks["edit"]
+        cl_u8 = masks.get("clothes")
+        hr_u8 = masks.get("hair")
         if (edit_u8 > 0).sum() < 50:
             comp = orig_rgb.copy()
         else:
-            # Match AI clothes/hair lighting to Cycles physical illumination inside edit_mask (NEVER touch orig_rgb!)
-            ai_harm = match_lab_interior(ai_rgb, orig_rgb, edit_u8, strength=max(0.55, float(color_match)))
+            # Harmonize clothes and hair INDEPENDENTLY so dark hair never shifts bright clothing (and vice-versa)!
+            ai_harm = ai_rgb.copy()
+            if cl_u8 is not None and (cl_u8 > 0).sum() >= 100 and hr_u8 is not None and (hr_u8 > 0).sum() >= 100:
+                cl_h = match_lab_interior(ai_rgb, orig_rgb, cl_u8, strength=max(0.55, float(color_match)))
+                hr_h = match_lab_interior(ai_rgb, orig_rgb, hr_u8, strength=0.22)
+                ai_harm = np.where((cl_u8 > 0)[:, :, None], cl_h, ai_harm)
+                ai_harm = np.where((hr_u8 > 0)[:, :, None], hr_h, ai_harm)
+            else:
+                ai_harm = match_lab_interior(ai_rgb, orig_rgb, edit_u8, strength=max(0.55, float(color_match)))
             # Tight inward-only feather (zero bleed outside edit_mask -> 0.0000 change on hands/shoes/floor/products!)
             k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
             inner_core = cv2.erode(edit_u8, k_in, iterations=1).astype(np.float32) / 255.0
@@ -770,9 +831,17 @@ def _ensure_diffusers_pipe(args):
         if args.lora_path:
             if not os.path.exists(args.lora_path):
                 print(f"[WARN] LoRA path not found locally ({args.lora_path}); attempting HuggingFace load...")
-            pipe.load_lora_weights(args.lora_path)
-            if hasattr(pipe, "fuse_lora"):
-                pipe.fuse_lora(lora_scale=float(args.lora_scale))
+            try:
+                pipe.load_lora_weights(args.lora_path, adapter_name="cooler")
+                if args.scope == "clothes_hair_only" and hasattr(pipe, "set_adapters"):
+                    pipe.set_adapters(["cooler"], adapter_weights=[float(args.lora_scale)])
+                    pipe._dynamic_lora_adapter = "cooler"
+                elif hasattr(pipe, "fuse_lora"):
+                    pipe.fuse_lora(lora_scale=float(args.lora_scale))
+            except Exception:
+                pipe.load_lora_weights(args.lora_path)
+                if hasattr(pipe, "fuse_lora"):
+                    pipe.fuse_lora(lora_scale=float(args.lora_scale))
             print(f"[Sim2Real] Loaded Real-Cooler LoRA: {args.lora_path} (scale={args.lora_scale})")
         if torch.cuda.is_available():
             pipe.to("cuda")
@@ -786,10 +855,13 @@ def _ensure_diffusers_pipe(args):
     return _DIFFUSERS_PIPE
 
 
-def _run_diffusers_pass(pipe, init_rgb, depth_u8, canny_u8, edit_mask, prompt, neg_prompt, denoise, depth_s, canny_s, steps, cfg, seed, use_canny=True):
+def _run_diffusers_pass(pipe, init_rgb, depth_u8, canny_u8, edit_mask, prompt, neg_prompt, denoise, depth_s, canny_s, steps, cfg, seed, use_canny=True, target_max_w=1280, force_min_w=0):
     import torch
     H, W = init_rgb.shape[:2]
-    w_sd = (min(W, 1280) // 8) * 8
+    w_target = min(W, int(target_max_w))
+    if force_min_w > 0:
+        w_target = max(w_target, int(force_min_w))
+    w_sd = (w_target // 8) * 8
     h_sd = (int(round(w_sd * H / float(W))) // 8) * 8
 
     im_pil = Image.fromarray(init_rgb).resize((w_sd, h_sd), Image.LANCZOS)
@@ -836,38 +908,111 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
     use_canny = (not args.no_canny)
 
     if args.scope == "clothes_hair_only":
-        # --- SELECTIVE HYBRID MODE: 1 single pass STRICTLY on clothes & hair! ---
-        # Skips Pass 1 floor repaint entirely -> 2x faster + 0% chance of extra legs/feet/hands/doors!
-        edit_m = masks["edit"]
-        if (edit_m > 0).sum() < 150:
-            return orig_rgb.copy()
+        # --- DECOUPLED HYBRID MODE: Pass A (Clothes ONLY) + Pass B (High-Res Local-Crop Hair ONLY) ---
+        # Skips Pass 1 floor repaint entirely -> 0% chance of extra legs/feet/hands/doors!
+        # Separating clothes vs hair eliminates SDXL confusing draped Long01 hair for a dark vest/jacket!
+        H, W = orig_rgb.shape[:2]
+        cl_m = masks.get("clothes", masks["edit"])
+        hr_m = masks.get("hair", np.zeros((H, W), dtype=np.uint8))
+        out_rgb = orig_rgb.copy()
 
-        # Pass a slightly padded latent mask (9px, excluding products) into SDXL so VAE 8px downsampling
-        # never leaves an un-refined seam strip near cuffs/collars; final composite clips 100% strictly to edit_m!
-        k_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
-        sdxl_mask = cv2.dilate(edit_m, k_pad, iterations=1)
-        sdxl_mask[masks["product"] > 0] = 0
+        # --- PASS A: Clothes ONLY (pure garment prompt, excludes hair/skin/shoes/products/floor) ---
+        if (cl_m > 0).sum() >= 150:
+            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
+                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[float(args.lora_scale)])
+            k_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+            sdxl_cl_mask = cv2.dilate(cl_m, k_pad, iterations=1)
+            sdxl_cl_mask[masks["product"] > 0] = 0
+            if (hr_m > 0).any():
+                sdxl_cl_mask[hr_m > 0] = 0
 
-        # Silhouette-preserving Canny: keep outer 7px boundary at 0.65 so sleeves/pants/hair NEVER drift,
-        # drop interior polygon lines inside clothes/hair to 0.10 so SDXL paints real cloth folds & hair strands!
-        canny_ch = canny_u8.astype(np.float32).copy()
-        k_sil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        sil = (cv2.morphologyEx(edit_m, cv2.MORPH_GRADIENT, k_sil) > 0)
-        interior = (edit_m > 0) & (~sil)
-        canny_ch[interior] *= 0.10
-        canny_ch[sil] *= 0.68
-        canny_ch_u8 = np.clip(canny_ch, 0, 255).astype(np.uint8)
+            canny_cl = canny_u8.astype(np.float32).copy()
+            k_sil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            sil_cl = (cv2.morphologyEx(cl_m, cv2.MORPH_GRADIENT, k_sil) > 0)
+            int_cl = (cl_m > 0) & (~sil_cl)
+            canny_cl[int_cl] *= 0.10
+            canny_cl[sil_cl] *= 0.68
+            canny_cl_u8 = np.clip(canny_cl, 0, 255).astype(np.uint8)
 
-        prompt_use = CLOTHES_HAIR_PROMPT if args.prompt == DEFAULT_PROMPT else args.prompt
-        neg_use = CLOTHES_HAIR_NEG_PROMPT if args.neg_prompt == DEFAULT_NEG_PROMPT else args.neg_prompt
+            prompt_cl = CLOTHES_HAIR_PROMPT if args.prompt == DEFAULT_PROMPT else args.prompt
+            neg_cl = CLOTHES_HAIR_NEG_PROMPT if args.neg_prompt == DEFAULT_NEG_PROMPT else args.neg_prompt
+            cl_gen = _run_diffusers_pass(
+                pipe, orig_rgb, depth_u8, canny_cl_u8, sdxl_cl_mask,
+                prompt=prompt_cl, neg_prompt=neg_cl,
+                denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
+                steps=int(args.steps), cfg=float(args.cfg),
+                seed=int(seed), use_canny=use_canny,
+            )
+            # Keep Pass A strictly inside cl_m so Pass B sees exact crisp surrounding clothes + locked skin/floor!
+            cl_sel = (cl_m > 0)[:, :, None]
+            out_rgb = np.where(cl_sel, cl_gen, out_rgb)
 
-        return _run_diffusers_pass(
-            pipe, orig_rgb, depth_u8, canny_ch_u8, sdxl_mask,
-            prompt=prompt_use, neg_prompt=neg_use,
-            denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
-            steps=int(args.steps), cfg=float(args.cfg),
-            seed=int(seed), use_canny=use_canny,
-        )
+        # --- PASS B: Dedicated High-Res 1024x1024 Local-Crop Hair Pass (triggered ONLY when hair is visible!) ---
+        if (hr_m > 0).sum() >= 600:
+            # Lower cooler LoRA weight on hair pass so Juggernaut-XL renders ultra-fine hair strands (zero hoodie/cap bias!)
+            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
+                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[min(0.22, float(args.lora_scale) * 0.25)])
+            ys, xs = np.where(hr_m > 0)
+            x0, x1 = int(xs.min()), int(xs.max())
+            y0, y1 = int(ys.min()), int(ys.max())
+            bw, bh = max(1, x1 - x0 + 1), max(1, y1 - y0 + 1)
+            cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+            # Tight square 1.45x crop (clamped [320, 768]) so hair ALWAYS fills 45-70% of 1024px input (even edge-clipped strips!)
+            side = max(320, min(768, min(H, W), int(round(max(bw, bh) * 1.45))))
+            cx0 = max(0, min(W - side, cx - side // 2))
+            cy0 = max(0, min(H - side, cy - side // 2))
+            cx1, cy1 = cx0 + side, cy0 + side
+
+            crop_rgb = out_rgb[cy0:cy1, cx0:cx1].copy()
+            crop_hr = hr_m[cy0:cy1, cx0:cx1].copy()
+            crop_prod = masks["product"][cy0:cy1, cx0:cx1]
+            crop_depth = depth_u8[cy0:cy1, cx0:cx1].copy() if depth_u8 is not None else None
+
+            # Adaptive dark-hair lift: if 3D hair is crushed dark (e.g. luma=29), lift toward ~60 before SDXL
+            # so UNet/VAE has rich dynamic range to synthesize crisp hair strands & natural overhead sheen!
+            hr_bool = crop_hr > 0
+            mean_luma = float(crop_rgb[hr_bool].mean()) if hr_bool.any() else 60.0
+            if mean_luma < 56.0:
+                gain = min(2.0, 62.0 / max(mean_luma, 16.0))
+                lifted = np.clip((crop_rgb.astype(np.float32) / 255.0) ** 0.78 * 255.0 * (0.62 + 0.38 * gain), 0, 255).astype(np.uint8)
+                crop_rgb = np.where(hr_bool[:, :, None], lifted, crop_rgb)
+
+            # Smooth faceted 3D hair-card ridges inside depth map so SDXL renders organic hair crown dome!
+            if crop_depth is not None:
+                d_smooth = cv2.GaussianBlur(crop_depth, (25, 25), 7.0)
+                crop_depth = np.where(hr_bool, d_smooth, crop_depth)
+
+            # Zero interior Canny inside hair (erases MPFB2 horizontal polygon stripes!), keep ONLY 5px outer silhouette!
+            crop_canny = extract_canny_edges(crop_rgb).astype(np.float32)
+            k_sil_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            sil_h = (cv2.morphologyEx(crop_hr, cv2.MORPH_GRADIENT, k_sil_h) > 0)
+            crop_canny[hr_bool & (~sil_h)] = 0.0
+            crop_canny[sil_h] *= 0.55
+            crop_canny_u8 = np.clip(crop_canny, 0, 255).astype(np.uint8)
+
+            # Slightly padded latent mask (excluding products) so VAE 8px quantization never leaves an unrefined border
+            k_pad_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+            sdxl_hr_mask = cv2.dilate(crop_hr, k_pad_h, iterations=1)
+            sdxl_hr_mask[crop_prod > 0] = 0
+
+            hr_gen_crop = _run_diffusers_pass(
+                pipe, crop_rgb, crop_depth, crop_canny_u8, sdxl_hr_mask,
+                prompt=HAIR_ONLY_PROMPT, neg_prompt=HAIR_ONLY_NEG_PROMPT,
+                denoise=float(args.hair_denoise),
+                depth_s=float(args.hair_depth_strength),
+                canny_s=float(args.hair_canny_strength),
+                steps=int(args.steps), cfg=float(args.cfg) + 1.0,
+                seed=int(seed) + 31337, use_canny=use_canny,
+                target_max_w=1024, force_min_w=1024,
+            )
+            # Place hair generation strictly inside hair_mask!
+            patch = out_rgb[cy0:cy1, cx0:cx1]
+            out_rgb[cy0:cy1, cx0:cx1] = np.where(hr_bool[:, :, None], hr_gen_crop, patch)
+            # Restore full cooler LoRA weight for next frame
+            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
+                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[float(args.lora_scale)])
+
+        return out_rgb
 
     do_decoupled = (not args.no_zone_decoupled) and (args.scope == "person_and_bg")
 
@@ -1173,10 +1318,13 @@ def main():
 
         canny_u8 = extract_canny_edges(orig_rgb)
         person_mask_raw = (inst_ids == 100).astype(np.uint8) * 255
-        clothes_hair_mask, skin_shoe_mask = load_or_estimate_clothes_hair_masks(ds, sid, orig_rgb, inst_ids, person_mask_raw)
+        clothes_mask, hair_mask, clothes_hair_mask, skin_shoe_mask = load_or_estimate_clothes_hair_masks(
+            ds, sid, orig_rgb, inst_ids, person_mask_raw
+        )
         masks = build_three_zone_masks(
             inst_ids, scope=args.scope, dilate_px=args.mask_dilate_px,
             contact_band_px=args.contact_band_px, person_id=100,
+            clothes_mask=clothes_mask, hair_mask=hair_mask,
             clothes_hair_mask=clothes_hair_mask, skin_shoe_mask=skin_shoe_mask,
         )
         held_pid = s["selected"]["palette_id"] if s.get("selected") else None

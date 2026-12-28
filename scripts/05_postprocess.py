@@ -206,6 +206,8 @@ def main():
         raw_ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
         store_bg_mask = (raw_ids == 200).astype(np.uint8) * 255
         # Extract pixel-exact semantic sub-masks (100=skin/acc, 101=shoes, 102=clothes, 103=hair)
+        clothes_mask = (raw_ids == 102).astype(np.uint8) * 255
+        hair_mask = (raw_ids == 103).astype(np.uint8) * 255
         clothes_hair_mask = ((raw_ids == 102) | (raw_ids == 103)).astype(np.uint8) * 255
         skin_shoe_mask = ((raw_ids == 100) | (raw_ids == 101)).astype(np.uint8) * 255
         # Merge all person sub-IDs (100..103) back to canonical PERSON_ID=100 for YOLO/COCO/Instance GT!
@@ -213,6 +215,8 @@ def main():
         if do_mirror:
             ids = np.fliplr(ids)
             store_bg_mask = np.fliplr(store_bg_mask)
+            clothes_mask = np.fliplr(clothes_mask)
+            hair_mask = np.fliplr(hair_mask)
             clothes_hair_mask = np.fliplr(clothes_hair_mask)
             skin_shoe_mask = np.fliplr(skin_shoe_mask)
             rgb_path = os.path.join(OUT, s["rgb"])
@@ -226,6 +230,8 @@ def main():
             map1, map2 = fe_maps
             ids = cv2.remap(ids, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             store_bg_mask = cv2.remap(store_bg_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            clothes_mask = cv2.remap(clothes_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            hair_mask = cv2.remap(hair_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             clothes_hair_mask = cv2.remap(clothes_hair_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             skin_shoe_mask = cv2.remap(skin_shoe_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             rgb_path = os.path.join(OUT, s["rgb"])
@@ -245,6 +251,10 @@ def main():
         Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
         if (store_bg_mask > 0).any():
             Image.fromarray(store_bg_mask, mode="L").save(os.path.join(OUT, "masks", f"store_bg_{i:04d}.png"))
+        if (clothes_mask > 0).any():
+            Image.fromarray(clothes_mask, mode="L").save(os.path.join(OUT, "masks", f"clothes_{i:04d}.png"))
+        if (hair_mask > 0).any():
+            Image.fromarray(hair_mask, mode="L").save(os.path.join(OUT, "masks", f"hair_{i:04d}.png"))
         if (clothes_hair_mask > 0).any():
             Image.fromarray(clothes_hair_mask, mode="L").save(os.path.join(OUT, "masks", f"clothes_hair_{i:04d}.png"))
         if (skin_shoe_mask > 0).any():
