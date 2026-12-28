@@ -142,7 +142,7 @@ def rebuild_glass_material(engine="CYCLES", mat_name="透明玻璃", edge_conden
 
     # --- CYCLES True Physical Chilled Glass ---
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = (0.96, 0.995, 0.985, 1.0)
+    bsdf.inputs["Base Color"].default_value = (0.93, 0.97, 0.96, 1.0)
     bsdf.inputs["IOR"].default_value = 1.52
     if "Transmission Weight" in bsdf.inputs:
         bsdf.inputs["Transmission Weight"].default_value = 1.0
@@ -196,10 +196,10 @@ def rebuild_glass_material(engine="CYCLES", mat_name="透明玻璃", edge_conden
 
         smudge_mr = nt.nodes.new("ShaderNodeMapRange")
         smudge_mr.clamp = True
-        smudge_mr.inputs["From Min"].default_value = 0.54
-        smudge_mr.inputs["From Max"].default_value = 0.78
+        smudge_mr.inputs["From Min"].default_value = 0.50
+        smudge_mr.inputs["From Max"].default_value = 0.76
         smudge_mr.inputs["To Min"].default_value = 0.0
-        smudge_mr.inputs["To Max"].default_value = 0.085  # subtle chilled haze/fingerprint sheen in mid-pane
+        smudge_mr.inputs["To Max"].default_value = 0.115  # realistic chilled haze & faint customer touch smudges
         nt.links.new(smudge_n.outputs["Fac"], smudge_mr.inputs["Value"])
 
         edge_mul = nt.nodes.new("ShaderNodeMath")
@@ -207,13 +207,13 @@ def rebuild_glass_material(engine="CYCLES", mat_name="透明玻璃", edge_conden
         nt.links.new(edge_mr.outputs["Result"], edge_mul.inputs[0])
         nt.links.new(mist_n.outputs["Fac"], edge_mul.inputs[1])
 
-        # Roughness: 0.014 crystal clear + subtle smudge patches -> up to 0.34 misty chilled frame edge
+        # Roughness: 0.018 clear + lived-in smudge haze -> up to 0.38 misty chilled frame edge
         rough_mr = nt.nodes.new("ShaderNodeMapRange")
         rough_mr.clamp = True
         rough_mr.inputs["From Min"].default_value = 0.0
         rough_mr.inputs["From Max"].default_value = 0.68
-        rough_mr.inputs["To Min"].default_value = 0.014
-        rough_mr.inputs["To Max"].default_value = 0.34
+        rough_mr.inputs["To Min"].default_value = 0.018
+        rough_mr.inputs["To Max"].default_value = 0.38
         nt.links.new(edge_mul.outputs["Value"], rough_mr.inputs["Value"])
 
         rough_add = nt.nodes.new("ShaderNodeMath")
@@ -290,26 +290,26 @@ def rebuild_glass_material(engine="CYCLES", mat_name="透明玻璃", edge_conden
 # Phase 1.3: Narrow-Beam LED Strips + 3D Convenience Store Environment Box
 # ---------------------------------------------------------------------------
 def tune_cabinet_lights_phase1():
-    """Narrow cabinet LED strip beams to realistic recessed strips (85 deg) to stop white blowout."""
+    """Calibrate cabinet LED strips to authentic real-cooler interior exposure (moody shelf shadows, zero whiteout!)."""
     tuned = 0
     for o in bpy.data.objects:
         if o.type != "LIGHT" or o.data.type != "AREA":
             continue
         L = o.data
         if o.name.startswith("灯带补光"):
-            L.energy = 17.0
-            L.size = 0.032
-            L.size_y = 0.95
+            L.energy = 8.2   # authentic real-cooler exposure (previously 17.0 caused showroom whiteout!)
+            L.size = 0.028
+            L.size_y = 0.92
             if hasattr(L, "spread"):
-                L.spread = math.radians(82.0)
-            L.color = (0.91, 0.96, 1.0)  # crisp cool chilled cabinet LED (train_split1 style)
+                L.spread = math.radians(68.0)  # tighter recessed LED beam so deep shelves fall into cool shadow
+            L.color = (0.88, 0.945, 1.0)
             tuned += 1
         elif o.name == "FantaFill":
-            L.energy = 3.5
+            L.energy = 1.4   # minimal soft bounce (keeps interior depth & contrast instead of flat wash)
             if hasattr(L, "spread"):
-                L.spread = math.radians(105.0)
+                L.spread = math.radians(95.0)
             tuned += 1
-    # Realistic frosted polycarbonate SMD LED strip (bright milky diffuser 2.6 -> soft SMD diode hotspots 6.8, zero zebra stripes!)
+    # Realistic frosted polycarbonate SMD LED strip (controlled 1.8 -> 4.2 brightness, zero milky glare blowout!)
     em_mat = bpy.data.materials.get("柜内灯带")
     if em_mat and em_mat.use_nodes:
         nt_em = em_mat.node_tree
@@ -327,15 +327,15 @@ def tune_cabinet_lights_phase1():
         mr_em.clamp = True
         mr_em.inputs["From Min"].default_value = 0.0
         mr_em.inputs["From Max"].default_value = 1.0
-        mr_em.inputs["To Min"].default_value = 2.60   # continuous glowing milky diffuser (never dark zebra bars!)
-        mr_em.inputs["To Max"].default_value = 6.80   # crisp cool-white SMD LED diode hotspots
+        mr_em.inputs["To Min"].default_value = 1.80
+        mr_em.inputs["To Max"].default_value = 4.20
         em_node = nt_em.nodes.new("ShaderNodeEmission")
-        em_node.inputs["Color"].default_value = (0.91, 0.965, 1.0, 1.0)
+        em_node.inputs["Color"].default_value = (0.89, 0.955, 1.0, 1.0)
         nt_em.links.new(tc_em.outputs["Generated"], wave.inputs["Vector"])
         nt_em.links.new(wave.outputs["Fac"], mr_em.inputs["Value"])
         nt_em.links.new(mr_em.outputs["Result"], em_node.inputs["Strength"])
         nt_em.links.new(em_node.outputs["Emission"], out_em.inputs["Surface"])
-    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (narrow 82 deg beam, frosted SMD LED diffuser strip).")
+    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (energy=8.2, 68 deg beam, controlled frosted SMD LED strip).")
 
 
 def _build_slotted_pilaster_rail_material():
@@ -415,9 +415,9 @@ def _build_cabinet_rubber_gasket_material():
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = (0.08, 0.085, 0.092, 1.0)
+    bsdf.inputs["Base Color"].default_value = (0.11, 0.115, 0.12, 1.0)
     bsdf.inputs["Metallic"].default_value = 0.0
-    bsdf.inputs["Roughness"].default_value = 0.68
+    bsdf.inputs["Roughness"].default_value = 0.78
 
     tc = nt.nodes.new("ShaderNodeTexCoord")
     rib = nt.nodes.new("ShaderNodeTexWave")
@@ -507,9 +507,9 @@ def _build_door_gasket_and_handle_details():
     nt_h.nodes.clear()
     out_h = nt_h.nodes.new("ShaderNodeOutputMaterial")
     bsdf_h = nt_h.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf_h.inputs["Base Color"].default_value = (0.58, 0.61, 0.64, 1.0)
-    bsdf_h.inputs["Metallic"].default_value = 0.85
-    bsdf_h.inputs["Roughness"].default_value = 0.24
+    bsdf_h.inputs["Base Color"].default_value = (0.42, 0.44, 0.46, 1.0)
+    bsdf_h.inputs["Metallic"].default_value = 0.78
+    bsdf_h.inputs["Roughness"].default_value = 0.36
     nt_h.links.new(bsdf_h.outputs["BSDF"], out_h.inputs["Surface"])
 
     # Determine which vertical edge is farthest from hinge (handle goes on free edge, outside -Y face!)
@@ -575,57 +575,58 @@ def apply_cabinet_wear_and_dirt(skip_names=None):
             slotted_rails += 1
 
     # 2) Rebuild core cabinet opaque materials with real industrial appliance shaders
-    # 2A: Epoxy-coated steel wire shelves (白色货架金属)
+    # 2A: Lived-in epoxy-coated steel wire shelves (白色货架金属 — worn & scuffed by thousands of bottles!)
     m_wire = bpy.data.materials.get("白色货架金属")
     if m_wire and m_wire.use_nodes and m_wire.node_tree.nodes.get("_Sim2Real_CabinetAO") is None:
         nt = m_wire.node_tree
         nt.nodes.clear()
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-        bsdf.inputs["Metallic"].default_value = 0.14
+        bsdf.inputs["Metallic"].default_value = 0.12
         if "Coat Weight" in bsdf.inputs:
-            bsdf.inputs["Coat Weight"].default_value = 0.55
-            bsdf.inputs["Coat Roughness"].default_value = 0.14
+            bsdf.inputs["Coat Weight"].default_value = 0.24
+            bsdf.inputs["Coat Roughness"].default_value = 0.24
 
         tc = nt.nodes.new("ShaderNodeTexCoord")
         ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
         ao.name = "_Sim2Real_CabinetAO"
         ao.samples = 8
-        ao.inputs["Distance"].default_value = 0.036
+        ao.inputs["Distance"].default_value = 0.048
 
         scuff = nt.nodes.new("ShaderNodeTexNoise")
-        scuff.inputs["Scale"].default_value = 28.0
-        scuff.inputs["Detail"].default_value = 6.0
+        scuff.inputs["Scale"].default_value = 22.0
+        scuff.inputs["Detail"].default_value = 7.0
+        scuff.inputs["Roughness"].default_value = 0.65
         col_mr = nt.nodes.new("ShaderNodeMapRange")
         col_mr.clamp = True
-        col_mr.inputs["From Min"].default_value = 0.30
-        col_mr.inputs["From Max"].default_value = 0.78
-        col_mr.inputs["To Min"].default_value = 0.84
+        col_mr.inputs["From Min"].default_value = 0.28
+        col_mr.inputs["From Max"].default_value = 0.72
+        col_mr.inputs["To Min"].default_value = 0.62   # visible bottle-sliding grey-brown scuffs
         col_mr.inputs["To Max"].default_value = 1.0
 
         mul_ao = nt.nodes.new("ShaderNodeMix")
         mul_ao.data_type = "RGBA"
         mul_ao.blend_type = "MULTIPLY"
-        mul_ao.inputs["Factor"].default_value = 0.36
-        mul_ao.inputs["A"].default_value = (0.76, 0.785, 0.81, 1.0)  # cool powder-coated steel wire white-grey
+        mul_ao.inputs["Factor"].default_value = 0.56   # deeper weld-joint grime & shadow
+        mul_ao.inputs["A"].default_value = (0.55, 0.57, 0.585, 1.0)  # aged commercial off-white steel wire
         mul_sc = nt.nodes.new("ShaderNodeMix")
         mul_sc.data_type = "RGBA"
         mul_sc.blend_type = "MULTIPLY"
-        mul_sc.inputs["Factor"].default_value = 0.32
+        mul_sc.inputs["Factor"].default_value = 0.52
 
         r_mr = nt.nodes.new("ShaderNodeMapRange")
         r_mr.clamp = True
         r_mr.inputs["From Min"].default_value = 0.25
         r_mr.inputs["From Max"].default_value = 0.75
-        r_mr.inputs["To Min"].default_value = 0.19
-        r_mr.inputs["To Max"].default_value = 0.34
+        r_mr.inputs["To Min"].default_value = 0.28
+        r_mr.inputs["To Max"].default_value = 0.54
 
         micro = nt.nodes.new("ShaderNodeTexNoise")
-        micro.inputs["Scale"].default_value = 260.0
-        micro.inputs["Detail"].default_value = 4.0
+        micro.inputs["Scale"].default_value = 220.0
+        micro.inputs["Detail"].default_value = 5.0
         bump = nt.nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.04
-        bump.inputs["Distance"].default_value = 0.001
+        bump.inputs["Strength"].default_value = 0.075
+        bump.inputs["Distance"].default_value = 0.0012
 
         nt.links.new(ao.outputs["AO"], mul_ao.inputs["B"])
         nt.links.new(tc.outputs["Object"], scuff.inputs["Vector"])
@@ -640,61 +641,62 @@ def apply_cabinet_wear_and_dirt(skip_names=None):
         nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
         nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
-    # 2B: Industrial powder-coated cold-rolled steel inner liner (白色内壁板)
+    # 2B: Weathered commercial painted steel inner liner (白色内壁板 — realistic scuffs, dust & joint grime!)
     m_wall = bpy.data.materials.get("白色内壁板")
     if m_wall and m_wall.use_nodes and m_wall.node_tree.nodes.get("_Sim2Real_CabinetAO") is None:
         nt = m_wall.node_tree
         nt.nodes.clear()
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-        bsdf.inputs["Metallic"].default_value = 0.08
+        bsdf.inputs["Metallic"].default_value = 0.06
         if "Coat Weight" in bsdf.inputs:
-            bsdf.inputs["Coat Weight"].default_value = 0.28
-            bsdf.inputs["Coat Roughness"].default_value = 0.22
+            bsdf.inputs["Coat Weight"].default_value = 0.16
+            bsdf.inputs["Coat Roughness"].default_value = 0.32
 
         tc = nt.nodes.new("ShaderNodeTexCoord")
         ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
         ao.name = "_Sim2Real_CabinetAO"
         ao.samples = 8
-        ao.inputs["Distance"].default_value = 0.068
+        ao.inputs["Distance"].default_value = 0.088
 
-        # Subtle vertical chilled-streak & smudge roughness variation
+        # Dual-scale weathering: macro water-stain / dust blotches + fine horizontal/vertical wipe & bottle scuffs
         mp_st = nt.nodes.new("ShaderNodeMapping")
-        mp_st.inputs["Scale"].default_value = (12.0, 12.0, 2.5)
+        mp_st.inputs["Scale"].default_value = (10.0, 10.0, 3.0)
         st_n = nt.nodes.new("ShaderNodeTexNoise")
-        st_n.inputs["Scale"].default_value = 3.5
-        st_n.inputs["Detail"].default_value = 5.0
+        st_n.inputs["Scale"].default_value = 4.5
+        st_n.inputs["Detail"].default_value = 7.0
+        st_n.inputs["Roughness"].default_value = 0.65
         st_mr = nt.nodes.new("ShaderNodeMapRange")
         st_mr.clamp = True
-        st_mr.inputs["From Min"].default_value = 0.30
-        st_mr.inputs["From Max"].default_value = 0.78
-        st_mr.inputs["To Min"].default_value = 0.85
+        st_mr.inputs["From Min"].default_value = 0.28
+        st_mr.inputs["From Max"].default_value = 0.74
+        st_mr.inputs["To Min"].default_value = 0.64   # clearly visible lived-in stain/scuff variation
         st_mr.inputs["To Max"].default_value = 1.0
 
         r_mr = nt.nodes.new("ShaderNodeMapRange")
         r_mr.clamp = True
-        r_mr.inputs["From Min"].default_value = 0.28
-        r_mr.inputs["From Max"].default_value = 0.75
-        r_mr.inputs["To Min"].default_value = 0.22
-        r_mr.inputs["To Max"].default_value = 0.44
+        r_mr.inputs["From Min"].default_value = 0.26
+        r_mr.inputs["From Max"].default_value = 0.74
+        r_mr.inputs["To Min"].default_value = 0.28
+        r_mr.inputs["To Max"].default_value = 0.58
 
         mul_ao = nt.nodes.new("ShaderNodeMix")
         mul_ao.data_type = "RGBA"
         mul_ao.blend_type = "MULTIPLY"
-        mul_ao.inputs["Factor"].default_value = 0.38
-        mul_ao.inputs["A"].default_value = (0.74, 0.77, 0.795, 1.0)
+        mul_ao.inputs["Factor"].default_value = 0.58   # strong corner & panel seam darkening
+        mul_ao.inputs["A"].default_value = (0.52, 0.545, 0.555, 1.0)  # aged off-white liner (no showroom white!)
         mul_st = nt.nodes.new("ShaderNodeMix")
         mul_st.data_type = "RGBA"
         mul_st.blend_type = "MULTIPLY"
-        mul_st.inputs["Factor"].default_value = 0.34
+        mul_st.inputs["Factor"].default_value = 0.56
 
-        # Sheet-metal fine orange-peel micro-bump
+        # Sheet-metal orange-peel + fine scratch scuffs bump
         peel = nt.nodes.new("ShaderNodeTexNoise")
-        peel.inputs["Scale"].default_value = 220.0
-        peel.inputs["Detail"].default_value = 5.0
+        peel.inputs["Scale"].default_value = 180.0
+        peel.inputs["Detail"].default_value = 6.0
         bump = nt.nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.055
-        bump.inputs["Distance"].default_value = 0.001
+        bump.inputs["Strength"].default_value = 0.085
+        bump.inputs["Distance"].default_value = 0.0014
 
         nt.links.new(ao.outputs["AO"], mul_ao.inputs["B"])
         nt.links.new(tc.outputs["Object"], mp_st.inputs["Vector"])
@@ -710,43 +712,43 @@ def apply_cabinet_wear_and_dirt(skip_names=None):
         nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
         nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
-    # 2C: Brushed dark anodized aluminum door frames & base (黑色边框)
+    # 2C: Weathered brushed dark anodized aluminum door frames & base (黑色边框 — finger wear & dust!)
     m_blk = bpy.data.materials.get("黑色边框")
     if m_blk and m_blk.use_nodes and m_blk.node_tree.nodes.get("_Sim2Real_CabinetAO") is None:
         nt = m_blk.node_tree
         nt.nodes.clear()
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-        bsdf.inputs["Metallic"].default_value = 0.65
+        bsdf.inputs["Metallic"].default_value = 0.52
 
         tc = nt.nodes.new("ShaderNodeTexCoord")
         ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
         ao.name = "_Sim2Real_CabinetAO"
         ao.samples = 8
-        ao.inputs["Distance"].default_value = 0.05
+        ao.inputs["Distance"].default_value = 0.06
 
         mp_br = nt.nodes.new("ShaderNodeMapping")
-        mp_br.inputs["Scale"].default_value = (45.0, 45.0, 4.0)
+        mp_br.inputs["Scale"].default_value = (42.0, 42.0, 4.0)
         br_n = nt.nodes.new("ShaderNodeTexNoise")
         br_n.inputs["Scale"].default_value = 12.0
         br_n.inputs["Detail"].default_value = 7.0
 
         r_mr = nt.nodes.new("ShaderNodeMapRange")
         r_mr.clamp = True
-        r_mr.inputs["From Min"].default_value = 0.25
+        r_mr.inputs["From Min"].default_value = 0.24
         r_mr.inputs["From Max"].default_value = 0.78
-        r_mr.inputs["To Min"].default_value = 0.22
-        r_mr.inputs["To Max"].default_value = 0.42
+        r_mr.inputs["To Min"].default_value = 0.30
+        r_mr.inputs["To Max"].default_value = 0.58
 
         mul_ao = nt.nodes.new("ShaderNodeMix")
         mul_ao.data_type = "RGBA"
         mul_ao.blend_type = "MULTIPLY"
-        mul_ao.inputs["Factor"].default_value = 0.35
-        mul_ao.inputs["A"].default_value = (0.038, 0.042, 0.048, 1.0)
+        mul_ao.inputs["Factor"].default_value = 0.48
+        mul_ao.inputs["A"].default_value = (0.042, 0.045, 0.050, 1.0)
 
         bump = nt.nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.06
-        bump.inputs["Distance"].default_value = 0.001
+        bump.inputs["Strength"].default_value = 0.09
+        bump.inputs["Distance"].default_value = 0.0012
 
         nt.links.new(ao.outputs["AO"], mul_ao.inputs["B"])
         nt.links.new(mul_ao.outputs["Result"], bsdf.inputs["Base Color"])
@@ -2879,15 +2881,15 @@ def setup_cctv_compositor_phase3(scene, fog_glow=True, dispersion=0.0035):
             if hasattr(gl, "quality"):
                 gl.quality = "MEDIUM"
             if "Threshold" in gl.inputs:
-                gl.inputs["Threshold"].default_value = 2.2
+                gl.inputs["Threshold"].default_value = 3.0
             elif hasattr(gl, "threshold"):
-                gl.threshold = 2.2
+                gl.threshold = 3.0
             if "Strength" in gl.inputs:
-                gl.inputs["Strength"].default_value = 0.12
+                gl.inputs["Strength"].default_value = 0.075
             elif "Mix" in gl.inputs:
-                gl.inputs["Mix"].default_value = -0.88
+                gl.inputs["Mix"].default_value = -0.925
             elif hasattr(gl, "mix"):
-                gl.mix = -0.88
+                gl.mix = -0.925
             if "Size" in gl.inputs:
                 gl.inputs["Size"].default_value = 0.55 if gl.inputs["Size"].type == "VALUE" else 7
             elif hasattr(gl, "size"):
