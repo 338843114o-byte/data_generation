@@ -378,12 +378,19 @@ def check_body_clear_of_door(rig, clearance_m=0.10):
         # Keep torso/head/hips strictly outside the cabinet shelf bay (Y < -0.44 for torso/head!)
         if bn in ("spine05", "spine03", "spine01", "head") and pt.y > -0.43:
             return False, f"body_in_cabinet:{bn}"
-        # Keep character's head >= 0.56m clear of the ceiling camera lens (eliminates giant black egg head & clipped chin blobs!)
+        # Keep character's head >= 0.58m clear of ceiling lens AND block upturned face/chin from entering bottom border!
         if bn == "head" and main_cam is not None:
             head_top = rig.matrix_world @ pb.tail
             cam_pos = main_cam.matrix_world.translation
-            if (head_top - cam_pos).length < 0.56 or (pt - cam_pos).length < 0.54:
+            if (head_top - cam_pos).length < 0.58 or (pt - cam_pos).length < 0.56:
                 return False, "head_too_close_to_camera"
+            # Project exact nose/face front point (MPFB2 head bone +Z is nose forward): NEVER let a 3D face enter frame!
+            M_head = (rig.matrix_world @ pb.matrix).to_3x3().normalized()
+            face_fwd = (M_head @ Vector((0.0, 0.0, 1.0))).normalized()
+            face_pt = ((pt + head_top) * 0.5) + face_fwd * 0.11
+            f_uv = world_to_camera_view(sc, main_cam, face_pt)
+            if f_uv.z > 0.1 and -0.02 < f_uv.x < 1.02 and 0.02 < f_uv.y < 0.98:
+                return False, "face_visible_in_frame"
     return True, "ok"
 
 
@@ -515,12 +522,12 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
         # Wrist must stay clearly in front of shoulder along rig's forward direction
         if (W_w - S_w).dot(fwd_w) < 0.16:
             return False, "wrist_behind_shoulder"
-        # Natural relaxed bent elbow: 36 deg to 108 deg (100% eliminates stiff ramrod-straight broomstick arms!)
+        # Natural relaxed bent elbow: 38 deg to 106 deg (100% eliminates stiff ramrod-straight broomstick arms!)
         v_up = (E_w - S_w).normalized()
         v_lo = (W_w - E_w).normalized()
         cos_el = max(-1.0, min(1.0, v_up.dot(v_lo)))
         elbow_bend_deg = math.degrees(math.acos(cos_el))
-        if elbow_bend_deg < 36.0 or elbow_bend_deg > 108.0:
+        if elbow_bend_deg < 38.0 or elbow_bend_deg > 106.0:
             return False, f"awkward_elbow:{elbow_bend_deg:.0f}"
         # Wrist continuity: hand forward direction must not snap > 55 deg away from forearm direction!
         if f3_pb is not None:
@@ -636,8 +643,8 @@ def aim_head_toward_point(rig, target_world, rng=None):
     if rng is not None:
         yaw_deg += rng.uniform(-8.0, 8.0)
         pitch_deg += rng.uniform(-5.0, 5.0)
-    yaw_deg = max(-32.0, min(32.0, yaw_deg))
-    pitch_deg = max(-10.0, min(28.0, pitch_deg))
+    yaw_deg = max(-30.0, min(30.0, yaw_deg))
+    pitch_deg = max(14.0, min(34.0, pitch_deg))  # Always look gently down toward shelves/item (never tilt face up at ceiling lens!)
     for bn, frac in (("neck01", 0.55), ("head", 0.45)):
         pb = rig.pose.bones.get(bn)
         if pb is not None:
@@ -935,10 +942,8 @@ MODE_VALID_ORIENTS = {
     "bottle_upper_shoulder_pull": ["overhand", "side_hold", "underhand"],
     "pouch_thumb_face_grab":     ["side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
-    # Wide-span full-hand cup noodle hug (ts1_noodles/#00..#09) + wide top claw (#04)
+    # Wide-span full-hand cup noodle hug (exclusively solid 5-finger body wrap; removes open flat-palm lid mode!)
     "bucket_full_body_hug":      ["overhand", "side_hold", "underhand"],
-    "bucket_wide_lid_claw":      ["overhand"],
-    "bucket_top_rim":            ["overhand"],
     # Overhand & top-cap modes (strictly overhand so cap stays UP under gravity — zero upside-down bottle balancing!)
     "cyl_top_cap_claw":          ["overhand"],
     "bottle_neck_hang":          ["overhand"],

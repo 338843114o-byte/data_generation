@@ -26,7 +26,7 @@ SEED_BASE="${SEED_BASE:-20261224}"
 OUT_PREFIX="${OUT_PREFIX:-output_4090}"
 GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
-RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Set 1 to run Phase 3 AI refinement
+RUN_AI_REFINE="${RUN_AI_REFINE:-0}"    # Route 1 Default = 0 (Pure Physical Cycles + 2K Scanned PBR + CCTV ISP, 0% AI hallucination!)
 AI_BACKEND="${AI_BACKEND:-diffusers}"  # diffusers (SDXL Dual-CN + LoRA v2, audited default) or flux (experimental)
 DENOISE="${DENOISE:-0.55}"
 HAND_MODE="${HAND_MODE:-3d_photometric}"
@@ -112,6 +112,10 @@ run_gpu_worker() {
 
   check_gpu_vram "$gid" "$MIN_BLENDER_VRAM_MIB" "Blender Cycles" || return 1
   echo "[GPU ${gid}] Starting Blender ${ENGINE} batch (N=${N}, seed=${seed}) -> ${out_dir}"
+  local osd_post_flags=()
+  if [ "$USE_OSD" = "1" ]; then
+    osd_post_flags+=(--osd)
+  fi
   python3 "$ROOT_DIR/scripts/04b_batch_multi_character.py" \
     --gpu-id "$gid" \
     --n "$N" \
@@ -123,6 +127,7 @@ run_gpu_worker() {
     --res-y "$RES_Y" \
     --fisheye-prob "$FISHEYE_PROB" \
     --isp \
+    "${osd_post_flags[@]}" \
     "${extra_flags[@]}"
 
   if [ "$RUN_AI_REFINE" = "1" ]; then

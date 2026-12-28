@@ -3,6 +3,7 @@
 Designed for Blender 5.3 GPU server production (Cycles OptiX default, ~4-8 GB VRAM,
 while remaining 100% compatible with fast local EEVEE preview).
 """
+import os
 import bpy
 import math
 from mathutils import Vector, Euler
@@ -384,11 +385,46 @@ def _detect_character_shoe_z():
     return float(min_z)
 
 
-def build_convenience_store_box(floor_style="tile_light", floor_z=None):
+def _load_image_cached(path, colorspace="sRGB"):
+    """Load an image texture once into bpy.data.images (reused across frames for zero RAM leak)."""
+    abs_p = os.path.abspath(path)
+    for im in bpy.data.images:
+        if im.filepath and os.path.abspath(bpy.path.abspath(im.filepath)) == abs_p:
+            if hasattr(im, "colorspace_settings"):
+                im.colorspace_settings.name = colorspace
+            return im
+    im = bpy.data.images.load(abs_p, check_existing=True)
+    if hasattr(im, "colorspace_settings"):
+        im.colorspace_settings.name = colorspace
+    return im
+
+
+def _discover_pbr_sets(subdir):
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", subdir))
+    if not os.path.isdir(root):
+        return {}
+    out = {}
+    for name in sorted(os.listdir(root)):
+        d = os.path.join(root, name)
+        if not os.path.isdir(d):
+            continue
+        files = {}
+        for k in ("diff", "nor_gl", "rough"):
+            for ext in (".jpg", ".png", ".exr"):
+                p = os.path.join(d, k + ext)
+                if os.path.isfile(p):
+                    files[k] = p
+                    break
+        if "diff" in files:
+            out[name] = files
+    return out
+
+
+def build_convenience_store_box(floor_style="tile_light", floor_z=None, floor_yaw_deg=0.0, floor_offset=(0.0, 0.0)):
     """Build a lightweight 3D convenience-store room outside the vending cabinet:
-      - Procedural PBR tile/wood floor right under the customer's shoes (casts real foot shadows!)
-      - Matte retail walls + dark baseboard (visible in wide-angle corners & glass reflections)
-      - Warm 3800K store ceiling area light (creates cool-cabinet vs warm-store contrast + foot shadow)
+      - Real 2K photogrammetry-scanned PBR store floors (assets/pbr_floors/) OR procedural epoxy/warning tiles
+      - Matte retail walls pushed far outside camera FOV (zero fake left glass door!)
+      - Warm 3800K store ceiling area light (cool-cabinet vs warm-store contrast + crisp real foot shadows)
     All store meshes get color=(0,0,0,1) so instance masks treat them as background ID=0.
     """
     if floor_z is None:
@@ -410,7 +446,7 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
         col.objects.link(obj)
         obj.color = (0.0, 0.0, 0.0, 1.0)
 
-    # 1. Rich multi-layered PBR floor shaders (7 distinct real-world ground surfaces — zero flat CG plastic!)
+    # 1. Real 2K Scanned PBR or procedural store floor shader
     mat_floor = bpy.data.materials.get("Mat_Store_Floor")
     if mat_floor is None:
         mat_floor = bpy.data.materials.new("Mat_Store_Floor")
@@ -421,7 +457,77 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None):
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     tc = nt.nodes.new("ShaderNodeTexCoord")
 
-    if floor_style == "dirty_concrete":
+    pbr_floors = _discover_pbr_sets("pbr_floors")
+    if floor_style.startswith("pbr:") and floor_style[4:] in pbr_floors:
+        pbr_name = floor_style[4:]
+        pm = pbr_floors[pbr_name]
+        mp = nt.nodes.new("ShaderNodeMapping")
+        # Store_Floor_Proxy has 6m base plane * scale(2,2,1) -> 12m; Object coords are in local [-3,+3] -> 1 unit = 2m world!
+        tile_rep = 0.85 if ("wood" in pbr_name or "laminate" in pbr_name) else (0.72 if "concrete" in pbr_name else 0.95)
+        mp.inputs["Scale"].default_value = (tile_rep, tile_rep, 1.0)
+        mp.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(floor_yaw_deg))
+        mp.inputs["Location"].default_value = (float(floor_offset[0]), float(floor_offset[1]), 0.0)
+        nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+
+        t_diff = nt.nodes.new("ShaderNodeTexImage")
+        t_diff.image = _load_image_cached(pm["diff"], "sRGB")
+        t_diff.extension = "REPEAT"
+        nt.links.new(mp.outputs["Vector"], t_diff.inputs["Vector"])
+
+        # Subtle real-world foot-traffic wear/grime modulation & slightly darker convenience-store tone
+        hsv_f = nt.nodes.new("ShaderNodeHueSaturation")
+        hsv_f.inputs["Saturation"].default_value = 0.88
+        hsv_f.inputs["Value"].default_value = 0.72
+        n_wear = nt.nodes.new("ShaderNodeTexNoise")
+        n_wear.inputs["Scale"].default_value = 1.6
+        n_wear.inputs["Detail"].default_value = 5.0
+        ramp_w = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_w.color_ramp.elements[0].position = 0.30
+        ramp_w.color_ramp.elements[0].color = (0.72, 0.71, 0.68, 1.0)
+        ramp_w.color_ramp.elements[1].position = 0.72
+        ramp_w.color_ramp.elements[1].color = (1.04, 1.03, 1.01, 1.0)
+        mix_w = nt.nodes.new("ShaderNodeMix")
+        mix_w.data_type = "RGBA"
+        mix_w.blend_type = "MULTIPLY"
+        mix_w.inputs["Factor"].default_value = 0.55
+
+        nt.links.new(t_diff.outputs["Color"], hsv_f.inputs["Color"])
+        nt.links.new(tc.outputs["Object"], n_wear.inputs["Vector"])
+        nt.links.new(n_wear.outputs["Fac"], ramp_w.inputs["Fac"])
+        nt.links.new(hsv_f.outputs["Color"], mix_w.inputs["A"])
+        nt.links.new(ramp_w.outputs["Color"], mix_w.inputs["B"])
+        nt.links.new(mix_w.outputs["Result"], bsdf.inputs["Base Color"])
+
+        is_glossy_tile = any(k in pbr_name for k in ("tile", "marble", "terrazzo", "laminate"))
+        if "rough" in pm:
+            t_r = nt.nodes.new("ShaderNodeTexImage")
+            t_r.image = _load_image_cached(pm["rough"], "Non-Color")
+            t_r.extension = "REPEAT"
+            nt.links.new(mp.outputs["Vector"], t_r.inputs["Vector"])
+            mr_r = nt.nodes.new("ShaderNodeMapRange")
+            mr_r.clamp = True
+            mr_r.inputs["To Min"].default_value = 0.14 if is_glossy_tile else 0.42
+            mr_r.inputs["To Max"].default_value = 0.46 if is_glossy_tile else 0.88
+            nt.links.new(t_r.outputs["Color"], mr_r.inputs["Value"])
+            nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+        else:
+            bsdf.inputs["Roughness"].default_value = 0.28 if is_glossy_tile else 0.65
+
+        if "nor_gl" in pm:
+            t_n = nt.nodes.new("ShaderNodeTexImage")
+            t_n.image = _load_image_cached(pm["nor_gl"], "Non-Color")
+            t_n.extension = "REPEAT"
+            nt.links.new(mp.outputs["Vector"], t_n.inputs["Vector"])
+            nmap = nt.nodes.new("ShaderNodeNormalMap")
+            nmap.inputs["Strength"].default_value = 0.65 if is_glossy_tile else 0.90
+            nt.links.new(t_n.outputs["Color"], nmap.inputs["Color"])
+            nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = 0.32 if is_glossy_tile else 0.04
+            bsdf.inputs["Coat Roughness"].default_value = 0.14
+
+    elif floor_style == "dirty_concrete":
         # Multi-scale concrete aggregate + dark oil/water grime blotches + rough pitted bump
         n_base = nt.nodes.new("ShaderNodeTexNoise")
         n_base.inputs["Scale"].default_value = 2.8
@@ -885,13 +991,15 @@ def _ensure_store_corner_props(floor_z):
 
 
 def randomize_store_environment(rng, enable_props=False):
-    """Per-frame 3D floor & real train_split1/ high-contrast 'bright cooler vs dim exterior' lighting."""
-    floor_choices = [
-        "dirty_concrete", "tile_light", "tile_warm_mall", "terrazzo_store",
-        "wood_store", "green_epoxy", "outdoor_brick", "tile_warning_tape",
-    ]
-    style = rng.choice(floor_choices)
-    floor, cl = build_convenience_store_box(floor_style=style)
+    """Per-frame 3D floor (84% real 2K scanned PBR) & real CCTV 'bright cooler vs dim exterior' lighting."""
+    pbr_floors = _discover_pbr_sets("pbr_floors")
+    if pbr_floors and rng.random() < 0.84:
+        style = "pbr:" + rng.choice(sorted(pbr_floors.keys()))
+    else:
+        style = rng.choice(["green_epoxy", "tile_warning_tape", "dirty_concrete"])
+    floor_yaw = rng.choice([0.0, 90.0, 180.0, 270.0]) + rng.uniform(-6.0, 6.0)
+    floor_off = (rng.uniform(-0.8, 0.8), rng.uniform(-0.8, 0.8))
+    floor, cl = build_convenience_store_box(floor_style=style, floor_yaw_deg=floor_yaw, floor_offset=floor_off)
     # Calibrated to train_split1/: 70% dim/moody exterior vs bright cool LED cabinet interior!
     lighting_mode = rng.choices(
         ["dim_convenience", "night_dark", "cool_supermarket", "warm_daylight"],
@@ -1154,59 +1262,79 @@ def upgrade_character_hair_phase2(person_meshes, basemesh):
                 continue
 
             tc = nt.nodes.new("ShaderNodeTexCoord")
-            mp = nt.nodes.new("ShaderNodeMapping")
-            mp.inputs["Scale"].default_value = (14.0, 14.0, 90.0)  # continuous 3D micro-strands (no UV card stripes!)
-            n_strand = nt.nodes.new("ShaderNodeTexNoise")
-            n_strand.name = "_Phase2_HairMicroStrand"
-            n_strand.inputs["Scale"].default_value = 4.0
-            n_strand.inputs["Detail"].default_value = 8.0
-            n_strand.inputs["Roughness"].default_value = 0.68
+            # Radial crown-to-tip anisotropic micro-strands (eliminates flat black rubber swim-cap look from top CCTV!)
+            n_strand_fine = nt.nodes.new("ShaderNodeTexNoise")
+            n_strand_fine.name = "_Phase2_HairMicroStrand"
+            n_strand_fine.inputs["Scale"].default_value = 95.0
+            n_strand_fine.inputs["Detail"].default_value = 12.0
+            n_strand_fine.inputs["Roughness"].default_value = 0.78
+            n_strand_fine.inputs["Distortion"].default_value = 1.4
+
+            mp_flow = nt.nodes.new("ShaderNodeMapping")
+            mp_flow.inputs["Scale"].default_value = (28.0, 6.0, 28.0)  # directional strand streaks visible from overhead!
+            n_clump = nt.nodes.new("ShaderNodeTexNoise")
+            n_clump.inputs["Scale"].default_value = 7.5
+            n_clump.inputs["Detail"].default_value = 10.0
+            n_clump.inputs["Roughness"].default_value = 0.68
+            n_clump.inputs["Distortion"].default_value = 0.9
+
+            m_comb = nt.nodes.new("ShaderNodeMath")
+            m_comb.operation = "MULTIPLY_ADD"
+            m_comb.inputs[1].default_value = 0.62
 
             ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
-            ao.samples = 12
-            ao.inputs["Distance"].default_value = 0.030
+            ao.samples = 16
+            ao.inputs["Distance"].default_value = 0.040
 
-            # Deep natural East Asian jet-black/espresso hair (eliminates striped plastic helmet look!)
+            # Deep natural East Asian jet-black/espresso strand sheen variation
             ramp = nt.nodes.new("ShaderNodeValToRGB")
-            ramp.color_ramp.elements[0].position = 0.25
-            ramp.color_ramp.elements[0].color = (0.005, 0.004, 0.004, 1.0)
-            ramp.color_ramp.elements[1].position = 0.80
-            ramp.color_ramp.elements[1].color = (0.018, 0.013, 0.010, 1.0)
+            ramp.color_ramp.elements[0].position = 0.22
+            ramp.color_ramp.elements[0].color = (0.003, 0.0025, 0.0022, 1.0)
+            e_mid = ramp.color_ramp.elements.new(0.62)
+            e_mid.color = (0.014, 0.011, 0.009, 1.0)
+            ramp.color_ramp.elements[2].position = 0.88
+            ramp.color_ramp.elements[2].color = (0.036, 0.027, 0.021, 1.0)
 
             mix_ao = nt.nodes.new("ShaderNodeMix")
             mix_ao.data_type = "RGBA"
             mix_ao.blend_type = "MULTIPLY"
-            mix_ao.inputs["Factor"].default_value = 0.35
+            mix_ao.inputs["Factor"].default_value = 0.55
 
             bump = nt.nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = 0.36
-            bump.inputs["Distance"].default_value = 0.0014
+            bump.inputs["Strength"].default_value = 0.68
+            bump.inputs["Distance"].default_value = 0.0028
 
             mr_r = nt.nodes.new("ShaderNodeMapRange")
             mr_r.clamp = True
-            mr_r.inputs["From Min"].default_value = 0.25
-            mr_r.inputs["From Max"].default_value = 0.78
-            mr_r.inputs["To Min"].default_value = 0.38
-            mr_r.inputs["To Max"].default_value = 0.54
+            mr_r.inputs["From Min"].default_value = 0.20
+            mr_r.inputs["From Max"].default_value = 0.85
+            mr_r.inputs["To Min"].default_value = 0.28
+            mr_r.inputs["To Max"].default_value = 0.56
 
-            nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-            nt.links.new(mp.outputs["Vector"], n_strand.inputs["Vector"])
-            nt.links.new(n_strand.outputs["Fac"], ramp.inputs["Fac"])
+            nt.links.new(tc.outputs["Object"], mp_flow.inputs["Vector"])
+            nt.links.new(mp_flow.outputs["Vector"], n_clump.inputs["Vector"])
+            nt.links.new(tc.outputs["Object"], n_strand_fine.inputs["Vector"])
+            nt.links.new(n_clump.outputs["Fac"], m_comb.inputs[0])
+            nt.links.new(n_strand_fine.outputs["Fac"], m_comb.inputs[2])
+            nt.links.new(m_comb.outputs["Value"], ramp.inputs["Fac"])
             nt.links.new(ramp.outputs["Color"], mix_ao.inputs["A"])
             nt.links.new(ao.outputs["Color"], mix_ao.inputs["B"])
             nt.links.new(mix_ao.outputs["Result"], bsdf.inputs["Base Color"])
-            nt.links.new(n_strand.outputs["Fac"], mr_r.inputs["Value"])
+            nt.links.new(m_comb.outputs["Value"], mr_r.inputs["Value"])
             nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
-            nt.links.new(n_strand.outputs["Fac"], bump.inputs["Height"])
+            nt.links.new(m_comb.outputs["Value"], bump.inputs["Height"])
             nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
+            if "Anisotropic" in bsdf.inputs:
+                bsdf.inputs["Anisotropic"].default_value = 0.72
             if "Specular IOR Level" in bsdf.inputs:
-                bsdf.inputs["Specular IOR Level"].default_value = 0.38
+                bsdf.inputs["Specular IOR Level"].default_value = 0.42
             if "Sheen Weight" in bsdf.inputs:
-                bsdf.inputs["Sheen Weight"].default_value = 0.25
+                bsdf.inputs["Sheen Weight"].default_value = 0.38
+                bsdf.inputs["Sheen Roughness"].default_value = 0.42
             if "Coat Weight" in bsdf.inputs:
-                bsdf.inputs["Coat Weight"].default_value = 0.14
-                bsdf.inputs["Coat Roughness"].default_value = 0.28
+                bsdf.inputs["Coat Weight"].default_value = 0.18
+                bsdf.inputs["Coat Roughness"].default_value = 0.26
             cnt += 1
     print(f"[Phase 2] Upgraded {cnt} hair materials (natural East Asian dark micro-strand hair + scalp AO).")
 
@@ -1401,8 +1529,23 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
                 sol.show_render = False
                 sol.show_viewport = False
 
-        # Subtle everyday color shift on top/pants (65% blend with base pattern so weave/knit stays visible!)
+        # Detect knit sweater meshes that ALREADY carry a rich woven UV texture -> keep their knit pattern & enhance!
+        has_rich_knit = ("sweater" in lname or "fisherman" in lname)
+
+        # Apply REAL 2K Scanned PBR garment fabric (assets/pbr_fabrics/) + waist-Z split for one-piece suits!
+        pbr_fabs = _discover_pbr_sets("pbr_fabrics")
+        top_fab_cands = [k for k in ("poly_wool_herringbone", "knitted_fleece", "caban", "denim_fabric", "jersey_melange") if k in pbr_fabs]
+        pants_fab_cands = [k for k in ("denim_fabric", "denim_fabric_04", "caban") if k in pbr_fabs]
+        top_fab_key = rng.choice(top_fab_cands) if top_fab_cands else None
+        pants_fab_key = rng.choice(pants_fab_cands) if pants_fab_cands else None
+
+        # Detect one-piece casualsuit mesh (spans torso + legs > 0.85m vertically) -> split cleanly at waist Z!
+        bb_z = [(o.matrix_world @ Vector(c)).z for c in o.bound_box]
+        is_onepiece = (not is_pants) and ((max(bb_z) - min(bb_z)) > 0.85)
+        waist_z = (min(bb_z) + 0.56 * (max(bb_z) - min(bb_z))) if is_onepiece else 0.82
+
         tgt_col = pants_col if is_pants else top_col
+        fab_key = pants_fab_key if is_pants else top_fab_key
         for slot in o.material_slots:
             mat = slot.material
             if not mat or not mat.use_nodes:
@@ -1414,20 +1557,147 @@ def randomize_everyday_clothing_v10(person_meshes, basemesh, rng):
             bc_inp = bsdf.inputs.get("Base Color")
             if bc_inp is None:
                 continue
-            tn = nt.nodes.get("_V10_ClothTint")
-            if tn is None:
-                tn = nt.nodes.new("ShaderNodeMix")
-                tn.name = "_V10_ClothTint"
-                tn.data_type = "RGBA"
-                tn.blend_type = "MIX"
-                if bc_inp.is_linked:
-                    src_sock = bc_inp.links[0].from_socket
-                    nt.links.new(src_sock, tn.inputs["A"])
+
+            if (not has_rich_knit) and fab_key is not None and pbr_fabs.get(fab_key):
+                pm = pbr_fabs[fab_key]
+                # Real 2K scanned Box-projected PBR fabric at visible real-world textile scale (2.6-3.6) + crisp contrast!
+                tc_f = nt.nodes.get("_R1_FabTC") or nt.nodes.new("ShaderNodeTexCoord")
+                tc_f.name = "_R1_FabTC"
+                mp_f = nt.nodes.get("_R1_FabMap") or nt.nodes.new("ShaderNodeMapping")
+                mp_f.name = "_R1_FabMap"
+                fab_scale = 2.6 if ("herringbone" in fab_key or "knit" in fab_key) else 3.4
+                mp_f.inputs["Scale"].default_value = (fab_scale, fab_scale, fab_scale)
+                nt.links.new(tc_f.outputs["Object"], mp_f.inputs["Vector"])
+
+                t_d = nt.nodes.get("_R1_FabDiff") or nt.nodes.new("ShaderNodeTexImage")
+                t_d.name = "_R1_FabDiff"
+                t_d.projection = "BOX"
+                t_d.projection_blend = 0.25
+                t_d.image = _load_image_cached(pm["diff"], "sRGB")
+                nt.links.new(mp_f.outputs["Vector"], t_d.inputs["Vector"])
+
+                # Boost micro-weave contrast slightly before tinting so yarn & twill stay crisp at CCTV distance!
+                bc_c = nt.nodes.get("_R1_FabBC") or nt.nodes.new("ShaderNodeBrightContrast")
+                bc_c.name = "_R1_FabBC"
+                bc_c.inputs["Bright"].default_value = 0.05
+                bc_c.inputs["Contrast"].default_value = 0.28
+                nt.links.new(t_d.outputs["Color"], bc_c.inputs["Color"])
+
+                hsv_d = nt.nodes.get("_R1_FabHSV") or nt.nodes.new("ShaderNodeHueSaturation")
+                hsv_d.name = "_R1_FabHSV"
+                hsv_d.inputs["Saturation"].default_value = 0.35
+                hsv_d.inputs["Value"].default_value = 1.15
+                nt.links.new(bc_c.outputs["Color"], hsv_d.inputs["Color"])
+
+                # Waist split color for one-piece suit (top_col above waist_z, pants_col below waist_z!)
+                if is_onepiece:
+                    geo = nt.nodes.get("_R1_WaistGeo") or nt.nodes.new("ShaderNodeNewGeometry")
+                    geo.name = "_R1_WaistGeo"
+                    sep = nt.nodes.get("_R1_WaistSep") or nt.nodes.new("ShaderNodeSeparateXYZ")
+                    sep.name = "_R1_WaistSep"
+                    mr_w = nt.nodes.get("_R1_WaistMask") or nt.nodes.new("ShaderNodeMapRange")
+                    mr_w.name = "_R1_WaistMask"
+                    mr_w.clamp = True
+                    mr_w.inputs["From Min"].default_value = waist_z - 0.015
+                    mr_w.inputs["From Max"].default_value = waist_z + 0.015
+                    mix_wp = nt.nodes.get("_R1_WaistCol") or nt.nodes.new("ShaderNodeMix")
+                    mix_wp.name = "_R1_WaistCol"
+                    mix_wp.data_type = "RGBA"
+                    mix_wp.inputs["A"].default_value = pants_col
+                    mix_wp.inputs["B"].default_value = top_col
+                    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+                    nt.links.new(sep.outputs["Z"], mr_w.inputs["Value"])
+                    nt.links.new(mr_w.outputs["Result"], mix_wp.inputs["Factor"])
+                    col_sock = mix_wp.outputs["Result"]
                 else:
-                    tn.inputs["A"].default_value = tuple(bc_inp.default_value)
-                nt.links.new(tn.outputs["Result"], bc_inp)
-            tn.inputs["Factor"].default_value = rng.uniform(0.45, 0.78)
-            tn.inputs["B"].default_value = tgt_col
+                    col_sock = None
+
+                tn = nt.nodes.get("_R1_FabTint") or nt.nodes.new("ShaderNodeMix")
+                tn.name = "_R1_FabTint"
+                tn.data_type = "RGBA"
+                tn.blend_type = "MULTIPLY"
+                tn.inputs["Factor"].default_value = 0.94
+                nt.links.new(hsv_d.outputs["Color"], tn.inputs["A"])
+                if col_sock is not None:
+                    nt.links.new(col_sock, tn.inputs["B"])
+                else:
+                    for lk in list(tn.inputs["B"].links):
+                        nt.links.remove(lk)
+                    tn.inputs["B"].default_value = tgt_col
+
+                # Deep AO crease shadows on fabric folds
+                ao_f = nt.nodes.get("_R1_FabAO") or nt.nodes.new("ShaderNodeAmbientOcclusion")
+                ao_f.name = "_R1_FabAO"
+                ao_f.samples = 12
+                ao_f.inputs["Distance"].default_value = 0.085
+                mix_ao = nt.nodes.get("_R1_FabAOMix") or nt.nodes.new("ShaderNodeMix")
+                mix_ao.name = "_R1_FabAOMix"
+                mix_ao.data_type = "RGBA"
+                mix_ao.blend_type = "MULTIPLY"
+                mix_ao.inputs["Factor"].default_value = 0.58
+                nt.links.new(tn.outputs["Result"], mix_ao.inputs["A"])
+                nt.links.new(ao_f.outputs["Color"], mix_ao.inputs["B"])
+                nt.links.new(mix_ao.outputs["Result"], bc_inp)
+
+                # Scanned Roughness mapped to realistic matte fabric range
+                if "rough" in pm and bsdf.inputs.get("Roughness") is not None:
+                    t_r = nt.nodes.get("_R1_FabRough") or nt.nodes.new("ShaderNodeTexImage")
+                    t_r.name = "_R1_FabRough"
+                    t_r.projection = "BOX"
+                    t_r.projection_blend = 0.25
+                    t_r.image = _load_image_cached(pm["rough"], "Non-Color")
+                    mr_r = nt.nodes.get("_R1_FabRoughMap") or nt.nodes.new("ShaderNodeMapRange")
+                    mr_r.name = "_R1_FabRoughMap"
+                    mr_r.clamp = True
+                    mr_r.inputs["To Min"].default_value = 0.74
+                    mr_r.inputs["To Max"].default_value = 0.97
+                    nt.links.new(mp_f.outputs["Vector"], t_r.inputs["Vector"])
+                    nt.links.new(t_r.outputs["Color"], mr_r.inputs["Value"])
+                    nt.links.new(mr_r.outputs["Result"], bsdf.inputs["Roughness"])
+
+                # Strong scanned Fabric Normal + realistic garment crease fold bump combined!
+                if "nor_gl" in pm and bsdf.inputs.get("Normal") is not None:
+                    t_n = nt.nodes.get("_R1_FabNor") or nt.nodes.new("ShaderNodeTexImage")
+                    t_n.name = "_R1_FabNor"
+                    t_n.projection = "BOX"
+                    t_n.projection_blend = 0.25
+                    t_n.image = _load_image_cached(pm["nor_gl"], "Non-Color")
+                    nmap = nt.nodes.get("_R1_FabNMap") or nt.nodes.new("ShaderNodeNormalMap")
+                    nmap.name = "_R1_FabNMap"
+                    nmap.inputs["Strength"].default_value = 1.05
+                    nt.links.new(mp_f.outputs["Vector"], t_n.inputs["Vector"])
+                    nt.links.new(t_n.outputs["Color"], nmap.inputs["Color"])
+
+                    # Layer organic garment crease folds on top of scanned micro-weave normal!
+                    n_fold = nt.nodes.get("_R1_FoldNoise") or nt.nodes.new("ShaderNodeTexNoise")
+                    n_fold.name = "_R1_FoldNoise"
+                    n_fold.inputs["Scale"].default_value = 8.5
+                    n_fold.inputs["Detail"].default_value = 5.0
+                    n_fold.inputs["Roughness"].default_value = 0.58
+                    n_fold.inputs["Distortion"].default_value = 2.0
+                    b_fold = nt.nodes.get("_R1_FoldBump") or nt.nodes.new("ShaderNodeBump")
+                    b_fold.name = "_R1_FoldBump"
+                    b_fold.inputs["Strength"].default_value = 0.42
+                    b_fold.inputs["Distance"].default_value = 0.007
+                    nt.links.new(tc_f.outputs["Object"], n_fold.inputs["Vector"])
+                    nt.links.new(n_fold.outputs["Fac"], b_fold.inputs["Height"])
+                    nt.links.new(nmap.outputs["Normal"], b_fold.inputs["Normal"])
+                    nt.links.new(b_fold.outputs["Normal"], bsdf.inputs["Normal"])
+            else:
+                tn = nt.nodes.get("_V10_ClothTint")
+                if tn is None:
+                    tn = nt.nodes.new("ShaderNodeMix")
+                    tn.name = "_V10_ClothTint"
+                    tn.data_type = "RGBA"
+                    tn.blend_type = "MIX"
+                    if bc_inp.is_linked:
+                        src_sock = bc_inp.links[0].from_socket
+                        nt.links.new(src_sock, tn.inputs["A"])
+                    else:
+                        tn.inputs["A"].default_value = tuple(bc_inp.default_value)
+                    nt.links.new(tn.outputs["Result"], bc_inp)
+                tn.inputs["Factor"].default_value = rng.uniform(0.42, 0.72)
+                tn.inputs["B"].default_value = tgt_col
 
     return {
         "top": top_name,

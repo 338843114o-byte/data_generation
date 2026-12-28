@@ -6,6 +6,8 @@ Thumbs.db
 assets/dr_characters/*.blend
 assets/dr_characters/*.blend1
 assets/dr_characters/manifest.json
+assets/pbr_floors/
+assets/pbr_fabrics/
 models/**/*.safetensors
 models/*.safetensors
 models/**/captions.json

@@ -24,6 +24,7 @@ def parse_args():
     ap.add_argument("out_dir", nargs="?", default=DEFAULT_OUT, help="Dataset output directory")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Visibility ratio threshold below which held item is flagged heavily occluded")
     ap.add_argument("--isp", action="store_true", help="Also generate realistic camera-ISP degraded images in images_isp/ (exposure/noise/blur/JPEG)")
+    ap.add_argument("--osd", action="store_true", help="Overlay authentic surveillance CCTV timestamp & CAM label on images_isp/")
     ap.add_argument("--mirror-prob", type=float, default=0.0, help="Probability [0..1] to horizontally mirror image, mask, depth & bboxes (default 0.0: flips packaging text; prefer 3D symmetry for SKU OCR)")
     ap.add_argument("--fisheye-prob", type=float, default=0.0, help="Probability [0..1] to apply synchronized zero-drift OpenCV barrel distortion to RGB, Depth & Masks")
     ap.add_argument("--fisheye-k1", type=float, default=0.18, help="Max barrel distortion strength k1 (>0 pulls corners in / bulges center; e.g. 0.12-0.25)")
@@ -51,7 +52,29 @@ def build_barrel_distortion_maps(W, H, k1):
     return map1, map2
 
 
-def apply_camera_isp(pil_im, rng):
+def apply_cctv_osd_watermark(rgb, rng):
+    """Add authentic subtle Chinese vending CCTV timestamp & camera label (matches 3000sku_seg/)."""
+    H, W = rgb.shape[:2]
+    out = rgb.copy()
+    day = rng.randint(15, 28)
+    hr = rng.randint(7, 22)
+    mn = rng.randint(0, 59)
+    sc_v = rng.randint(0, 59)
+    ts = f"2026-10-{day:02d} {hr:02d}:{mn:02d}:{sc_v:02d}"
+    cam_lbl = rng.choice(["CAM01", "AI CAM", "IP Camera"])
+    scale = max(0.55, W / 1920.0 * 0.92)
+    thick = max(1, int(round(scale * 2.0)))
+    pad_x = int(round(W * 0.018))
+    pad_y_top = int(round(H * 0.052))
+    pad_y_bot = int(round(H * 0.962))
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    for text, org in ((ts, (pad_x, pad_y_top)), (cam_lbl, (pad_x, pad_y_bot))):
+        cv2.putText(out, text, org, font, scale, (18, 18, 20), thick + 2, cv2.LINE_AA)
+        cv2.putText(out, text, org, font, scale, (232, 235, 238), thick, cv2.LINE_AA)
+    return out
+
+
+def apply_camera_isp(pil_im, rng, add_osd=False):
     """Calibrated surveillance CCTV ISP matched quantitatively to train_split1/ real camera statistics:
       - Target median luma ~95-132, punchy contrast (crushed shadows + 1.5-5% LED highlight bloom/clip)
       - Authentic white-balance drift (R/G 0.99-1.11, B/G 0.93-1.01) & slightly muted CCTV saturation
@@ -105,8 +128,11 @@ def apply_camera_isp(pil_im, rng):
     ycrcb[:, :, 2] = cv2.resize(cv2.resize(ycrcb[:, :, 2], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
     rgb_420 = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
 
+    if add_osd:
+        rgb_420 = apply_cctv_osd_watermark(rgb_420, rng)
+
     buf = io.BytesIO()
-    Image.fromarray(rgb_420, mode="RGB").save(buf, format="JPEG", quality=rng.randint(70, 86))
+    Image.fromarray(rgb_420, mode="RGB").save(buf, format="JPEG", quality=rng.randint(74, 88))
     buf.seek(0)
     return Image.open(buf).convert("RGB")
 
@@ -313,7 +339,7 @@ def main():
 
         if args.isp:
             rgb_im = Image.open(os.path.join(OUT, s["rgb"])).convert("RGB")
-            isp_im = apply_camera_isp(rgb_im, random.Random(s["seed"] + 9999))
+            isp_im = apply_camera_isp(rgb_im, random.Random(s["seed"] + 9999), add_osd=args.osd)
             isp_im.save(os.path.join(OUT, "images_isp", f"rgb_{i:04d}.png"))
 
         coco["images"].append({

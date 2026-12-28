@@ -79,6 +79,7 @@ def parse_args():
     ap.add_argument("--fisheye-k1", type=float, default=0.18, help="Max OpenCV barrel distortion k1 strength")
     ap.add_argument("--min-vis", type=float, default=0.15, help="Post-process heavy occlusion threshold")
     ap.add_argument("--isp", action="store_true", help="Also generate camera-ISP degraded images in images_isp/")
+    ap.add_argument("--osd", action="store_true", help="Overlay authentic CCTV timestamp & CAM label in images_isp/")
     ap.add_argument("--no-depth", action="store_true", help="Disable 16-bit ControlNet depth export")
     ap.add_argument("--keep-raw", action="store_true", help="Keep raw Workbench mask folders")
     ap.add_argument("--skus", default="", help="Optional comma-separated subset of SKU names")
@@ -213,6 +214,8 @@ def main():
         post_cmd.extend(["--fisheye-prob", str(args.fisheye_prob), "--fisheye-k1", str(args.fisheye_k1)])
     if args.isp:
         post_cmd.append("--isp")
+    if args.osd:
+        post_cmd.append("--osd")
     if args.keep_raw:
         post_cmd.append("--keep-raw")
     print("\n=== Running 05_postprocess.py ===", flush=True)
