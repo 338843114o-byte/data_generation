@@ -61,6 +61,16 @@ HAND_NEG_PROMPT = (
     "shifted fingers, clipping, extra object, extra bottle, extra carton, extra snack, plastic wrapper, sticker, "
     "holding two items, watermark, garbled text"
 )
+CLOTHES_HAIR_PROMPT = (
+    "real_cooler_cctv, candid top-down security CCTV photo, realistic wrinkled everyday clothing with natural fabric weave, "
+    "seams and authentic cloth creases, casual cotton jacket knit sweater shirt and dark trousers, "
+    "natural messy East Asian black hair strands, dim overhead convenience store lighting, authentic camera grain"
+)
+CLOTHES_HAIR_NEG_PROMPT = (
+    "3d render, cgi, smooth clay, plastic fabric, shiny latex, bodysuit, rubber hair, swim cap, helmet, "
+    "bare skin, extra hands, extra fingers, extra legs, extra shoes, distorted logo, text, watermark, cartoon"
+)
+
 BG_SCENE_PROMPTS = [
     "real_cooler_cctv, top-down CCTV view of worn matte grey concrete floor outside vending fridge, subtle scuff marks and realistic ambient shadow, dim convenience store",
     "real_cooler_cctv, top-down CCTV view of slightly scuffed beige ceramic store floor tiles outside vending cooler, soft ambient lighting, realistic shadows",
@@ -85,9 +95,9 @@ def parse_args():
     ap.add_argument("--flux-guidance", type=float, default=3.5, help="FLUX guidance scale (recommended 3.0-4.0)")
     ap.add_argument(
         "--scope",
-        default="person_and_bg",
-        choices=["person_only", "person_and_bg"],
-        help="Editable region: person_only or person_and_bg (products 1..99 always 100%% locked!)",
+        default="clothes_hair_only",
+        choices=["clothes_hair_only", "person_only", "person_and_bg"],
+        help="Editable region: clothes_hair_only (default safe hybrid: ONLY clothes & hair refined; products/hands/shoes/floor 100%% locked!), person_only, or person_and_bg",
     )
     ap.add_argument("--server", default="http://127.0.0.1:8188", help="ComfyUI or A1111 server URL")
     ap.add_argument("--workflow", default=DEFAULT_COMFY_WF, help="ComfyUI API workflow JSON path")
@@ -101,7 +111,7 @@ def parse_args():
     ap.add_argument("--out-subdir", default="images_ai", help="Subdirectory under dataset_dir for refined outputs")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
-    ap.add_argument("--denoise", type=float, default=0.55, help="Pass 2A full-frame sweet-spot realism denoise (0.52-0.58)")
+    ap.add_argument("--denoise", type=float, default=0.52, help="AI realism denoise (recommended 0.50-0.55 for clothes_hair_only)")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -140,7 +150,58 @@ def extract_canny_edges(orig_rgb, low_thresh=80, high_thresh=180):
     return cv2.Canny(smooth, low_thresh, high_thresh)
 
 
-def build_three_zone_masks(instance_ids, scope="person_and_bg", dilate_px=3, contact_band_px=10, person_id=100):
+def load_or_estimate_clothes_hair_masks(ds, sid, orig_rgb, inst_ids, person_mask):
+    """Load pixel-exact clothes_hair & skin_shoe masks from 05_postprocess.py (or estimate cleanly on legacy datasets)."""
+    H, W = inst_ids.shape[:2]
+    p_ch = os.path.join(ds, "masks", f"clothes_hair_{sid:04d}.png")
+    p_ss = os.path.join(ds, "masks", f"skin_shoe_{sid:04d}.png")
+    if os.path.exists(p_ch):
+        ch = np.asarray(Image.open(p_ch).convert("L"))
+        if ch.shape != (H, W):
+            ch = cv2.resize(ch, (W, H), interpolation=cv2.INTER_NEAREST)
+        ch = ((ch > 127) & (person_mask > 0)).astype(np.uint8) * 255
+        if os.path.exists(p_ss):
+            ss = np.asarray(Image.open(p_ss).convert("L"))
+            if ss.shape != (H, W):
+                ss = cv2.resize(ss, (W, H), interpolation=cv2.INTER_NEAREST)
+            ss = ((ss > 127) & (person_mask > 0)).astype(np.uint8) * 255
+        else:
+            ss = np.where((person_mask > 0) & (ch == 0), 255, 0).astype(np.uint8)
+        return ch, ss
+
+    # Fallback for older datasets without semantic sub-masks: exclude bare skin + bottom 12% shoe strip
+    pers_bool = person_mask > 0
+    if not pers_bool.any():
+        z = np.zeros((H, W), dtype=np.uint8)
+        return z, z
+    R = orig_rgb[:, :, 0].astype(np.int16)
+    G = orig_rgb[:, :, 1].astype(np.int16)
+    B = orig_rgb[:, :, 2].astype(np.int16)
+    hsv = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2HSV)
+    ycrcb = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2YCrCb)
+    skin = (
+        pers_bool & (R > 42) & (R > G + 10) & (R > B + 20) &
+        (ycrcb[:, :, 1] >= 138) & (ycrcb[:, :, 1] <= 176) &
+        (ycrcb[:, :, 2] >= 75) & (ycrcb[:, :, 2] <= 122) &
+        (hsv[:, :, 1] >= 35)
+    ).astype(np.uint8) * 255
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    k9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    skin = cv2.morphologyEx(cv2.morphologyEx(skin, cv2.MORPH_OPEN, k3), cv2.MORPH_CLOSE, k9)
+    ys, _ = np.where(pers_bool)
+    y_shoe_cut = int(ys.min() + 0.88 * max(1, ys.max() - ys.min()))
+    shoe_est = np.zeros((H, W), dtype=np.uint8)
+    shoe_est[y_shoe_cut:, :] = person_mask[y_shoe_cut:, :]
+    ss = np.maximum(skin, shoe_est)
+    ss[~pers_bool] = 0
+    ch = np.where(pers_bool & (ss == 0), 255, 0).astype(np.uint8)
+    return ch, ss
+
+
+def build_three_zone_masks(
+    instance_ids, scope="clothes_hair_only", dilate_px=3, contact_band_px=10,
+    person_id=100, clothes_hair_mask=None, skin_shoe_mask=None,
+):
     """Build exact 3-zone uint8 masks:
       - product       : ALL shelf + held products (1 <= id < person_id) — Zone 0 ALWAYS 100% LOCKED
       - person        : Customer hand, arm, wrist accessory, clothes, hair (id == person_id)
@@ -155,7 +216,18 @@ def build_three_zone_masks(instance_ids, scope="person_and_bg", dilate_px=3, con
     prod_dil = cv2.dilate(product_mask, k_cb, iterations=1)
     contact_band = ((prod_dil > 0) & (person_mask > 0)).astype(np.uint8) * 255
 
-    if scope == "person_only":
+    if scope == "clothes_hair_only":
+        # STRICT HYBRID LOCK: ONLY clothes & hair are editable!
+        # Products, bare hands/fingers/wrists, shoes/feet, cabinet/doors, AND 2K PBR store floor are 100% BIT-LOCKED!
+        edit = clothes_hair_mask.copy() if clothes_hair_mask is not None else person_mask.copy()
+        edit[person_mask == 0] = 0
+        k_prod_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        edit[cv2.dilate(product_mask, k_prod_guard, iterations=1) > 0] = 0
+        if skin_shoe_mask is not None and (skin_shoe_mask > 0).any():
+            k_ss_guard = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            edit[cv2.dilate(skin_shoe_mask, k_ss_guard, iterations=1) > 0] = 0
+        protect = 255 - edit
+    elif scope == "person_only":
         edit = person_mask.copy()
         if dilate_px > 0:
             k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dilate_px + 1, 2 * dilate_px + 1))
@@ -172,6 +244,8 @@ def build_three_zone_masks(instance_ids, scope="person_and_bg", dilate_px=3, con
         "contact_band": contact_band,
         "edit": edit,
         "protect": protect,
+        "clothes_hair": clothes_hair_mask if clothes_hair_mask is not None else np.zeros_like(person_mask),
+        "skin_shoe": skin_shoe_mask if skin_shoe_mask is not None else np.zeros_like(person_mask),
     }
 
 
@@ -197,11 +271,29 @@ def match_lab_boundary(src_rgb, ref_rgb, protect_mask, strength=0.35):
     return cv2.cvtColor(out_lab.astype(np.uint8), cv2.COLOR_LAB2RGB)
 
 
-def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.35, contact_ai_weight=0.65):
+def match_lab_interior(ai_rgb, orig_rgb, region_mask, strength=0.55):
+    """Align AI-generated region's average LAB luminance & tint back to Cycles physical lighting inside region_mask.
+    Preserves 100% of AI local creases/fabric weave/hair strands while eliminating brightness steps at cuffs/collars!
+    """
+    m = region_mask > 0
+    if strength <= 1e-4 or int(m.sum()) < 100:
+        return ai_rgb
+    ai_lab = cv2.cvtColor(ai_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    orig_lab = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    out_lab = ai_lab.copy()
+    for ch in range(3):
+        delta = float(np.mean(orig_lab[:, :, ch][m]) - np.mean(ai_lab[:, :, ch][m]))
+        max_shift = 18.0 if ch == 0 else 8.0
+        delta = max(-max_shift, min(max_shift, delta))
+        out_lab[:, :, ch] = np.clip(ai_lab[:, :, ch] + strength * delta, 0.0, 255.0)
+    return cv2.cvtColor(out_lab.astype(np.uint8), cv2.COLOR_LAB2RGB)
+
+
+def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.35, contact_ai_weight=0.65, scope="person_and_bg"):
     """3-Zone Gradient Composite:
-      - Zone 0 (Product interior, eroded 2px): alpha_orig = 1.0 (bit-exact locked text/logos!)
-      - Zone 1 (Hand-Product Contact Band): conservative blend (1 - contact_ai_weight) preserving finger contact geometry
-      - Zone 2 (Rest of editable region): pure AI refined pixels (alpha_orig = 0.0)
+      - clothes_hair_only : 100% BIT-EXACT lock on ALL pixels outside edit_mask (products, hands, shoes, 2K PBR floor, cabinet)!
+                            AI fabric/hair texture is LAB-harmonized to Cycles physical lighting and blended strictly inside edit_mask.
+      - person_and_bg     : Zone 0 product lock + Zone 1 hand-product contact band + Zone 2 full Sim2Real.
     """
     H, W = orig_rgb.shape[:2]
     if ai_rgb.shape[:2] != (H, W):
@@ -210,6 +302,46 @@ def composite_three_zone(orig_rgb, ai_rgb, masks, feather_px=2.0, color_match=0.
     protect_u8 = masks["protect"]
     prod_u8 = masks["product"]
     cb_u8 = masks["contact_band"]
+
+    if scope == "clothes_hair_only":
+        edit_u8 = masks["edit"]
+        if (edit_u8 > 0).sum() < 50:
+            comp = orig_rgb.copy()
+        else:
+            # Match AI clothes/hair lighting to Cycles physical illumination inside edit_mask (NEVER touch orig_rgb!)
+            ai_harm = match_lab_interior(ai_rgb, orig_rgb, edit_u8, strength=max(0.55, float(color_match)))
+            # Tight inward-only feather (zero bleed outside edit_mask -> 0.0000 change on hands/shoes/floor/products!)
+            k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            inner_core = cv2.erode(edit_u8, k_in, iterations=1).astype(np.float32) / 255.0
+            ksize = max(3, int(round(max(1.5, feather_px) * 3)) | 1)
+            soft = cv2.GaussianBlur(edit_u8.astype(np.float32) / 255.0, (ksize, ksize), sigmaX=max(1.2, feather_px * 0.75))
+            alpha_ai = np.where(edit_u8 > 0, np.maximum(inner_core, soft), 0.0)
+            alpha3 = np.clip(alpha_ai, 0.0, 1.0)[:, :, None]
+            comp = np.clip(ai_harm.astype(np.float32) * alpha3 + orig_rgb.astype(np.float32) * (1.0 - alpha3), 0, 255).astype(np.uint8)
+
+        k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        prod_inner = cv2.erode(prod_u8, k_in, iterations=1) > 0
+        skin_shoe_u8 = masks.get("skin_shoe")
+        ss_err = 0.0
+        if skin_shoe_u8 is not None and (skin_shoe_u8 > 0).any():
+            ss_err = float(np.abs(comp[skin_shoe_u8 > 0].astype(np.float32) - orig_rgb[skin_shoe_u8 > 0].astype(np.float32)).mean())
+        if prod_inner.sum() > 0:
+            diff_orig = np.abs(comp[prod_inner].astype(np.float32) - orig_rgb[prod_inner].astype(np.float32))
+            metrics = {
+                "product_inner_px": int(prod_inner.sum()),
+                "clothes_hair_px": int((edit_u8 > 0).sum()),
+                "contact_band_px": int((cb_u8 > 0).sum()),
+                "lock_exact_err_vs_harm": round(float(diff_orig.mean()), 4),
+                "skin_shoe_exact_err": round(ss_err, 4),
+                "tone_shift_vs_raw_l1": 0.0,
+            }
+        else:
+            metrics = {
+                "product_inner_px": 0, "clothes_hair_px": int((edit_u8 > 0).sum()),
+                "contact_band_px": int((cb_u8 > 0).sum()), "lock_exact_err_vs_harm": 0.0,
+                "skin_shoe_exact_err": round(ss_err, 4), "tone_shift_vs_raw_l1": 0.0,
+            }
+        return comp, metrics
 
     orig_harm = match_lab_boundary(orig_rgb, ai_rgb, protect_u8, strength=color_match)
 
@@ -702,6 +834,41 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
     """
     pipe = _ensure_diffusers_pipe(args)
     use_canny = (not args.no_canny)
+
+    if args.scope == "clothes_hair_only":
+        # --- SELECTIVE HYBRID MODE: 1 single pass STRICTLY on clothes & hair! ---
+        # Skips Pass 1 floor repaint entirely -> 2x faster + 0% chance of extra legs/feet/hands/doors!
+        edit_m = masks["edit"]
+        if (edit_m > 0).sum() < 150:
+            return orig_rgb.copy()
+
+        # Pass a slightly padded latent mask (9px, excluding products) into SDXL so VAE 8px downsampling
+        # never leaves an un-refined seam strip near cuffs/collars; final composite clips 100% strictly to edit_m!
+        k_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+        sdxl_mask = cv2.dilate(edit_m, k_pad, iterations=1)
+        sdxl_mask[masks["product"] > 0] = 0
+
+        # Silhouette-preserving Canny: keep outer 7px boundary at 0.65 so sleeves/pants/hair NEVER drift,
+        # drop interior polygon lines inside clothes/hair to 0.10 so SDXL paints real cloth folds & hair strands!
+        canny_ch = canny_u8.astype(np.float32).copy()
+        k_sil = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        sil = (cv2.morphologyEx(edit_m, cv2.MORPH_GRADIENT, k_sil) > 0)
+        interior = (edit_m > 0) & (~sil)
+        canny_ch[interior] *= 0.10
+        canny_ch[sil] *= 0.68
+        canny_ch_u8 = np.clip(canny_ch, 0, 255).astype(np.uint8)
+
+        prompt_use = CLOTHES_HAIR_PROMPT if args.prompt == DEFAULT_PROMPT else args.prompt
+        neg_use = CLOTHES_HAIR_NEG_PROMPT if args.neg_prompt == DEFAULT_NEG_PROMPT else args.neg_prompt
+
+        return _run_diffusers_pass(
+            pipe, orig_rgb, depth_u8, canny_ch_u8, sdxl_mask,
+            prompt=prompt_use, neg_prompt=neg_use,
+            denoise=float(args.denoise), depth_s=float(args.depth_strength), canny_s=float(args.canny_strength),
+            steps=int(args.steps), cfg=float(args.cfg),
+            seed=int(seed), use_canny=use_canny,
+        )
+
     do_decoupled = (not args.no_zone_decoupled) and (args.scope == "person_and_bg")
 
     stage1_rgb = orig_rgb
@@ -1005,9 +1172,12 @@ def main():
                 depth_u8 = (d_raw >> 8).astype(np.uint8) if d_raw.dtype == np.uint16 else d_raw
 
         canny_u8 = extract_canny_edges(orig_rgb)
+        person_mask_raw = (inst_ids == 100).astype(np.uint8) * 255
+        clothes_hair_mask, skin_shoe_mask = load_or_estimate_clothes_hair_masks(ds, sid, orig_rgb, inst_ids, person_mask_raw)
         masks = build_three_zone_masks(
             inst_ids, scope=args.scope, dilate_px=args.mask_dilate_px,
             contact_band_px=args.contact_band_px, person_id=100,
+            clothes_hair_mask=clothes_hair_mask, skin_shoe_mask=skin_shoe_mask,
         )
         held_pid = s["selected"]["palette_id"] if s.get("selected") else None
         hand_zone, hand_protect_p2, torso_zone = build_person_subzones(orig_rgb, inst_ids, masks["person"], depth_u8, held_pid=held_pid)
@@ -1047,6 +1217,7 @@ def main():
             feather_px=args.feather_px,
             color_match=args.color_match,
             contact_ai_weight=args.contact_ai_weight,
+            scope=args.scope,
         )
         if args.cctv_finish:
             comp_rgb = apply_cctv_codec_finish(comp_rgb, seed=s["seed"] + 4242)

@@ -95,6 +95,10 @@ INVERT_CAM_PROB = float(ARGS.get("invert_cam_prob", 1.0))  # 100% shelf-top/cust
 CAM_JITTER_DEG = float(ARGS.get("cam_jitter_deg", 2.5))
 CAM_JITTER_M = float(ARGS.get("cam_jitter_m", 0.015))
 STORE_BG_ID = 200  # Encoded in _raw_masks for pixel-exact exterior store background AI zone (zeroed in final instance masks)
+PERSON_SKIN_ID = 100     # Bare skin (hands, arms, face) + wrist accessories -> 100% locked!
+PERSON_SHOE_ID = 101     # Shoes/footwear -> 100% locked!
+PERSON_CLOTHES_ID = 102  # Clothing (tops, jackets, sweaters, trousers) -> selective AI texture zone!
+PERSON_HAIR_ID = 103     # Hair -> selective AI texture zone!
 RENDER_AMODAL = bool(ARGS.get("amodal_mask", True))
 EXPORT_DEPTH = bool(ARGS.get("export_depth", True))
 DEPTH_RANGE_M = ARGS.get("depth_range_m", [0.25, 3.0])  # ControlNet inverse depth: 0.25m->white, 3.0m->black
@@ -201,14 +205,23 @@ if POSE_BANK_PATH and os.path.exists(POSE_BANK_PATH):
 RIG_BASE_LOC = rig.location.copy()
 RIG_BASE_ROT = rig.rotation_euler.copy()
 
-# Workbench object-ID colors (products=1..75, person=100, opaque cabinet/shelf/store occluders=0)
+# Workbench object-ID colors (products=1..75, person sub-parts: 100=skin/acc, 101=shoes, 102=clothes, 103=hair)
 for o in bpy.data.objects:
     if o.type == "MESH":
         o.color = (0.0, 0.0, 0.0, 1.0)
 for o in products:
     o.color = (prod_id[o.name] / 255.0, 0.0, 0.0, 1.0)
 for pm_obj in person_meshes:
-    pm_obj.color = (PERSON_ID / 255.0, 0.0, 0.0, 1.0)
+    lname = pm_obj.name.lower()
+    if pm_obj == bm or any(k in lname for k in ("eye", "acc_", "phone", "teeth", "tongue")):
+        pid_sub = PERSON_SKIN_ID
+    elif any(k in lname for k in ("shoe", "sneaker", "boot", "sandal", "heel", "loafer", "sock")):
+        pid_sub = PERSON_SHOE_ID
+    elif any(k in lname for k in ("hair", "ponytail", "short0", "long0", "bob", "braid", "bun", "curls")):
+        pid_sub = PERSON_HAIR_ID
+    else:
+        pid_sub = PERSON_CLOTHES_ID
+    pm_obj.color = (pid_sub / 255.0, 0.0, 0.0, 1.0)
 
 # Snapshot scene baselines (products, lights, camera, world, visibility)
 base_mats = {o.name: o.matrix_world.copy() for o in products}

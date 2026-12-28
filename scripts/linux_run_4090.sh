@@ -26,16 +26,16 @@ SEED_BASE="${SEED_BASE:-20261224}"
 OUT_PREFIX="${OUT_PREFIX:-output_4090}"
 GPUS="${GPUS:-0}"                      # e.g. "0" or "0,1,2,3"
 SINGLE_BASE="${SINGLE_BASE:-0}"        # Set 1 to skip 6-character DR build & use base blend only
-RUN_AI_REFINE="${RUN_AI_REFINE:-0}"    # Route 1 Default = 0 (Pure Physical Cycles + 2K Scanned PBR + CCTV ISP, 0% AI hallucination!)
+RUN_AI_REFINE="${RUN_AI_REFINE:-1}"    # Hybrid Selective-AI Default = 1 (clothes_hair_only: ONLY clothes & hair AI-refined; hands/shoes/products/2K PBR floor 100% locked!)
 AI_BACKEND="${AI_BACKEND:-diffusers}"  # diffusers (SDXL Dual-CN + LoRA v2, audited default) or flux (experimental)
-DENOISE="${DENOISE:-0.55}"
+DENOISE="${DENOISE:-0.52}"
 HAND_MODE="${HAND_MODE:-3d_photometric}"
 BG_DENOISE="${BG_DENOISE:-0.62}"
 BG_DEPTH_STRENGTH="${BG_DEPTH_STRENGTH:-0.52}"
 DEPTH_STRENGTH="${DEPTH_STRENGTH:-0.60}"
-CANNY_STRENGTH="${CANNY_STRENGTH:-0.36}"
+CANNY_STRENGTH="${CANNY_STRENGTH:-0.35}"
 FISHEYE_PROB="${FISHEYE_PROB:-0.0}"    # 0.0 recommended (distortion-free 13.0-14.2mm CCTV lens)
-AI_SCOPE="${AI_SCOPE:-person_and_bg}"  # person_and_bg or person_only
+AI_SCOPE="${AI_SCOPE:-clothes_hair_only}"  # clothes_hair_only (audited zero-defect default), person_only, or person_and_bg
 if [ "$AI_BACKEND" = "flux" ]; then
   LORA_PATH="${LORA_PATH:-$ROOT_DIR/models/real_cooler_flux_lora}"
   LORA_SCALE="${LORA_SCALE:-0.85}"

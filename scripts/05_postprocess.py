@@ -205,10 +205,16 @@ def main():
         opaque = im[:, :, 3] > 128
         raw_ids = np.where(opaque, im[:, :, 0], 0).astype(np.uint8)
         store_bg_mask = (raw_ids == 200).astype(np.uint8) * 255
-        ids = np.where(raw_ids == 200, 0, raw_ids).astype(np.uint8)
+        # Extract pixel-exact semantic sub-masks (100=skin/acc, 101=shoes, 102=clothes, 103=hair)
+        clothes_hair_mask = ((raw_ids == 102) | (raw_ids == 103)).astype(np.uint8) * 255
+        skin_shoe_mask = ((raw_ids == 100) | (raw_ids == 101)).astype(np.uint8) * 255
+        # Merge all person sub-IDs (100..103) back to canonical PERSON_ID=100 for YOLO/COCO/Instance GT!
+        ids = np.where(raw_ids == 200, 0, np.where((raw_ids >= 100) & (raw_ids <= 103), 100, raw_ids)).astype(np.uint8)
         if do_mirror:
             ids = np.fliplr(ids)
             store_bg_mask = np.fliplr(store_bg_mask)
+            clothes_hair_mask = np.fliplr(clothes_hair_mask)
+            skin_shoe_mask = np.fliplr(skin_shoe_mask)
             rgb_path = os.path.join(OUT, s["rgb"])
             if os.path.exists(rgb_path):
                 Image.open(rgb_path).transpose(Image.FLIP_LEFT_RIGHT).save(rgb_path)
@@ -220,6 +226,8 @@ def main():
             map1, map2 = fe_maps
             ids = cv2.remap(ids, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             store_bg_mask = cv2.remap(store_bg_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            clothes_hair_mask = cv2.remap(clothes_hair_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            skin_shoe_mask = cv2.remap(skin_shoe_mask, map1, map2, interpolation=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             rgb_path = os.path.join(OUT, s["rgb"])
             if os.path.exists(rgb_path):
                 rgb_arr = np.asarray(Image.open(rgb_path).convert("RGB"))
@@ -237,6 +245,10 @@ def main():
         Image.fromarray(COLOR_LUT[ids], mode="RGB").save(os.path.join(OUT, "masks", f"color_{i:04d}.png"))
         if (store_bg_mask > 0).any():
             Image.fromarray(store_bg_mask, mode="L").save(os.path.join(OUT, "masks", f"store_bg_{i:04d}.png"))
+        if (clothes_hair_mask > 0).any():
+            Image.fromarray(clothes_hair_mask, mode="L").save(os.path.join(OUT, "masks", f"clothes_hair_{i:04d}.png"))
+        if (skin_shoe_mask > 0).any():
+            Image.fromarray(skin_shoe_mask, mode="L").save(os.path.join(OUT, "masks", f"skin_shoe_{i:04d}.png"))
 
         # Decode amodal held-only mask if available (for exact visibility ratio & amodal bbox!)
         held_amodal_area = None
