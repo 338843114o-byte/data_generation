@@ -71,14 +71,15 @@ CLOTHES_HAIR_NEG_PROMPT = (
     "bare skin, extra hands, extra fingers, extra legs, extra shoes, distorted logo, text, watermark, cartoon"
 )
 HAIR_ONLY_PROMPT = (
-    "overhead close-up photo of dark black human hair texture only, natural straight and slightly messy East Asian black hair strands "
-    "radiating from top crown hair whorl, fine individual glossy dark hair fibers, realistic indoor overhead ceiling lighting sheen, "
-    "subtle surveillance camera grain, top and back of hair only"
+    "real_cooler_cctv, candid top-down security CCTV photo, natural dark black East Asian hair seen from above, "
+    "soft natural black hair strands and subtle crown parting, dark straight hair flowing naturally, "
+    "dim overhead convenience store lighting, authentic surveillance camera grain"
 )
 HAIR_ONLY_NEG_PROMPT = (
-    "face, eyes, nose, mouth, eyebrows, forehead, bangs over face, person looking up, skin, "
-    "jacket, vest, hoodie, hood, hat, cap, beanie, sweater, shirt, collar, zipper, fabric, clothing, cloth, fleece, knit, "
-    "helmet, swim cap, rubber hair, plastic shell, smooth polygon stripes, clay, bald, cartoon, watermark"
+    "baseball cap, cap brim, visor, hat, beanie, hood, hoodie, backpack, strap, logo, patch, embroidery, text, "
+    "jacket, vest, sweater, shirt, collar, fabric, clothes, cloth, fleece, "
+    "grey hair, silver hair, white hair, bleached hair, shiny wig, fur, carpet, "
+    "face, eyes, nose, mouth, forehead, person looking up, helmet, swim cap, rubber hair, plastic, smooth polygon stripes, cartoon, watermark"
 )
 
 BG_SCENE_PROMPTS = [
@@ -122,9 +123,9 @@ def parse_args():
     ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="Positive Sim2Real prompt (<70 tokens)")
     ap.add_argument("--neg-prompt", default=DEFAULT_NEG_PROMPT, help="Negative prompt")
     ap.add_argument("--denoise", type=float, default=0.52, help="AI realism denoise for clothes (recommended 0.50-0.55)")
-    ap.add_argument("--hair-denoise", type=float, default=0.56, help="Dedicated high-res hair pass denoise (recommended 0.54-0.58)")
-    ap.add_argument("--hair-depth-strength", type=float, default=0.54, help="Dedicated hair pass Depth ControlNet strength")
-    ap.add_argument("--hair-canny-strength", type=float, default=0.20, help="Dedicated hair pass outer-contour Canny strength")
+    ap.add_argument("--hair-denoise", type=float, default=0.56, help="Full-frame CCTV hair pass denoise (recommended 0.54-0.58)")
+    ap.add_argument("--hair-depth-strength", type=float, default=0.56, help="Full-frame CCTV hair pass Depth ControlNet strength")
+    ap.add_argument("--hair-canny-strength", type=float, default=0.25, help="Full-frame CCTV hair pass outer-contour Canny strength")
     ap.add_argument(
         "--hand-mode",
         default="3d_photometric",
@@ -831,17 +832,9 @@ def _ensure_diffusers_pipe(args):
         if args.lora_path:
             if not os.path.exists(args.lora_path):
                 print(f"[WARN] LoRA path not found locally ({args.lora_path}); attempting HuggingFace load...")
-            try:
-                pipe.load_lora_weights(args.lora_path, adapter_name="cooler")
-                if args.scope == "clothes_hair_only" and hasattr(pipe, "set_adapters"):
-                    pipe.set_adapters(["cooler"], adapter_weights=[float(args.lora_scale)])
-                    pipe._dynamic_lora_adapter = "cooler"
-                elif hasattr(pipe, "fuse_lora"):
-                    pipe.fuse_lora(lora_scale=float(args.lora_scale))
-            except Exception:
-                pipe.load_lora_weights(args.lora_path)
-                if hasattr(pipe, "fuse_lora"):
-                    pipe.fuse_lora(lora_scale=float(args.lora_scale))
+            pipe.load_lora_weights(args.lora_path)
+            if hasattr(pipe, "fuse_lora"):
+                pipe.fuse_lora(lora_scale=float(args.lora_scale))
             print(f"[Sim2Real] Loaded Real-Cooler LoRA: {args.lora_path} (scale={args.lora_scale})")
         if torch.cuda.is_available():
             pipe.to("cuda")
@@ -918,8 +911,6 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
 
         # --- PASS A: Clothes ONLY (pure garment prompt, excludes hair/skin/shoes/products/floor) ---
         if (cl_m > 0).sum() >= 150:
-            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
-                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[float(args.lora_scale)])
             k_pad = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
             sdxl_cl_mask = cv2.dilate(cl_m, k_pad, iterations=1)
             sdxl_cl_mask[masks["product"] > 0] = 0
@@ -947,70 +938,58 @@ def refine_diffusers(orig_rgb, depth_u8, canny_u8, masks, args, seed, store_bg_m
             cl_sel = (cl_m > 0)[:, :, None]
             out_rgb = np.where(cl_sel, cl_gen, out_rgb)
 
-        # --- PASS B: Dedicated High-Res 1024x1024 Local-Crop Hair Pass (triggered ONLY when hair is visible!) ---
+        # --- PASS B: Full-Frame Native-CCTV Hair Pass (triggered ONLY when hair is visible!) ---
+        # Runs at the EXACT SAME full-frame 1280x720 CCTV scale & full Real-Cooler LoRA v2 weight as Pass A
+        # so hair texture scale, grain, dark East Asian color, and overhead lighting match 100% natively!
+        # Separating hair_mask + hair-only prompt prevents SDXL from ever mistaking draped dark hair for a vest/jacket.
         if (hr_m > 0).sum() >= 600:
-            # Lower cooler LoRA weight on hair pass so Juggernaut-XL renders ultra-fine hair strands (zero hoodie/cap bias!)
-            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
-                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[min(0.22, float(args.lora_scale) * 0.25)])
-            ys, xs = np.where(hr_m > 0)
-            x0, x1 = int(xs.min()), int(xs.max())
-            y0, y1 = int(ys.min()), int(ys.max())
-            bw, bh = max(1, x1 - x0 + 1), max(1, y1 - y0 + 1)
-            cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
-            # Tight square 1.45x crop (clamped [320, 768]) so hair ALWAYS fills 45-70% of 1024px input (even edge-clipped strips!)
-            side = max(320, min(768, min(H, W), int(round(max(bw, bh) * 1.45))))
-            cx0 = max(0, min(W - side, cx - side // 2))
-            cy0 = max(0, min(H - side, cy - side // 2))
-            cx1, cy1 = cx0 + side, cy0 + side
+            hr_bool = hr_m > 0
+            hr_init_rgb = out_rgb.copy()
+            # Only apply a very subtle shadow floor lift (+6..+10) if 3D hair is crushed pitch-black (luma < 36)
+            # — NEVER wash out dark black hair into grey/silver!
+            mean_luma = float(hr_init_rgb[hr_bool].mean()) if hr_bool.any() else 50.0
+            if mean_luma < 36.0:
+                add_l = min(10.0, 38.0 - mean_luma)
+                lifted = np.clip(hr_init_rgb.astype(np.float32) + add_l, 0, 255).astype(np.uint8)
+                hr_init_rgb = np.where(hr_bool[:, :, None], lifted, hr_init_rgb)
 
-            crop_rgb = out_rgb[cy0:cy1, cx0:cx1].copy()
-            crop_hr = hr_m[cy0:cy1, cx0:cx1].copy()
-            crop_prod = masks["product"][cy0:cy1, cx0:cx1]
-            crop_depth = depth_u8[cy0:cy1, cx0:cx1].copy() if depth_u8 is not None else None
+            # Smooth faceted 3D hair-card ridges inside depth map while keeping exact head/shoulder context
+            depth_hr = depth_u8.copy() if depth_u8 is not None else None
+            if depth_hr is not None:
+                d_smooth = cv2.GaussianBlur(depth_hr, (21, 21), 6.0)
+                depth_hr = np.where(hr_bool, d_smooth, depth_hr)
 
-            # Adaptive dark-hair lift: if 3D hair is crushed dark (e.g. luma=29), lift toward ~60 before SDXL
-            # so UNet/VAE has rich dynamic range to synthesize crisp hair strands & natural overhead sheen!
-            hr_bool = crop_hr > 0
-            mean_luma = float(crop_rgb[hr_bool].mean()) if hr_bool.any() else 60.0
-            if mean_luma < 56.0:
-                gain = min(2.0, 62.0 / max(mean_luma, 16.0))
-                lifted = np.clip((crop_rgb.astype(np.float32) / 255.0) ** 0.78 * 255.0 * (0.62 + 0.38 * gain), 0, 255).astype(np.uint8)
-                crop_rgb = np.where(hr_bool[:, :, None], lifted, crop_rgb)
+            # Zero interior Canny inside hair & soften hairline contour so 3D hairline never forces a hard cap brim!
+            canny_hr = extract_canny_edges(hr_init_rgb).astype(np.float32)
+            k_sil_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            sil_h = (cv2.morphologyEx(hr_m, cv2.MORPH_GRADIENT, k_sil_h) > 0)
+            canny_hr[hr_bool & (~sil_h)] = 0.0
+            canny_hr[sil_h] *= 0.25
+            canny_hr_u8 = np.clip(canny_hr, 0, 255).astype(np.uint8)
 
-            # Smooth faceted 3D hair-card ridges inside depth map so SDXL renders organic hair crown dome!
-            if crop_depth is not None:
-                d_smooth = cv2.GaussianBlur(crop_depth, (25, 25), 7.0)
-                crop_depth = np.where(hr_bool, d_smooth, crop_depth)
+            # Edge-clipped small dark hair strip (e.g. bottom edge hairline): give SDXL slightly more freedom
+            # while keeping full-frame 1280x720 CCTV scale & full LoRA 0.84 so it renders natural black hair, not a cap!
+            ys_h, _ = np.where(hr_bool)
+            bh_h = int(ys_h.max() - ys_h.min() + 1) if len(ys_h) else H
+            is_edge_strip = (len(ys_h) > 0) and (int(ys_h.max()) >= H - 4) and (bh_h < int(0.28 * H))
+            hr_den = min(0.68, float(args.hair_denoise) + (0.08 if is_edge_strip else 0.0))
+            hr_dep = max(0.38, float(args.hair_depth_strength) - (0.14 if is_edge_strip else 0.0))
+            hr_can = float(args.hair_canny_strength) * (0.5 if is_edge_strip else 1.0)
 
-            # Zero interior Canny inside hair (erases MPFB2 horizontal polygon stripes!), keep ONLY 5px outer silhouette!
-            crop_canny = extract_canny_edges(crop_rgb).astype(np.float32)
-            k_sil_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-            sil_h = (cv2.morphologyEx(crop_hr, cv2.MORPH_GRADIENT, k_sil_h) > 0)
-            crop_canny[hr_bool & (~sil_h)] = 0.0
-            crop_canny[sil_h] *= 0.55
-            crop_canny_u8 = np.clip(crop_canny, 0, 255).astype(np.uint8)
+            k_pad_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+            sdxl_hr_mask = cv2.dilate(hr_m, k_pad_h, iterations=1)
+            sdxl_hr_mask[masks["product"] > 0] = 0
 
-            # Slightly padded latent mask (excluding products) so VAE 8px quantization never leaves an unrefined border
-            k_pad_h = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-            sdxl_hr_mask = cv2.dilate(crop_hr, k_pad_h, iterations=1)
-            sdxl_hr_mask[crop_prod > 0] = 0
-
-            hr_gen_crop = _run_diffusers_pass(
-                pipe, crop_rgb, crop_depth, crop_canny_u8, sdxl_hr_mask,
+            hr_gen = _run_diffusers_pass(
+                pipe, hr_init_rgb, depth_hr, canny_hr_u8, sdxl_hr_mask,
                 prompt=HAIR_ONLY_PROMPT, neg_prompt=HAIR_ONLY_NEG_PROMPT,
-                denoise=float(args.hair_denoise),
-                depth_s=float(args.hair_depth_strength),
-                canny_s=float(args.hair_canny_strength),
-                steps=int(args.steps), cfg=float(args.cfg) + 1.0,
+                denoise=hr_den,
+                depth_s=hr_dep,
+                canny_s=hr_can,
+                steps=int(args.steps), cfg=float(args.cfg) + (0.5 if is_edge_strip else 0.0),
                 seed=int(seed) + 31337, use_canny=use_canny,
-                target_max_w=1024, force_min_w=1024,
             )
-            # Place hair generation strictly inside hair_mask!
-            patch = out_rgb[cy0:cy1, cx0:cx1]
-            out_rgb[cy0:cy1, cx0:cx1] = np.where(hr_bool[:, :, None], hr_gen_crop, patch)
-            # Restore full cooler LoRA weight for next frame
-            if getattr(pipe, "_dynamic_lora_adapter", None) and hasattr(pipe, "set_adapters"):
-                pipe.set_adapters([pipe._dynamic_lora_adapter], adapter_weights=[float(args.lora_scale)])
+            out_rgb = np.where(hr_bool[:, :, None], hr_gen, out_rgb)
 
         return out_rgb
 
