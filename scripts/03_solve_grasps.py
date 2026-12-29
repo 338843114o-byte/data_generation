@@ -47,24 +47,24 @@ OUTER_ITERS = int(ARGS.get("iters", 4))
 
 # Default multi-mode plan for every SKU (rich real-CCTV grasp taxonomy distilled from 1,323 real clips!)
 SKU_MODES_DEFAULT = {
-    "水溶C100": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "可口可乐": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "水溶C100": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_precision_3finger", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "可口可乐": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_precision_3finger", "bottle_horiz_mid", "bottle_underhand_cradle"],
     "中沃体质能量": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "外星人电解质": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "百岁山": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "cyl_precision_3finger", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "茶π": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_top_cap_claw", "bottle_neck_hang", "bottle_horiz_mid", "bottle_underhand_cradle"],
-    "东鹏特饮": ["cyl_precision_3finger", "can_upper_body_grab", "cyl_side_wrap"],
-    "银鹭八宝粥": ["cyl_side_wrap", "can_upper_body_grab", "cyl_precision_3finger"],
-    "CoCo罐": ["cyl_side_wrap", "can_upper_body_grab", "cyl_precision_3finger"],
+    "外星人电解质": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "百岁山": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "cyl_precision_3finger", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "茶π": ["cyl_side_wrap", "bottle_upper_shoulder_pull", "bottle_horiz_mid", "bottle_underhand_cradle"],
+    "东鹏特饮": ["cyl_precision_3finger", "cyl_side_wrap"],
+    "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger"],
+    "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger"],
     "冰红茶": ["large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle"],
-    "王老吉": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
-    "酸酸乳原味": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
-    "酸酸乳草莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
-    "酸酸乳蓝莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
+    "王老吉": ["box_side_wrap", "box_diagonal_carry"],
+    "酸酸乳原味": ["box_side_wrap", "box_diagonal_carry"],
+    "酸酸乳草莓": ["box_side_wrap", "box_diagonal_carry"],
+    "酸酸乳蓝莓": ["box_side_wrap", "box_diagonal_carry"],
     "奥利奥原味": ["long_box_wrap", "box_diagonal_carry"],
     "奥利奥草莓": ["long_box_wrap", "box_diagonal_carry"],
-    "康师傅桶面": ["bucket_full_body_hug", "bucket_wide_lid_claw"],
-    "魔法士": ["pouch_thumb_face_grab", "pouch_corner_pinch", "pouch_flat_pinch", "pouch_side_hold"],
+    "康师傅桶面": ["bucket_full_body_hug"],
+    "魔法士": ["pouch_thumb_face_grab", "pouch_side_hold"],
 }
 
 # Allow running a targeted showcase subset via SIM5_ARGS={"plan": {"水溶C100": [...], ...}}

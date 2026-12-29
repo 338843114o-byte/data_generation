@@ -1039,79 +1039,75 @@ def _sku_packaging_group(sku):
     return "bottle"
 
 
-# Physically liftable, size-matched, high-force-closure pairing between solved grasp modes & CCTV orientations!
-# Strictly EXCLUDES un-liftable flat-palm waiter-tray modes (bucket_underhand_cup / can_underhand_cup / pouch_underhand_cradle / box_underhand_cradle).
-#   overhand  : 手在上/手背朝上 (pose/#00,#01,#05,#07,#13,#20,#23,#27)
-#   side_hold : 手在侧/大拇指朝上 (pose/#02,#04,#06,#10,#12,#22,#24,#25,#26)
-#   underhand : 手在斜下紧握/物品在上 (oblique 45-55 deg power-wrap with visible thumb+fingers clamping! pose/#08,#11,#14,#15,#17,#21,#28)
+# Everyday human common-sense grasp taxonomy (matched 1:1 to pose/ real CCTV customers):
+# Strictly EXCLUDES unnatural top-lid/top-cap/claw-machine grips (no grabbing the top of milk cartons, cans, noodle lids, or tiny bottle caps!).
+#   overhand  : 手在上包握瓶身/盒身中段 (ONLY for mid-body wraps of bottles & long Oreo boxes! pose/#00,#07,#27)
+#   side_hold : 手在侧面环握罐壁/盒壁/瓶身/瓶肩 (thumb UP, lid/cap cleanly exposed! pose/#02,#04,#06,#10,#12,#22,#24,#26)
+#   underhand : 手在斜下托握/环抱侧壁 (palm oblique up-inward supporting item weight! pose/#08,#11,#14,#15,#17,#21,#28)
 MODE_VALID_ORIENTS = {
     # True opposing-clamp oblique underhand & side-hold modes
     "bottle_underhand_cradle":   ["underhand"],
-    "bottle_upper_shoulder_pull": ["overhand", "side_hold", "underhand"],
+    "bottle_upper_shoulder_pull": ["side_hold"],             # Heavy/std bottle upper-shoulder hang: ONLY side_hold so bottle hangs down under gravity!
+    "large_bottle_shoulder":     ["side_hold"],              # 1L jug shoulder wrap: ONLY side_hold!
     "pouch_thumb_face_grab":     ["side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
-    # Wide-span cup noodle holds (overhand/underhand full body hug + wide 14cm lid claw; removes awkward wrist-glued side_hold!)
-    "bucket_full_body_hug":      ["overhand", "underhand"],
-    "bucket_wide_lid_claw":      ["overhand"],
-    # Overhand & top-cap modes (strictly overhand so cap stays UP under gravity — zero upside-down bottle balancing!)
-    "cyl_top_cap_claw":          ["overhand"],
-    "bottle_neck_hang":          ["overhand"],
-    "can_upper_body_grab":       ["overhand", "side_hold"],
-    "pouch_corner_pinch":        ["overhand", "side_hold"],
-    "pouch_flat_pinch":          ["overhand"],
-    "box_diagonal_carry":        ["overhand", "side_hold", "underhand"],
-    "box_end_pinch":             ["overhand"],
-    # True opposing cylindrical & box power-wraps (firm thumb+4-finger clamp across orientations!)
+    # Cup noodle: ONLY side-wall / oblique-underhand hug (lid stays upright & untouched, like pose/1000153993!)
+    "bucket_full_body_hug":      ["side_hold", "underhand"],
+    # Milk cartons / Tea boxes / Oreo boxes: side-wall wrap & diagonal carry (overhand restricted to long Oreo boxes only!)
+    "box_diagonal_carry":        ["side_hold", "underhand"],
+    "box_side_wrap":             ["side_hold", "underhand"],
+    "long_box_wrap":             ["overhand", "side_hold", "underhand"],
+    # Cylindrical body wraps (cans & bottles): cans strictly side_hold/underhand; 500ml bottles also allow mid-body overhand (pose/1000153928!)
     "cyl_side_wrap":             ["overhand", "side_hold", "underhand"],
-    "cyl_precision_3finger":     ["overhand", "side_hold", "underhand"],
+    "cyl_precision_3finger":     ["side_hold", "underhand"],
     "bottle_horiz_mid":          ["overhand", "underhand"],
-    "large_bottle_shoulder":     ["overhand", "side_hold"],
-    "box_side_wrap":             ["overhand", "side_hold", "underhand"],
-    "long_box_wrap":             ["overhand", "underhand"],
 }
 
-DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "bottle_upper_shoulder_pull", "pouch_thumb_face_grab", "box_diagonal_carry", "bucket_full_body_hug"}
+DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "pouch_thumb_face_grab", "box_diagonal_carry", "bucket_full_body_hug"}
 
 
 def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
-    """Balanced real-CCTV sampling across Overhand (~40%), Side-Hold (~30%), and Oblique-Underhand (~30%),
-    with strict size-matched SKU rules (small cans never swallowed in fist; heavy 1L jugs & 136mm buckets gripped solidly)."""
+    """Common-sense human grasp sampler matched to real CCTV customers (pose/):
+      - Milk/tea cartons (王老吉/酸酸乳): strictly side_hold/underhand gripping side walls (NEVER grabbing top lid!)
+      - Cans & porridge tins (东鹏/CoCo/银鹭八宝粥): strictly side_hold/underhand wrapping cylinder wall (pull-tab/lid exposed!)
+      - Cup noodles (康师傅桶面): strictly side_hold/underhand hugging curved cup wall (paper lid untouched!)
+      - Bottles (500ml/1L): mid-body wrap (overhand/side_hold/underhand) or side_hold shoulder hang (NEVER tiny cap claw!)
+    """
     if "modes" not in sku_entry:
-        return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "overhand", sku_entry["instances"]
+        return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "side_hold", sku_entry["instances"]
 
+    pkg = _sku_packaging_group(sku)
     all_modes = [m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS]
-    # Enforce physical SKU-size grasp compatibility
+    # Enforce physical SKU-size & common-sense grasp compatibility
     if sku in ("奥利奥原味", "奥利奥草莓"):
-        all_modes = [m for m in all_modes if m != "box_end_pinch"] or all_modes
-    elif sku == "东鹏特饮":
-        # Small 61x87.5mm gold can: ban tall-bottle neck/cap wraps that swallow the entire can behind the fist!
-        all_modes = [m for m in all_modes if m in ("cyl_precision_3finger", "can_upper_body_grab", "cyl_side_wrap")] or all_modes
+        all_modes = [m for m in all_modes if m in ("long_box_wrap", "box_diagonal_carry")] or all_modes
+    elif pkg == "can":
+        # ALL cans (东鹏特饮, CoCo罐, 银鹭八宝粥): ONLY side-wall cylinder grips (never top-lid claw!)
+        all_modes = [m for m in all_modes if m in ("cyl_side_wrap", "cyl_precision_3finger")] or all_modes
     elif sku == "冰红茶":
-        # Heavy 1L rectangular jug (110x84x229mm): ban flat horizontal center pinch!
-        all_modes = [m for m in all_modes if m != "bottle_horiz_mid"] or all_modes
-    elif sku == "中沃体质能量":
-        # Thick 80mm energy bottle: ban narrow cap/neck hang!
-        all_modes = [m for m in all_modes if m not in ("cyl_top_cap_claw", "bottle_neck_hang")] or all_modes
+        # Heavy 1L rectangular jug (110x84x229mm): shoulder hang (side_hold) or center-of-mass cradle (underhand)
+        all_modes = [m for m in all_modes if m in ("large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle")] or all_modes
+    elif pkg == "box":
+        # Small 250ml milk/tea cartons (王老吉, 酸酸乳*): ONLY side-wall grips (never top end pinch!)
+        all_modes = [m for m in all_modes if m in ("box_side_wrap", "box_diagonal_carry")] or all_modes
+    elif pkg == "bucket":
+        all_modes = [m for m in all_modes if m == "bucket_full_body_hug"] or all_modes
+    elif pkg == "pouch":
+        all_modes = [m for m in all_modes if m in ("pouch_thumb_face_grab", "pouch_side_hold")] or all_modes
 
     # Map each orientation to its compatible available modes for this SKU
-    sku_mass = _sku_mass_kg(sku)
     orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
     for m in all_modes:
         for ori in MODE_VALID_ORIENTS[m]:
-            # Small 61x87.5mm gold can: ban ALL overhand grips (back of hand covers 90%+ of tiny can from top CCTV!);
-            # keep visible side_hold & underhand where pull-tab can & label stay clearly visible & proportionate!
-            if sku == "东鹏特饮" and ori == "overhand":
+            # Cans & small milk/tea cartons: NEVER overhand top-grab! Always natural side_hold or underhand!
+            if pkg == "can" and ori == "overhand":
                 continue
-            # Heavy liquid bottles (>=0.45kg): upper-shoulder grip in flat overhand cantilevers bottle horizontally
-            # against gravity (rgb_0010 bug!); keep upper-shoulder in gravity-consistent side_hold / underhand!
-            if sku_mass >= 0.45 and m in ("bottle_upper_shoulder_pull", "large_bottle_shoulder") and ori == "overhand":
-                continue
-            # Heaviest 1L jug (>=0.90kg): upper-shoulder in underhand also creates >0.8Nm lever torque -> use bottle_underhand_cradle!
-            if sku_mass >= 0.90 and m == "bottle_upper_shoulder_pull" and ori == "underhand":
+            if sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓") and ori == "overhand":
                 continue
             orient_to_modes[ori].append(m)
 
-    orient_weights = {"overhand": 0.40, "side_hold": 0.30, "underhand": 0.30}
+    # Natural everyday human orientation distribution (side_hold is the #1 real-world grasp in pose/!)
+    orient_weights = {"overhand": 0.25, "side_hold": 0.48, "underhand": 0.27}
     avail_orients = [o for o in ("overhand", "side_hold", "underhand") if orient_to_modes[o]]
     if forced_orient in avail_orients:
         hand_orient = forced_orient
@@ -1122,10 +1118,11 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
     if hand_orient == "underhand":
         ws = [1.8 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
         mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
-    elif sku == "康师傅桶面" and hand_orient == "overhand" and "bucket_full_body_hug" in cand_modes and "bucket_wide_lid_claw" in cand_modes:
-        mode_name = rng.choices(["bucket_full_body_hug", "bucket_wide_lid_claw"], weights=[0.55, 0.45], k=1)[0]
     elif sku == "东鹏特饮" and "cyl_precision_3finger" in cand_modes:
-        ws = [2.2 if m == "cyl_precision_3finger" else 1.0 for m in cand_modes]
+        ws = [1.8 if m == "cyl_precision_3finger" else 1.0 for m in cand_modes]
+        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
+    elif sku in ("银鹭八宝粥", "CoCo罐") and "cyl_side_wrap" in cand_modes:
+        ws = [2.4 if m == "cyl_side_wrap" else 1.0 for m in cand_modes]
         mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
     else:
         mode_name = rng.choice(cand_modes)
@@ -1731,7 +1728,7 @@ def main():
                 SR.ground_rig_shoes_to_floor(rig, bpy.data.objects["Store_Floor_Proxy"].location.z)
             wt = Vector((0.24, -0.58, 1.06))
             roll_d = ext_d = uln_d = 0.0
-            fb_ori = "overhand" if "overhand" in MODE_VALID_ORIENTS.get(mode_name, ["overhand"]) else hand_orient
+            fb_ori = "side_hold" if "side_hold" in MODE_VALID_ORIENTS.get(mode_name, ["side_hold"]) else hand_orient
             if IK_TRAJ_ENABLED:
                 w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R", hand_orient=fb_ori, load_mass_kg=sku_mass_kg)
             M_wrist_final = C.wrist_world_matrix(rig, side="R").copy()
