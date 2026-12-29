@@ -30,6 +30,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import mpfb_common as C
+import grasp_contact as GC
 import scene_realism as SR
 
 ARGS = json.loads(os.environ.get("SYNTH_ARGS", "{}"))
@@ -56,7 +57,7 @@ PHONE_PROB = float(ARGS.get("phone_prob", 0.0))  # Disabled by default (opt-in v
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
-PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Disabled: Shrinkwrap crushes dorsal nails/fingertips; solved DQ grips already sit flush at +0.22mm!
+PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Keep the nail and fingertip mesh clear of Shrinkwrap by default.
 MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.20 if ENGINE == "CYCLES" else 0.0))
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
@@ -127,6 +128,7 @@ bm = C.get_basemesh()
 for _m in bm.modifiers:
     if _m.type == "SUBSURF":
         _m.render_levels = SUBSURF_RENDER
+        _m.levels = min(1, SUBSURF_RENDER)
 person_meshes = C.person_objects()
 products = C.product_objects()
 assert len(products) == 75, f"Expected 75 cabinet products, got {len(products)}"
@@ -435,9 +437,16 @@ def check_held_pose_clear(obj, cam, clearance_m=0.010, frustum_margin=0.02, max_
     if not CLEAR_CHECK_ENABLED:
         return True, "disabled"
     corners, sample_pts = _bbox_sample_points_world(obj)
+    if cam is not None:
+        # Reject cropped candidates before building a high-poly product BVH.
+        for pt in corners:
+            co = world_to_camera_view(sc, cam, pt)
+            if co.z <= 0.15 or co.x < frustum_margin or co.x > 1.0 - frustum_margin or co.y < frustum_margin or co.y > 1.0 - frustum_margin:
+                return False, "frustum"
+
     obj_bvh = _build_world_bvh(obj)
 
-    # 1) Exact 3D collision & near-clearance check against all cabinet structures (incl. glass doors)
+    # Exact 3D collision & near-clearance check against all cabinet structures (incl. glass doors)
     for nm, bvh in CABINET_COLLISION_BVHS:
         if obj_bvh is not None and obj_bvh.overlap(bvh):
             return False, f"clip:{nm}"
@@ -447,13 +456,7 @@ def check_held_pose_clear(obj, cam, clearance_m=0.010, frustum_margin=0.02, max_
                 return False, f"near:{nm}"
 
     if cam is not None:
-        # 2) Camera frustum margin check (never clipped by image border)
-        for pt in corners:
-            co = world_to_camera_view(sc, cam, pt)
-            if co.z <= 0.15 or co.x < frustum_margin or co.x > 1.0 - frustum_margin or co.y < frustum_margin or co.y > 1.0 - frustum_margin:
-                return False, "frustum"
-
-        # 3) Camera line-of-sight visibility guard (allows minor <=22% shelf-wire edge overlap on shelf reach-ins!)
+        # Camera line-of-sight visibility guard (allows minor <=22% shelf-wire edge overlap on shelf reach-ins!)
         cam_pos = cam.matrix_world.translation
         occ_cnt = 0
         max_occ = max(0, int(round(len(sample_pts) * max_occ_frac)))
@@ -1070,7 +1073,7 @@ MODE_VALID_ORIENTS = {
 DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "pouch_thumb_face_grab", "box_diagonal_carry", "bucket_full_body_hug"}
 
 
-def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
+def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None, retry=False):
     """Real-CCTV data-driven grasp sampler calibrated to pose/ & train_split15/ customer statistics."""
     if "modes" not in sku_entry:
         return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "side_hold", sku_entry["instances"]
@@ -1078,12 +1081,21 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
     pkg = _sku_packaging_group(sku)
     avail = set(m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS)
 
+    if retry:
+        verified = {m for m in avail if sku_entry["modes"][m].get("dq_audit", {}).get("reason") == "ok"}
+        if forced_orient:
+            verified = {m for m in verified if forced_orient in MODE_VALID_ORIENTS[m]}
+        if verified:
+            avail = verified
+    if not avail:
+        raise ValueError(f"No supported grasp mode for {sku}")
+
     def _pick_weighted(pairs):
         valid = [(m, o, w) for (m, o, w) in pairs if m in avail and (forced_orient is None or o == forced_orient)]
         if not valid:
             valid = [(m, o, w) for (m, o, w) in pairs if m in avail]
         if not valid:
-            m0 = next(iter(avail))
+            m0 = sorted(avail)[0]
             return m0, MODE_VALID_ORIENTS[m0][0]
         ms = [(m, o) for (m, o, _) in valid]
         ws = [w for (_, _, w) in valid]
@@ -1318,7 +1330,42 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
     return target, rng.uniform(-15.0, 10.0), rng.uniform(-10.0, 10.0), rng.uniform(-6.0, 6.0)
 
 
-def try_apply_two_handed_assist(rig, obj, primary_side, rng):
+def realign_stance(rig, side, sku, stance, rng):
+    """Align the reaching shoulder with the open bay, then clear the lens."""
+    yaw = rng.uniform(12, 32) if side == "R" else rng.uniform(-30, -8)
+    rig.rotation_euler.z = RIG_BASE_ROT.z + math.radians(yaw)
+    bpy.context.view_layer.update()
+    shoulder = rig.matrix_world @ rig.pose.bones[f"upperarm01.{side}"].head
+    forward = rig.matrix_world.to_3x3().normalized() @ Vector((0, -1, 0))
+    # Make room for both ends of a long product in the overhead camera.
+    extent = max((max(g.get("dims_m", [0])) for g in SKUS_GRIPS[sku].get("modes", {}).values()), default=0)
+    margin = min(0.10, extent / 2)
+    wrist_x = rng.uniform(0.02 + margin, 0.40 - margin)
+    desired = Vector((wrist_x, rng.uniform(-0.74, -0.59), shoulder.z))
+    rig.location += desired - shoulder - forward * 0.38
+    bpy.context.view_layer.update()
+    if main_cam:
+        for point, radius in (("head", 0.57), ("tail", 0.59)):
+            head = rig.matrix_world @ getattr(rig.pose.bones["head"], point)
+            delta = head - main_cam.matrix_world.translation
+            distance_y = math.sqrt(max(0, radius**2 - delta.x**2 - delta.z**2))
+            rig.location.y -= max(0, delta.y + distance_y)
+            bpy.context.view_layer.update()
+    stance.update(dx_m=round(rig.location.x - RIG_BASE_LOC.x, 3),
+                  dy_m=round(rig.location.y - RIG_BASE_LOC.y, 3), dyaw_deg=round(yaw, 2))
+
+
+def validate_reach(obj, wt, actual, side, sku, mode, orientation):
+    ok, reason = check_held_pose_clear(obj, main_cam)
+    if ok:
+        ok, reason = check_hand_clear(rig, clearance_m=0.012, side=side)
+    if ok:
+        ok, reason = check_body_self_clear(rig, obj, wt, actual, side=side, sku=sku,
+                                           mode_name=mode, hand_orient=orientation)
+    return ok, reason
+
+
+def try_apply_two_handed_assist(rig, obj, primary_side, rng, primary_fit):
     """Real CCTV #12,#14,#18: Bring the secondary hand cleanly onto the opposite/lower side of the held item
     for natural two-handed support (bottles, boxes, snack pouches, cup noodles), with strict zero-clipping guards!
     Atomically reverts secondary arm bones if unreachable or colliding."""
@@ -1329,6 +1376,7 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng):
         f"lowerarm01.{other}", f"lowerarm02.{other}", f"wrist.{other}",
     ] + [f"metacarpal{m}.{other}" for m in (1, 2, 3, 4)] + [f"finger{fi}-{j}.{other}" for fi in (1, 2, 3, 4, 5) for j in (1, 2, 3)]
 
+    support = GC.ContactFit(rig, bm, obj, other, primary_fit.surface, [])
     saved_q = {}
     for bn in arm_bones:
         pb = rig.pose.bones.get(bn)
@@ -1441,7 +1489,15 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng):
                 if clip_found:
                     break
             if (not clip_found) and near_cnt >= 2:
-                return True
+                support.measure()
+                if support.gaps.min() < -GC.MAX_PENETRATION:
+                    continue
+                if not any(support.gaps[pad].min(initial=math.inf) <= GC.MAX_PAD_GAP for pad in support.pads):
+                    continue
+                if support.topology.collisions(support.points):
+                    continue
+                if not support.intersects(primary_fit) and check_body_clear_of_door(rig)[0]:
+                    return True
 
     _revert()
     return False
@@ -1461,6 +1517,8 @@ def main():
     empty_indices = set(rng.sample(range(N), min(n_empty, N)))
 
     n_pos = N - len(empty_indices)
+    if n_pos and not avail_skus:
+        raise ValueError("None of the requested SKUs has a grasp configuration")
     pos_skus = []
     while len(pos_skus) < n_pos:
         blk = list(avail_skus)
@@ -1500,7 +1558,14 @@ def main():
     samples_meta = []
     t_all = time.time()
 
-    for local_idx, sku in enumerate(schedule):
+    # Keep the sample index, SKU and handedness on retry. Resample the entire
+    # stance and grasp instead of emitting an unchecked fixed right-hand pose.
+    retries = []
+    while len(samples_meta) < N:
+        local_idx = len(samples_meta)
+        sku = schedule[local_idx]
+        if len(retries) >= 16:
+            raise RuntimeError(f"Unable to place {sku} at index {local_idx}: {retries}")
         idx = START_IDX + local_idx
         t0 = time.time()
         is_empty = (sku is None)
@@ -1510,7 +1575,10 @@ def main():
         refresh_dynamic_door_bvhs()
 
         # Stratified grasping hand aligned naturally with spatial zone (no cross-body far-right left-hand reaches!)
-        spatial_zone = zone_schedule[local_idx]
+        spatial_zone = rng.choice(zone_pool) if retries else zone_schedule[local_idx]
+        for modifier in bm.modifiers:
+            if modifier.type == "SUBSURF":
+                modifier.levels = min(1, SUBSURF_RENDER)
         grasp_side = side_schedule[local_idx]
         if forced_side not in ("L", "R"):
             if spatial_zone == "mid_doorway_right" and grasp_side == "L":
@@ -1548,9 +1616,18 @@ def main():
                     spatial_zone=spatial_zone,
                 )
                 C.apply_pose(rig, cur_base_pose)
+                if sku and len(retries) >= 2:
+                    realign_stance(rig, grasp_side, sku, stance_rec, rng)
                 if STORE_BOX_ENABLED and bpy.data.objects.get("Store_Floor_Proxy") is not None:
                     SR.ground_rig_shoes_to_floor(rig, bpy.data.objects["Store_Floor_Proxy"].location.z)
-                _body_ok, _ = check_body_clear_of_door(rig)
+                _body_ok, reason = check_body_clear_of_door(rig)
+                if not _body_ok and _st_try >= 2 and len(retries) < 2:
+                    # Move the whole stance away from the cabinet, keeping feet
+                    # grounded. The arm target is sampled from the new shoulder.
+                    rig.location.y -= rng.uniform(0.12, 0.28)
+                    stance_rec["dy_m"] = round(rig.location.y - RIG_BASE_LOC.y, 3)
+                    bpy.context.view_layer.update()
+                    _body_ok, reason = check_body_clear_of_door(rig)
                 if _body_ok:
                     break
         else:
@@ -1559,6 +1636,10 @@ def main():
             cur_base_pose = CHAR_BASE_POSE
             stance_rec = {"grasp_side": grasp_side}
 
+        body_ok, reason = check_body_clear_of_door(rig)
+        if CLEAR_CHECK_ENABLED and STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM and not body_ok:
+            retries.append(reason)
+            continue
         if is_empty:
             # --- Hard Negative: Empty Hand Reaching Into Cabinet ---
             SR.update_fingertip_compression(bm, None)
@@ -1589,6 +1670,10 @@ def main():
                     }
                     if _ok:
                         break
+                if not _ok:
+                    retries.append(_rsn)
+                    continue
+            retries = []
             bpy.context.view_layer.update()
 
             rgb_path = os.path.join(IMG_DIR, f"rgb_{idx:04d}.png")
@@ -1632,7 +1717,9 @@ def main():
         # --- Positive Sample: Multi-Mode & Multi-Orientation Grasp (Overhand / Side-Hold / Underhand Cradle!) ---
         sku_entry = SKUS_GRIPS[sku]
         forced_ori = ARGS.get("force_hand_orient", None)
-        mode_name, g, hand_orient, inst_list = pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=forced_ori)
+        mode_name, g, hand_orient, inst_list = pick_grasp_mode_and_orient(
+            sku, sku_entry, rng, forced_orient=forced_ori, retry=bool(retries)
+        )
 
         inst_name = rng.choice(inst_list)
         obj = bpy.data.objects[inst_name]
@@ -1667,7 +1754,8 @@ def main():
         else:
             M_wrist_ref_R = C.wrist_world_matrix(rig, side="R").copy()
 
-        # 2) Physics-aware inward-clamping finger jitter (zero outward air-gap, scaled by real SKU weight!)
+        # Small joint variation is fitted back to the actual character below.
+        active = GC.load_digits(mode_name, g.get("active_digits", [1, 2, 3, 4, 5]))
         sku_mass_kg = _sku_mass_kg(sku)
         q_jit, jitter_rec = C.build_jittered_pose(
             cur_base_pose, mode_quats, rng,
@@ -1676,7 +1764,7 @@ def main():
             arm_spec_deg=None,
             side=grasp_side,
             load_mass_kg=sku_mass_kg,
-            active_digits=g.get("active_digits"),
+            active_digits=active,
         )
         C.apply_pose(rig, q_jit)
 
@@ -1708,6 +1796,7 @@ def main():
                 )
             else:
                 w_actual = rig.matrix_world @ rig.pose.bones[f"wrist.{grasp_side}"].head
+                wt = w_actual.copy()
             M_wrist_final = C.wrist_world_matrix(rig, side=grasp_side).copy()
             M_obj_final = C.product_matrix_from_grip_side(
                 obj, g, M_wrist_final, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg
@@ -1715,28 +1804,50 @@ def main():
             obj.matrix_world = M_obj_final
             bpy.context.view_layer.update()
 
-            clear_ok, clear_reason = check_held_pose_clear(obj, main_cam)
-            if clear_ok:
-                clear_ok, clear_reason = check_hand_clear(rig, clearance_m=0.012, side=grasp_side)
-            if clear_ok:
-                clear_ok, clear_reason = check_body_self_clear(
-                    rig, obj, wt, w_actual, side=grasp_side, sku=sku, mode_name=mode_name, hand_orient=hand_orient
-                )
+            clear_ok, clear_reason = validate_reach(obj, wt, w_actual, grasp_side, sku, mode_name, hand_orient)
             clear_attempts = _att + 1
             if clear_ok:
                 break
 
+        if not clear_ok:
+            retries.append(clear_reason)
+            print(f"[RETRY] {sku}/{mode_name}: {clear_reason}", flush=True)
+            continue
+        aim_head_toward_point(rig, obj.matrix_world @ Vector(g["c_loc"]), rng=rng)
+        if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
+            SR.update_fingertip_compression(bm, obj, side=grasp_side)
+        for modifier in bm.modifiers:
+            if modifier.type == "SUBSURF":
+                modifier.levels = SUBSURF_RENDER
+        fit = GC.ContactFit(rig, bm, obj, grasp_side, GC.ProductSurface(obj), active)
+        fit.center_wrap = GC.center_wrap(sku, mode_name)
+        fit.palm_support = mode_name == "box_diagonal_carry" and len(active) == 3
+        audit = fit.solve(refine="pad_mm" not in g.get("dq_audit", {}))
+        if audit["reason"] != "ok":
+            retries.append(mode_name + ":" + audit["reason"])
+            print(f"[RETRY] {sku}/{mode_name} {audit}", flush=True)
+            continue
+        M_obj_final = obj.matrix_world.copy()
+        clear_ok, clear_reason = validate_reach(obj, wt, w_actual, grasp_side, sku, mode_name, hand_orient)
+        if clear_ok and CLEAR_CHECK_ENABLED and STANCE_RAND_ENABLED and PHASE2_CHAR_REALISM:
+            clear_ok, clear_reason = check_body_clear_of_door(rig)
+        if not clear_ok:
+            retries.append(clear_reason)
+            print(f"[RETRY] {sku}/{mode_name}: {clear_reason}", flush=True)
+            continue
+
         two_handed_used = False
         bulky_skus = {"康师傅桶面", "冰红茶", "魔法士", "奥利奥原味", "奥利奥草莓"}
         eff_two_hand_prob = min(0.65, TWO_HAND_PROB * 1.6) if sku in bulky_skus else TWO_HAND_PROB
-        if clear_ok and (phone_state is None) and eff_two_hand_prob > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < eff_two_hand_prob:
-            two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng)
+        if (phone_state is None) and eff_two_hand_prob > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < eff_two_hand_prob:
+            two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng, fit)
 
         if IK_TRAJ_ENABLED:
             ik_rec = {
                 "grasp_side": grasp_side,
                 "hand_orient": hand_orient,
-                "spatial_zone": spatial_zone,
+                "spatial_zone": z_try,
+                "resampled": retries,
                 "two_handed": two_handed_used,
                 "wrist_world": [round(x, 4) for x in w_actual],
                 "roll_deg": round(roll_d, 1),
@@ -1746,83 +1857,47 @@ def main():
                 "clear_attempts": clear_attempts,
                 "clear_reason": clear_reason,
             }
-        if not clear_ok:
-            # Safe fallback: upright centered doorway stance (never near head/hair!) with clean overhand/mode pose
-            SR.hide_hand_phones(PHONE_POOL)
-            phone_state = None
-            grasp_side = "R"
-            rig.location = Vector((0.18, RIG_BASE_LOC.y - 0.04, RIG_BASE_LOC.z))
-            rig.rotation_euler = RIG_BASE_ROT.copy()
-            q_safe = dict(CHAR_BASE_POSE)
-            q_safe.update(g["quats"])
-            C.apply_pose(rig, q_safe)
-            if STORE_BOX_ENABLED and bpy.data.objects.get("Store_Floor_Proxy") is not None:
-                SR.ground_rig_shoes_to_floor(rig, bpy.data.objects["Store_Floor_Proxy"].location.z)
-            wt = Vector((0.24, -0.58, 1.06))
-            roll_d = ext_d = uln_d = 0.0
-            fb_ori = "side_hold" if "side_hold" in MODE_VALID_ORIENTS.get(mode_name, ["side_hold"]) else hand_orient
-            if IK_TRAJ_ENABLED:
-                w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R", hand_orient=fb_ori, load_mass_kg=sku_mass_kg)
-            M_wrist_final = C.wrist_world_matrix(rig, side="R").copy()
-            M_obj_final = C.product_matrix_from_grip_side(obj, g, M_wrist_final, M_wrist_ref_R, side="R", twist_deg=0.0)
-            obj.matrix_world = M_obj_final
-            bpy.context.view_layer.update()
-            clear_ok, clear_reason = check_held_pose_clear(obj, main_cam)
-            print(f"  [FALLBACK] id={idx:04d} ({sku}/{fb_ori}) reverted to upright center doorway -> clear_ok={clear_ok} ({clear_reason})")
-
-        # 4) Natural head gaze toward held product + fingertip pad compression strictly on active hand (R or L)
-        aim_head_toward_point(rig, obj.matrix_world @ Vector(g["c_loc"]), rng=rng)
-        if PHASE2_CHAR_REALISM and PAD_COMPRESS_ENABLED:
-            SR.update_fingertip_compression(bm, obj, side=grasp_side)
-        bpy.context.view_layer.update()
+        retries = []
+        print(f"[CONTACT] {sku}/{mode_name}/{grasp_side} {audit}", flush=True)
 
         # 4b) Optional realistic 3D reaching Motion Blur (keyframes frame 0 -> 1 -> 2, renders exact frame 1!)
         mb_shutter = 0.0
-        if MOTION_BLUR_PROB > 0 and ENGINE == "CYCLES" and (not two_handed_used) and rng.random() < MOTION_BLUR_PROB:
+        if IK_TRAJ_ENABLED and MOTION_BLUR_PROB > 0 and ENGINE == "CYCLES" and (not two_handed_used) and rng.random() < MOTION_BLUR_PROB:
             vel = Vector((rng.uniform(-0.014, 0.014), rng.uniform(-0.022, 0.010), rng.uniform(-0.012, 0.012)))
-            mb_ok = True
-            if CLEAR_CHECK_ENABLED:
-                for sgn in (-1.0, 1.0):
-                    C.apply_pose(rig, q_jit)
-                    C.solve_arm_ik_to_wrist(
-                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d,
-                        side=grasp_side, hand_orient=hand_orient, load_mass_kg=sku_mass_kg,
-                    )
-                    M_w_t = C.wrist_world_matrix(rig, side=grasp_side).copy()
-                    obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_t, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)
-                    bpy.context.view_layer.update()
-                    _ok_t, _ = check_held_pose_clear(obj, main_cam, clearance_m=0.008)
-                    if not _ok_t:
-                        mb_ok = False
-                        break
-                C.apply_pose(rig, q_jit)
-                if IK_TRAJ_ENABLED:
-                    C.solve_arm_ik_to_wrist(
-                        rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
-                    )
-                obj.matrix_world = M_obj_final
-                bpy.context.view_layer.update()
-            if mb_ok:
+            # Use the fitted wrist-relative transform at both shutter endpoints.
+            # Restore the exact centre pose, including fitted fingers and head gaze.
+            relative = M_wrist_final.inverted() @ M_obj_final
+            arm_kfs = [f"{bone}.{grasp_side}" for bone in
+                       ("clavicle", "upperarm01", "upperarm02", "lowerarm01", "lowerarm02", "wrist")]
+            middle = C.snapshot_pose(rig)
+            endpoints = {1: (middle, M_obj_final)}
+            for frame, sign in ((0, -1), (2, 1)):
+                C.apply_pose(rig, {**middle, **{bn: q_jit[bn] for bn in arm_kfs}})
+                target = wt + vel * sign
+                actual = C.solve_arm_ik_to_wrist(
+                    rig, target, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d,
+                    wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient,
+                    load_mass_kg=sku_mass_kg,
+                )
+                obj.matrix_world = C.wrist_world_matrix(rig, side=grasp_side) @ relative
+                fit.measure()
+                ok, _ = validate_reach(obj, target, actual, grasp_side, sku, mode_name, hand_orient)
+                if not ok or fit.audit()["reason"] != "ok":
+                    break
+                endpoints[frame] = (C.snapshot_pose(rig, arm_kfs), obj.matrix_world.copy())
+            C.apply_pose(rig, middle)
+            obj.matrix_world = M_obj_final
+            if len(endpoints) == 3:
                 mb_shutter = round(rng.uniform(0.06, 0.14), 3)
-                arm_kfs = (f"upperarm01.{grasp_side}", f"upperarm02.{grasp_side}", f"lowerarm01.{grasp_side}", f"lowerarm02.{grasp_side}", f"wrist.{grasp_side}")
-                q_mid = {bn: rig.pose.bones[bn].rotation_quaternion.copy() for bn in arm_kfs}
                 prev_obj_rot_mode = obj.rotation_mode
                 obj.rotation_mode = "QUATERNION"
                 prev_arm_q = {}
                 prev_obj_q = None
-                for f_idx, sgn in ((0, -1.0), (1, 0.0), (2, 1.0)):
+                for f_idx in range(3):
                     sc.frame_set(f_idx)
-                    if sgn == 0.0:
-                        for bn in arm_kfs:
-                            rig.pose.bones[bn].rotation_quaternion = q_mid[bn]
-                        obj.matrix_world = M_obj_final
-                    else:
-                        C.apply_pose(rig, q_jit)
-                        C.solve_arm_ik_to_wrist(
-                            rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
-                        )
-                        M_w_f = C.wrist_world_matrix(rig, side=grasp_side).copy()
-                        obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_f, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)
+                    pose, transform = endpoints[f_idx]
+                    C.apply_pose(rig, pose)
+                    obj.matrix_world = transform
                     # Enforce shortest-path quaternion hemisphere so shutter interpolation never spins/detaches!
                     for bn in arm_kfs:
                         q_now = rig.pose.bones[bn].rotation_quaternion.copy()
@@ -1855,7 +1930,7 @@ def main():
         render_rgb(rgb_path, motion_blur_shutter=mb_shutter)
         if obj.animation_data:
             obj.animation_data_clear()
-            obj.rotation_mode = "XYZ"
+            obj.rotation_mode = prev_obj_rot_mode
             obj.matrix_world = M_obj_final
         if EXPORT_DEPTH:
             depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
@@ -1893,7 +1968,10 @@ def main():
                 "mode": mode_name,
                 "grasp_side": grasp_side,
                 "hand_orient": hand_orient,
-                "active_digits": g.get("active_digits", [1, 2, 3, 4, 5]),
+                "active_digits": active,
+                "contact": audit,
+                "world_matrix": [list(row) for row in M_obj_final],
+                "finger_quats": C.snapshot_pose(rig, [b.name for b in fit.bones]),
                 "center": g["center"],
                 "axis": g.get("axis"),
                 "obj_quat": g.get("obj_quat"),

@@ -12,18 +12,19 @@ Implements a true Human Grasp Taxonomy (multi-pose per packaging type):
       * cyl_precision_3finger : Light 3-finger (thumb+index+middle) upper-body/neck pinch, ring/pinky relaxed
       * pouch_corner_pinch    : 2-finger (thumb+index) pinching ONE upper corner of snack bag (魔法士),
                                 middle/ring/pinky relaxed, full front label visible to camera!
-      * pouch_flat_pinch      : 5-finger flat straight-finger upper-edge pinch
+      * pouch_flat_pinch      : 3-finger upper-edge pinch with relaxed ring and little fingers
       * box_side_wrap         : Rectangular box/carton middle wrap
       * box_end_pinch         : 3-finger pinch on one end/top of Oreo box or drink carton
       * bucket_top_rim        : Wide 5-finger spider grasp on top lid rim of noodle bucket
       * bucket_side_rim       : Tilted side-rim grasp showing full noodle cup side label
       * large_bottle_shoulder : 1L tall bottle upper-shoulder wrap below cap
 
-Uses EXACT shape-key-morphed rest mesh (<0.001mm LBS error), bulletproof exterior-raycast SDF,
-sequential phalanx bisection contact-stop, and mandatory Blender Dual-Quaternion Audit!
+Starts with joint-by-joint closure on the morphed rest mesh. Refines the
+contact pads on the subdivided, posed hand before accepting a candidate.
+Use merge=true and refine_existing=true to refit a saved mode in place.
 
 Run inside Blender 5.3 background:
-  blender -b ".../Vending_MPFB2_人物底座.blend" --python grasp_sim_v5.py
+  blender -b ".../Vending_MPFB2_人物底座.blend" --python scripts/03_solve_grasps.py
 """
 import bpy
 import bmesh
@@ -40,6 +41,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 import mpfb_common as C
+import grasp_contact as GC
 
 ARGS = json.loads(os.environ.get("SIM5_ARGS", "{}"))
 OUT_JSON = ARGS.get("out", os.path.abspath(os.path.join(SCRIPT_DIR, "..", "configs", "sku_grips_v5.json")))
@@ -331,6 +333,14 @@ def close_digit(fi, pm_wrist, bvh, aabb, c_loc, Cpos, Rmat, splay_or_opp, joint_
             P += w[:, None] * (Vr @ S[:3, :3].T + S[:3, 3])
         return float(query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P).min()), q_try, pm_tmp[bn]
 
+    # Start a wrap with the PIP and DIP already flexed. A straight starting
+    # finger can hit at the tip and leave both distal joints at their minima.
+    if fi != 1:
+        joint_bounds = list(joint_bounds)
+        curl = 11 + 2 * (fi - 2)
+        for jj, target in ((1, curl), (2, 0.6 * curl)):
+            low, high = joint_bounds[jj]
+            joint_bounds[jj] = (min(high, max(low, target)), high)
     for jj in (2, 3):
         q_d[f"finger{fi}-{jj}.R"] = euler_q(joint_bounds[jj - 1][0], 0.0, 0.0)
 
@@ -374,7 +384,8 @@ def close_digit(fi, pm_wrist, bvh, aabb, c_loc, Cpos, Rmat, splay_or_opp, joint_
     tip_mask = np.isin(rows_all, rows_tip)
     sd_tip = sd_all[tip_mask]; nor_tip = nor_all[tip_mask]
     k_near = int(np.argmin(sd_tip))
-    return q_d, float(sd_tip[k_near]), float(sd_all.min()), nor_tip[k_near], tuple(angles)
+    hit = P_all[tip_mask][k_near]
+    return q_d, float(sd_tip[k_near]), float(sd_all.min()), nor_tip[k_near], tuple(angles), hit
 
 
 def make_basis(col_x, col_y, col_z):
@@ -395,6 +406,10 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
 
     if mode == "cyl_side_wrap":
         r_mid = 0.25 * (dx + dy)
+        # Keep the knuckle line closer to the axis on short cans.
+        if dz < 0.15:
+            a_diag = 0.96 * rad + 0.27 * fwd - 0.08 * pn
+            fwd_o = np.cross(pn, a_diag)
         return dict(
             R_base=make_basis(fwd_o, pn, a_diag),
             nom_c=pc + (r_mid + 0.018) * pn + 0.022 * fwd - 0.008 * rad,
@@ -1047,9 +1062,11 @@ def simulate_mode(key, mode, instances, sdf_cache):
     spec = get_mode_spec(mode, dims, pc_n, wc_n, pn_n, fwd_n, rad_n)
 
     R_base = spec["R_base"]; nom_c = spec["nom_c"]
-    active = set(spec["active"])
+    active = set(GC.load_digits(mode, spec["active"]))
     splay_b = spec["splay_b"]; opp_b = spec["opp_b"]
-    free_bounds = spec.get("free_bounds", {})
+    free_bounds = dict(spec.get("free_bounds", {}))
+    for fi in set(spec["active"]) - active:
+        free_bounds[fi] = [(8, 32 + 3*fi), (10, 36 + 3*fi), (6, 22 + 2*fi)]
 
     lo = np.array(
         spec["off_lo"] + [-16.0, -16.0, -16.0]
@@ -1062,11 +1079,20 @@ def simulate_mode(key, mode, instances, sdf_cache):
         + [9.0] * 4 + [6.0, 18.0]
     )
 
+    center_wrap = GC.center_wrap(key, mode)
+
     def run_sim(p, target_gap_mm=0.50, fast=True, verbose=False):
         q_w, pm_w, Sm_w = build_wrist_state(p)
         R_d = np.array(Euler((math.radians(p[3]), math.radians(p[4]), math.radians(p[5])), "XYZ").to_matrix(), dtype=np.float64)
         Rmat = R_base @ R_d
         Cpos = nom_c + p[0] * pn_n + p[1] * fwd_n + p[2] * rad_n
+
+        if center_wrap:
+            # The palm centre alone is biased toward the wrist. Use the knuckle
+            # line as the axial reference and let the solver slide along it.
+            pc, _, pn, fwd, rad = hand_frame_from_pm(pm_w)
+            target = pc + 0.050 * fwd + 0.035 * pn + (0.012 if len(active) == 3 else 0.0) * rad
+            Cpos += Rmat[:, 2] * ((target - Cpos) @ Rmat[:, 2] + p[2] * 0.32)
 
         P_palm = skin_subset(Sm_w, PALM_FAST_ROWS if fast else PALM_ALL_ROWS)
         sd_palm = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_palm)
@@ -1080,6 +1106,7 @@ def simulate_mode(key, mode, instances, sdf_cache):
             cost += 10.0 * (palm_p10 - spec["max_palm_gap"]) ** 2
 
         q_full = dict(q_w)
+        hits = {}
         tip_gaps = {}; digit_mins = {}; digit_nors = {}; digit_angs = {}
 
         # Close all 4 fingers (active fingers aim for contact; free fingers relax smoothly & stop before colliding!)
@@ -1088,7 +1115,7 @@ def simulate_mode(key, mode, instances, sdf_cache):
             is_act = (fi in active)
             jb = spec["f_bounds"][fi] if is_act else free_bounds[fi]
             gap_t = target_gap_mm if is_act else 2.2  # free fingers stay >= 2.2mm clear!
-            qd, tip_g, d_min, d_nor, angs = close_digit(
+            qd, tip_g, d_min, d_nor, angs, hits[fi] = close_digit(
                 fi, pm_w, bvh, aabb, c_loc, Cpos, Rmat, splay, jb, target_gap_mm=gap_t, fast=fast
             )
             q_full.update(qd)
@@ -1096,7 +1123,7 @@ def simulate_mode(key, mode, instances, sdf_cache):
 
         # Close thumb (fi=1, always active)
         opp = (float(p[14]), float(p[15]))
-        qd_t, tip_gt, d_mint, d_nort, angs_t = close_digit(
+        qd_t, tip_gt, d_mint, d_nort, angs_t, hits[1] = close_digit(
             1, pm_w, bvh, aabb, c_loc, Cpos, Rmat, opp, spec["t_bounds"], target_gap_mm=target_gap_mm, fast=fast
         )
         q_full.update(qd_t)
@@ -1116,12 +1143,24 @@ def simulate_mode(key, mode, instances, sdf_cache):
             if dm < -0.2:
                 cost += 60.0 * ((-dm - 0.2) ** 2) + 50.0 * (-dm - 0.2)
 
+        if center_wrap:
+            axial = np.array([(hits[i] - Cpos) @ Rmat[:, 2] / dims[2] for i in active])
+            cost += 900 * axial.mean() ** 2 + 4000 * np.square(np.maximum(0, abs(axial) - 0.4)).sum()
+
         # Antipodal Force Closure between thumb(1) and ACTIVE non-thumb fingers!
         act_fingers = [fi for fi in (2, 3, 4, 5) if fi in active]
         f_nor_mean = np.mean([digit_nors[fi] for fi in act_fingers], axis=0)
         fn_len = np.linalg.norm(f_nor_mean)
         fc_dot = float(np.dot(digit_nors[1], f_nor_mean / max(1e-6, fn_len)))
         cost += 90.0 * max(0.0, fc_dot - spec["fc_target"]) ** 2
+
+        # Favour a coordinated curl over flexing the MCP to its stop first.
+        for fi in range(2, 6):
+            mcp, pip, dip = digit_angs[fi]
+            cost += 0.025 * (dip - 0.60 * pip) ** 2
+            cost += 0.008 * (mcp - 0.85 * pip) ** 2
+            if fi > 2:
+                cost += 0.003 * (sum(digit_angs[fi]) - sum(digit_angs[fi-1]) - 4) ** 2
 
         # Natural comfort regularization
         cost += 0.03 * float(np.sum(p[3:6] ** 2))
@@ -1136,16 +1175,21 @@ def simulate_mode(key, mode, instances, sdf_cache):
 
     p0 = np.clip(p_nom, lo, hi)
     inits = [p0]
-    for dp in [
+    offsets = [
         (0.010, -0.008, 0.008, -6.0, -6.0),
         (-0.006, 0.008, -0.008, 6.0, 6.0),
-    ]:
+    ]
+    if mode in ("box_end_pinch", "box_diagonal_carry", "bottle_underhand_cradle", "bucket_full_body_hug"):
+        # Explore both sides of the carton seam or wide bottle waist.
+        offsets.extend([(0.004, 0.012, 0.016, -12, 8), (0.010, 0.014, -0.015, 12, -12),
+                        (-0.002, -0.010, -0.016, -10, 5)])
+    for dp in offsets:
         pi = p0.copy()
         pi[0] += dp[0]; pi[1] += dp[1]; pi[2] += dp[2]; pi[14] += dp[3]; pi[15] += dp[4]
         inits.append(np.clip(pi, lo, hi))
 
     t0 = time.time()
-    best_p, best_c = None, 1e18
+    candidates = []
     for si, p_init in enumerate(inits):
         bp = p_init.copy()
         bc, _, _, _ = run_sim(bp, fast=True)
@@ -1165,31 +1209,16 @@ def simulate_mode(key, mode, instances, sdf_cache):
             if not improved and steps[0] < 0.0012:
                 break
         print(f"  init {si}: cost={bc:.2f} evals={n_eval} ({time.time()-t0:.1f}s)", flush=True)
-        if bc < best_c:
-            best_c, best_p = bc, bp
+        candidates.append((bc, bp))
 
-    bc, q_full, Cpos, Rmat = run_sim(best_p, target_gap_mm=0.22, fast=False, verbose=True)
+    # The sparse LBS ranking can change under subdivision and DQ skinning.
+    for _, candidate in sorted(candidates, key=lambda item: item[0]):
+        cost, quats, center, rotation = run_sim(candidate, target_gap_mm=0.22, fast=False, verbose=True)
+        yield grip_record(mode, active, cost, quats, center, rotation, c_loc, dims)
 
-    # Mandatory Blender DQ Evaluated Audit
-    q_apply = dict(OPEN_POSE)
-    q_apply.update({k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in q_full.items()})
-    C.apply_pose(rig, q_apply)
-    for m in bm.modifiers:
-        if m.type == "ARMATURE": m.show_viewport = True; m.use_deform_preserve_volume = True
-        if m.type in ("SUBSURF", "MASK"): m.show_viewport = False
-    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
-    be = bm.evaluated_get(dg); me_dq = be.to_mesh()
-    co_dq = np.empty(len(me_dq.vertices) * 3, dtype=np.float32); me_dq.vertices.foreach_get("co", co_dq); co_dq = co_dq.reshape(-1, 3).astype(np.float64)
-    be.to_mesh_clear()
-    P_dq = (co_dq @ mwP[:3, :3].T + mwP[:3, 3])[hand_vert_ids]
-    sd_dq = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_dq)
-    dq_palm = float(sd_dq[PALM_ALL_ROWS].min())
-    dq_tips = {fi: round(float(sd_dq[PHALANX_ONLY[(fi, 3)]].min()), 2) for fi in [1, 2, 3, 4, 5]}
-    dq_mins = {fi: round(float(sd_dq[PHALANX_DOWN_FULL[(fi, 1)]].min()), 2) for fi in [1, 2, 3, 4, 5]}
-    print(f"  [DQ AUDIT] whole_min={sd_dq.min():.2f}mm palm={dq_palm:.2f}mm tips={dq_tips} mins={dq_mins}", flush=True)
-    for m in bm.modifiers:
-        m.show_viewport = mod_orig[m.name][0]
 
+def grip_record(mode, active, bc, q_full, Cpos, Rmat, c_loc, dims):
+    C.apply_pose(rig, {**OPEN_POSE, **q_full})
     # Record exact reference wrist world matrix for cross-character transfer safety
     mw_ref = C.wrist_world_matrix(rig)
     ref_wrist_mat = [[float(mw_ref[r][c]) for c in range(4)] for r in range(4)]
@@ -1202,10 +1231,39 @@ def simulate_mode(key, mode, instances, sdf_cache):
         "ref_wrist_mat": ref_wrist_mat,
         "quats": {k: [float(x) for x in (v.tolist() if isinstance(v, np.ndarray) else v)] for k, v in q_full.items()},
         "cost": float(bc),
-        "dq_audit": {"whole_min_mm": round(float(sd_dq.min()), 2), "palm_min_mm": round(dq_palm, 2), "tips_mm": dq_tips, "digit_mins_mm": dq_mins},
         "c_loc": [float(x) for x in c_loc],
         "dims_m": [float(x) for x in dims],
     }
+
+
+def refine_grip(obj, surface, grip, base_pose):
+    """Fit and validate the actual subdivided character before publishing a grip."""
+    pose = dict(grip)
+    pose["active_digits"] = GC.load_digits(grip["mode"], grip["active_digits"])
+    C.apply_pose(rig, {**base_pose, **grip["quats"]})
+    obj.matrix_world = C.product_matrix_from_grip(obj, grip)
+    fit = GC.ContactFit(rig, bm, obj, "R", surface, pose["active_digits"])
+    fit.center_wrap = GC.center_wrap(C.classify(obj.name), grip["mode"])
+    fit.palm_support = grip["mode"] == "box_diagonal_carry" and len(fit.active) == 3
+    audit = fit.solve(refine=True)
+    # A diagonal carry may rest on the palm with the ring finger unloaded.
+    # Only accept this variant if all three load-bearing pads and the palm touch.
+    if (grip["mode"] == "box_diagonal_carry" and audit["reason"] == "pad_gap"
+            and audit["palm_min_mm"] <= GC.MAX_PAD_GAP):
+        fit.active = [1, 2, 3]
+        pose["active_digits"] = fit.active
+        fit.palm_support = True
+        fit.measure()
+        audit = fit.audit()
+    print(f"  [DQ] {C.classify(obj.name)} {grip['mode']} {audit}", flush=True)
+    if audit["reason"] != "ok":
+        return None
+    pose["dq_audit"] = audit
+    pose["center"] = list(obj.matrix_world @ Vector(grip["c_loc"]))
+    pose["quats"] = dict(grip["quats"])
+    pose["quats"].update(C.snapshot_pose(rig, [b.name for b in fit.bones]))
+    pose["ref_wrist_mat"] = [list(row) for row in C.wrist_world_matrix(rig)]
+    return pose
 
 
 def main():
@@ -1221,17 +1279,37 @@ def main():
     else:
         results = {"version": 5, "rig": "MPFB_default", "base_pose": OPEN_POSE, "skus": {}}
 
+    for modifier in bm.modifiers:
+        if modifier.type == "SUBSURF":
+            modifier.levels = int(ARGS.get("subsurf_render", 2))
     sdf_cache = {}
+    rejected = []
     for sku, modes in PLAN.items():
         if sku not in sku_inst:
-            continue
+            raise ValueError(f"Missing product {sku}")
         entry = results["skus"].get(sku, {"instances": sku_inst[sku], "modes": {}})
         entry["instances"] = sku_inst[sku]
+        obj = bpy.data.objects[sku_inst[sku][0]]
+        original = obj.matrix_world.copy()
+        surface = GC.ProductSurface(obj)
         for mode in modes:
-            entry["modes"][mode] = simulate_mode(sku, mode, sku_inst[sku], sdf_cache)
+            seed = entry["modes"].get(mode) if ARGS.get("refine_existing") else None
+            candidates = [seed] if seed else simulate_mode(sku, mode, sku_inst[sku], sdf_cache)
+            for candidate in candidates:
+                fitted = refine_grip(obj, surface, candidate, results["base_pose"])
+                obj.matrix_world = original
+                if fitted is not None:
+                    break
+            if fitted is None:
+                rejected.append((sku, mode))
+                continue
+            entry["modes"][mode] = fitted
             results["skus"][sku] = entry
-            with open(OUT_JSON, "w", encoding="utf-8") as f:
+            with open(OUT_JSON + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(results, f, ensure_ascii=False, indent=1)
+            os.replace(OUT_JSON + ".tmp", OUT_JSON)
+    if rejected:
+        print(f"Rejected candidates (no overwrite): {rejected}", flush=True)
     print(f"V5 MULTI-MODE GRASP SIM DONE -> {OUT_JSON}", flush=True)
 
 

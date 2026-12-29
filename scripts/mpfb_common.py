@@ -214,9 +214,8 @@ def build_jittered_pose(
 ):
     """Apply subtle anatomically clean local jitter on top of solved grip_quats + arm chain (.R or .L).
 
-    Active grasping digits already sit at exact DQ-audited +0.22mm contact from 03_solve_grasps.py:
-    keep active jitter tiny (<= 0.45 deg) so fingertips NEVER jam into the mesh OR open visible air gaps!
-    Free (non-grasping) digits keep natural relaxed variation.
+    Limit active finger jitter to 0.45 degrees. The generator fits the resulting
+    pose to the product after IK. Unloaded fingers allow more variation.
     """
     q = dict(base_quats)
     q.update(grip_quats)
