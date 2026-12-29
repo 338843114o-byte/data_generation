@@ -208,19 +208,18 @@ def qmul(a, b):
 
 def build_jittered_pose(
     base_quats, grip_quats, rng,
-    finger_jitter_deg=1.8, thumb_jitter_deg=1.0,
+    finger_jitter_deg=1.1, thumb_jitter_deg=0.6,
     arm_spec_deg=None, side="R",
     load_mass_kg=0.35, active_digits=None,
 ):
-    """Apply physics-aware local jitter on top of solved grip_quats + arm chain (.R or .L).
+    """Apply subtle anatomically clean local jitter on top of solved grip_quats + arm chain (.R or .L).
 
-    Active grasping digits squeeze STRICTLY INWARD (proportional to item weight, zero outward air-gap!),
-    so soft-tissue pad compression flattens the fingertip pads flush onto the object with zero floating gaps.
-    Free (non-grasping) digits keep natural relaxed bilateral variation.
+    Active grasping digits already sit at exact DQ-audited +0.22mm contact from 03_solve_grasps.py:
+    keep active jitter tiny (<= 0.45 deg) so fingertips NEVER jam into the mesh OR open visible air gaps!
+    Free (non-grasping) digits keep natural relaxed variation.
     """
     q = dict(base_quats)
     q.update(grip_quats)
-    w_load = max(0.0, min(1.0, (float(load_mass_kg) - 0.10) / 0.90))
     act_set = set(active_digits) if active_digits is not None else {1, 2, 3, 4, 5}
     rec = {
         "finger_jitter_deg": finger_jitter_deg,
@@ -230,28 +229,23 @@ def build_jittered_pose(
         "arm": {},
     }
 
+    act_lim = min(0.45, max(0.0, float(finger_jitter_deg) * 0.4))
     for fi in FINGER_IDS:
         is_act = (fi in act_set)
         for j in (1, 2, 3):
             bn = f"finger{fi}-{j}.{side}"
             if bn not in q or finger_jitter_deg <= 0:
                 continue
-            if is_act:
-                # Firm inward clamping proportional to object weight (never opens an outward air gap!)
-                # Proximal/middle joints drive the pad firmly onto the surface; distal tip presses gently
-                j_gain = 1.0 if j == 2 else (0.75 if j == 1 else 0.55)
-                deg = float(rng.uniform(0.35, max(0.75, finger_jitter_deg) + 2.2 * w_load)) * j_gain
-            else:
-                deg = float(rng.uniform(-finger_jitter_deg * 1.4, finger_jitter_deg * 1.4))
+            lim = act_lim if is_act else float(finger_jitter_deg) * 1.3
+            deg = float(rng.uniform(-lim, lim))
             dq = Euler((math.radians(deg), 0.0, 0.0), "XYZ").to_quaternion()
             q[bn] = qmul(q[bn], [dq.w, dq.x, dq.y, dq.z])
 
-    for j, bn in ((1, f"finger1-1.{side}"), (2, f"finger1-2.{side}")):
+    t_lim = min(0.35, max(0.0, float(thumb_jitter_deg) * 0.5))
+    for bn in [f"finger1-1.{side}", f"finger1-2.{side}"]:
         if bn in q and thumb_jitter_deg > 0:
-            if 1 in act_set:
-                deg = float(rng.uniform(0.25, max(0.6, thumb_jitter_deg) + 1.8 * w_load)) * (0.8 if j == 1 else 1.0)
-            else:
-                deg = float(rng.uniform(-thumb_jitter_deg, thumb_jitter_deg))
+            lim = t_lim if (1 in act_set) else float(thumb_jitter_deg)
+            deg = float(rng.uniform(-lim, lim))
             dq = Euler((math.radians(deg), 0.0, 0.0), "XYZ").to_quaternion()
             q[bn] = qmul(q[bn], [dq.w, dq.x, dq.y, dq.z])
 
@@ -470,24 +464,13 @@ def solve_arm_ik_to_wrist(
         dq = Euler((0.0, math.radians(forearm_roll_delta_deg * sgn), 0.0), "XYZ").to_quaternion()
         pb_la2.rotation_quaternion = (pb_la2.rotation_quaternion @ dq).normalized()
 
-    if abs(wrist_ext_delta_deg) > 1e-3 or abs(wrist_ulnar_delta_deg) > 1e-3:
+    # Pure anatomical 2-DOF wrist delta ONLY (ry=0 strictly: NEVER apply 3D world rotation to wrist, which twists carpal Y-axis!)
+    # Subtle gravity load adds gentle pure ulnar yield (+1..+3.5 deg) in side_hold only.
+    eff_ulnar = float(wrist_ulnar_delta_deg) + (3.2 * w_load if hand_orient == "side_hold" else 0.0)
+    if abs(wrist_ext_delta_deg) > 1e-3 or abs(eff_ulnar) > 1e-3:
         pb = rig.pose.bones[wr]
-        dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(wrist_ulnar_delta_deg * sgn)), "XYZ").to_quaternion()
+        dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(eff_ulnar * sgn)), "XYZ").to_quaternion()
         pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
-
-    # 4) Physics-grounded gravitational wrist sag under load (tilts hand gently downward toward world -Z!)
-    #    Uses exact 3D world-to-wrist projection so direction is ALWAYS physically downward for overhand/side_hold/underhand & R/L!
-    if w_load > 0.05:
-        bpy.context.view_layer.update()
-        hf_g = hand_frame_world_side(rig, side=side)
-        h_fwd = hf_g["hand_fwd"]
-        grav_down = Vector((0.0, 0.0, -1.0))
-        sag_axis = h_fwd.cross(grav_down)
-        if sag_axis.length > 0.15:
-            sag_axis.normalize()
-            # Natural gravitational wrist yield: 2.5 deg (light-medium 350g) up to 9.5 deg (heavy 1.05kg jug)
-            sag_rad = math.radians(2.5 + 7.0 * w_load)
-            _set_world_bone_rot(rig, wr, Matrix.Rotation(sag_rad, 3, sag_axis))
 
     bpy.context.view_layer.update()
     return (rig.matrix_world @ rig.pose.bones[wr].head).copy()

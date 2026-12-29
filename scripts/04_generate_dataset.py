@@ -56,7 +56,7 @@ PHONE_PROB = float(ARGS.get("phone_prob", 0.0))  # Disabled by default (opt-in v
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
-PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))  # Enabled with safe OUTSIDE wrap + inward clamping -> flush tactile fingertip pads, zero penetration!
+PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Disabled: Shrinkwrap crushes dorsal nails/fingertips; solved DQ grips already sit flush at +0.22mm!
 MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.20 if ENGINE == "CYCLES" else 0.0))
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
@@ -632,7 +632,9 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
             if hand_orient == "overhand" and mode_name in ("cyl_side_wrap", "bottle_horiz_mid", "cyl_precision_3finger", "large_bottle_shoulder") and obj_z_w.z > 0.85:
                 return False, f"bottle_vertical_dot:{obj_z_w.z:.2f}"
 
-            # Compute exact horizontal gravitational torque tau = m * g * r_horiz (N*m) about palm/grip center!
+            # Compute exact axial cantilevered gravitational torque tau = m * g * |r_axial_horiz| (N*m)!
+            # (Radial bottle thickness into the palm is directly supported by palm normal; only the axial CoM
+            # offset along obj_z_w creates a tipping lever torque!)
             if mass_kg >= 0.45:
                 hf_t = C.hand_frame_world_side(rig, side=side)
                 grip_c = hf_t["palm_center"]
@@ -641,8 +643,9 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
                 # Liquid bottle CoM sits ~1.5cm below geometric center along -obj_z_w
                 obj_com = obj_c - obj_z_w * 0.015
                 r_lev = obj_com - grip_c
-                tau_nm = mass_kg * 9.81 * math.hypot(r_lev.x, r_lev.y)
-                max_tau = 0.48 if mode_name in ("cyl_side_wrap", "bottle_underhand_cradle", "bottle_horiz_mid") else 0.36
+                r_axial = obj_z_w * r_lev.dot(obj_z_w)
+                tau_nm = mass_kg * 9.81 * math.hypot(r_axial.x, r_axial.y)
+                max_tau = 0.45 if mode_name in ("cyl_side_wrap", "bottle_underhand_cradle", "bottle_horiz_mid") else 0.34
                 if tau_nm > max_tau:
                     return False, f"gravity_torque_high:{tau_nm:.2f}Nm>{max_tau:.2f}"
                 # Anti-slip friction-cone guard: heavy smooth bottle held nearly upright with tiny 3-finger overhand pinch would slip!
