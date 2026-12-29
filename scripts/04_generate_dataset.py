@@ -56,7 +56,7 @@ PHONE_PROB = float(ARGS.get("phone_prob", 0.0))  # Disabled by default (opt-in v
 WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
-PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Disabled by default: keeps 100% natural plump 3D fingertips!
+PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", True))  # Enabled with safe OUTSIDE wrap + inward clamping -> flush tactile fingertip pads, zero penetration!
 MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.20 if ENGINE == "CYCLES" else 0.0))
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
@@ -615,12 +615,39 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
                 if proj > 0.012 and perp < 0.048:
                     return False, f"small_can_occluded_by_hand:proj={proj:.3f},perp={perp:.3f}"
         elif pkg == "bottle":
-            if mode_name in ("bottle_neck_hang", "cyl_top_cap_claw") and obj_z_w.z < 0.22:
-                return False, f"cap_grip_upside_down:{obj_z_w.z:.2f}"
+            mass_kg = _sku_mass_kg(sku)
+            # World-space Gravity Torque & Pendulum CoM Equilibrium Guard:
+            # Heavy liquid bottles (>=0.45kg) gripped ABOVE their Center of Mass CANNOT stick out horizontally!
+            if mode_name in ("bottle_neck_hang", "cyl_top_cap_claw"):
+                min_upright = 0.62 if mass_kg >= 0.45 else 0.30
+                if obj_z_w.z < min_upright:
+                    return False, f"gravity_pendulum_neck:{obj_z_w.z:.2f}<{min_upright:.2f}"
+            elif mode_name in ("bottle_upper_shoulder_pull", "large_bottle_shoulder"):
+                # Fixes rgb_0010.png horizontal 600ml cantilevering: upper-shoulder grip must hang noticeably downward under gravity!
+                min_upright = 0.44 if mass_kg >= 0.45 else 0.15
+                if obj_z_w.z < min_upright:
+                    return False, f"gravity_pendulum_shoulder:{obj_z_w.z:.2f}<{min_upright:.2f}"
             if obj_z_w.z < -0.20:
                 return False, f"bottle_upside_down:{obj_z_w.z:.2f}"
             if hand_orient == "overhand" and mode_name in ("cyl_side_wrap", "bottle_horiz_mid", "cyl_precision_3finger", "large_bottle_shoulder") and obj_z_w.z > 0.85:
                 return False, f"bottle_vertical_dot:{obj_z_w.z:.2f}"
+
+            # Compute exact horizontal gravitational torque tau = m * g * r_horiz (N*m) about palm/grip center!
+            if mass_kg >= 0.45:
+                hf_t = C.hand_frame_world_side(rig, side=side)
+                grip_c = hf_t["palm_center"]
+                _cs_b, _ = _bbox_sample_points_world(obj)
+                obj_c = sum(_cs_b, Vector((0.0, 0.0, 0.0))) / float(len(_cs_b))
+                # Liquid bottle CoM sits ~1.5cm below geometric center along -obj_z_w
+                obj_com = obj_c - obj_z_w * 0.015
+                r_lev = obj_com - grip_c
+                tau_nm = mass_kg * 9.81 * math.hypot(r_lev.x, r_lev.y)
+                max_tau = 0.48 if mode_name in ("cyl_side_wrap", "bottle_underhand_cradle", "bottle_horiz_mid") else 0.36
+                if tau_nm > max_tau:
+                    return False, f"gravity_torque_high:{tau_nm:.2f}Nm>{max_tau:.2f}"
+                # Anti-slip friction-cone guard: heavy smooth bottle held nearly upright with tiny 3-finger overhand pinch would slip!
+                if hand_orient == "overhand" and mode_name == "cyl_precision_3finger" and obj_z_w.z > 0.72:
+                    return False, f"heavy_slip_risk:{obj_z_w.z:.2f}"
 
     other = "L" if side == "R" else "R"
     _corners, sample_pts = _bbox_sample_points_world(obj)
@@ -969,6 +996,34 @@ def randomize_camera(rng):
     return {"dt_m": [round(x, 4) for x in dt], "rot_deg": [round(math.degrees(x), 2) for x in dr.to_euler()]}
 
 
+# Physical real-world mass table (kg) for all 18 vending SKUs -> drives gravity torque, CoM pendulum droop,
+# wrist/elbow/clavicle load-bearing sag, reach-envelope shortening & inward clamping pressure!
+SKU_MASS_KG = {
+    "冰红茶": 1.05,        # 1L rectangular jug
+    "中沃体质能量": 0.65,   # 600ml thick PET energy bottle
+    "百岁山": 0.60,        # 570ml mineral water
+    "外星人电解质": 0.56,   # 500ml PET bottle
+    "可口可乐": 0.55,       # 500ml PET cola
+    "茶π": 0.55,           # 500ml PET tea
+    "水溶C100": 0.50,      # 445ml PET juice
+    "银鹭八宝粥": 0.42,     # 360g canned porridge
+    "CoCo罐": 0.36,        # 330ml beverage can
+    "王老吉": 0.27,        # 250ml Tetra Pak
+    "酸酸乳原味": 0.27,     # 250ml Tetra Pak
+    "酸酸乳草莓": 0.27,
+    "酸酸乳蓝莓": 0.27,
+    "东鹏特饮": 0.26,       # 250ml gold can
+    "康师傅桶面": 0.14,     # bulky dry cup noodle
+    "奥利奥原味": 0.12,     # light biscuit box
+    "奥利奥草莓": 0.12,
+    "魔法士": 0.06,         # light air-filled snack pouch
+}
+
+
+def _sku_mass_kg(sku):
+    return float(SKU_MASS_KG.get(sku, 0.35))
+
+
 def _sku_packaging_group(sku):
     if sku in ("康师傅桶面",):
         return "bucket"
@@ -1036,12 +1091,20 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
         all_modes = [m for m in all_modes if m not in ("cyl_top_cap_claw", "bottle_neck_hang")] or all_modes
 
     # Map each orientation to its compatible available modes for this SKU
+    sku_mass = _sku_mass_kg(sku)
     orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
     for m in all_modes:
         for ori in MODE_VALID_ORIENTS[m]:
             # Small 61x87.5mm gold can: ban ALL overhand grips (back of hand covers 90%+ of tiny can from top CCTV!);
             # keep visible side_hold & underhand where pull-tab can & label stay clearly visible & proportionate!
             if sku == "东鹏特饮" and ori == "overhand":
+                continue
+            # Heavy liquid bottles (>=0.45kg): upper-shoulder grip in flat overhand cantilevers bottle horizontally
+            # against gravity (rgb_0010 bug!); keep upper-shoulder in gravity-consistent side_hold / underhand!
+            if sku_mass >= 0.45 and m in ("bottle_upper_shoulder_pull", "large_bottle_shoulder") and ori == "overhand":
+                continue
+            # Heaviest 1L jug (>=0.90kg): upper-shoulder in underhand also creates >0.8Nm lever torque -> use bottle_underhand_cradle!
+            if sku_mass >= 0.90 and m == "bottle_upper_shoulder_pull" and ori == "underhand":
                 continue
             orient_to_modes[ori].append(m)
 
@@ -1085,9 +1148,11 @@ def _door_safe_max_x(y_val, door_angle_deg=90.0):
 
 
 def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None, side="R", hand_orient="overhand", spatial_zone=None, door_angle_deg=90.0):
-    """Sample wrist target across ALL 5 real-world CCTV spatial zones (top-shelf reach-in, lens close-up,
-    mid-doorway right, mid-doorway left, and low pull-out), strictly inside exact door-angle clearance!"""
+    """Sample wrist target across ALL 5 real-world CCTV spatial zones, strictly inside door clearance
+    and modulated by SKU physical mass (heavier items bend elbow more & carry slightly lower/closer to body!)."""
     pkg = _sku_packaging_group(sku) if sku else "bottle"
+    mass_kg = _sku_mass_kg(sku) if sku else 0.30
+    w_load = max(0.0, min(1.0, (mass_kg - 0.15) / 0.90))
     # Rich natural wrist roll/flexion/ulnar variation (breaks stiff repetitive bottle/box tilt!)
     if hand_orient == "underhand":
         ang_lim = {
@@ -1189,14 +1254,15 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
             target = Vector((tx, ty, tz))
             offset = target - S_w
             # Enforce ergonomic shoulder reach cone BEFORE radial clamp so arm NEVER crosses chest OR wings sideways!
-            o_fwd = max(0.24, offset.dot(fwd_w))
-            o_out = max(-0.08, min(0.11, offset.dot(right_w) * lat_sign))
-            o_up = max(-0.32, min(0.14, offset.z))
+            # Heavier items (e.g. 1L 冰红茶, 600ml bottles) naturally stay closer to torso & slightly lower under gravity!
+            o_fwd = max(0.22, offset.dot(fwd_w))
+            o_out = max(-0.08, min(0.11 - 0.02 * w_load, offset.dot(right_w) * lat_sign))
+            o_up = max(-0.34, min(0.13 - 0.07 * w_load, offset.z))
             offset = fwd_w * o_fwd + right_w * (o_out * lat_sign) + up_w * o_up
-            # Clamp radial distance to relaxed human arm bend envelope [0.58, 0.82] * arm_len (natural 36-92 deg elbow!)
+            # Clamp radial distance to relaxed human arm bend envelope (shorter lever arm for heavy loads!)
             r_dist = offset.length
-            r_min = 0.58 * arm_len
-            r_max = 0.82 * arm_len
+            r_min = (0.56 - 0.03 * w_load) * arm_len
+            r_max = (0.82 - 0.09 * w_load) * arm_len
             if r_dist > r_max:
                 offset *= (r_max / r_dist)
             elif r_dist < r_min and r_dist > 1e-4:
@@ -1569,17 +1635,20 @@ def main():
         else:
             M_wrist_ref_R = C.wrist_world_matrix(rig, side="R").copy()
 
-        # 2) Micro-jitter fingers on active grasping side (subtle, keeps contact intact)
+        # 2) Physics-aware inward-clamping finger jitter (zero outward air-gap, scaled by real SKU weight!)
+        sku_mass_kg = _sku_mass_kg(sku)
         q_jit, jitter_rec = C.build_jittered_pose(
             cur_base_pose, mode_quats, rng,
             finger_jitter_deg=FINGER_JITTER,
             thumb_jitter_deg=THUMB_JITTER,
             arm_spec_deg=None,
             side=grasp_side,
+            load_mass_kg=sku_mass_kg,
+            active_digits=g.get("active_digits"),
         )
         C.apply_pose(rig, q_jit)
 
-        # 3) Solve shoulder-relative 3D IK trajectory & place held object (un-mirrored det=+1!) with quadruple clearance guard!
+        # 3) Solve shoulder-relative 3D IK trajectory & place held object (un-mirrored det=+1!) with quadruple clearance + physics torque guard!
         is_cyl = ("obj_quat" not in g)
         orig_center = [float(x) for x in (base_mats[inst_name] @ Vector(g["c_loc"]))]
         ik_rec = {}
@@ -1602,7 +1671,8 @@ def main():
                     door_angle_deg=door_rec.get("right_door_deg", 90.0),
                 )
                 w_actual = C.solve_arm_ik_to_wrist(
-                    rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
+                    rig, wt, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d,
+                    side=grasp_side, hand_orient=hand_orient, load_mass_kg=sku_mass_kg,
                 )
             else:
                 w_actual = rig.matrix_world @ rig.pose.bones[f"wrist.{grasp_side}"].head
@@ -1660,7 +1730,7 @@ def main():
             roll_d = ext_d = uln_d = 0.0
             fb_ori = "overhand" if "overhand" in MODE_VALID_ORIENTS.get(mode_name, ["overhand"]) else hand_orient
             if IK_TRAJ_ENABLED:
-                w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R", hand_orient=fb_ori)
+                w_actual = C.solve_arm_ik_to_wrist(rig, wt, side="R", hand_orient=fb_ori, load_mass_kg=sku_mass_kg)
             M_wrist_final = C.wrist_world_matrix(rig, side="R").copy()
             M_obj_final = C.product_matrix_from_grip_side(obj, g, M_wrist_final, M_wrist_ref_R, side="R", twist_deg=0.0)
             obj.matrix_world = M_obj_final
@@ -1683,7 +1753,8 @@ def main():
                 for sgn in (-1.0, 1.0):
                     C.apply_pose(rig, q_jit)
                     C.solve_arm_ik_to_wrist(
-                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d, side=grasp_side, hand_orient=hand_orient
+                        rig, wt + vel * sgn, forearm_roll_delta_deg=roll_d, wrist_ext_delta_deg=ext_d, wrist_ulnar_delta_deg=uln_d,
+                        side=grasp_side, hand_orient=hand_orient, load_mass_kg=sku_mass_kg,
                     )
                     M_w_t = C.wrist_world_matrix(rig, side=grasp_side).copy()
                     obj.matrix_world = C.product_matrix_from_grip_side(obj, g, M_w_t, M_wrist_ref_R, side=grasp_side, twist_deg=twist_deg)

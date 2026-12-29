@@ -1590,16 +1590,16 @@ def _enrich_bsdf_skin_base_color(nt, bsdf):
         return
     src_socket = bc_inp.links[0].from_socket
 
-    # 1. AO (3cm) -> warm reddish darkened creases in finger webs, knuckles & palm lines
+    # 1. AO (2.2cm) -> warm reddish darkened contact creases where fingers press firmly against products & knuckles
     ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
     ao.name = "_Phase2_SkinAO"
     ao.samples = 16
-    ao.inputs["Distance"].default_value = 0.032
+    ao.inputs["Distance"].default_value = 0.022
 
     hsv_crease = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv_crease.inputs["Hue"].default_value = 0.485
-    hsv_crease.inputs["Saturation"].default_value = 1.28
-    hsv_crease.inputs["Value"].default_value = 0.66
+    hsv_crease.inputs["Hue"].default_value = 0.484
+    hsv_crease.inputs["Saturation"].default_value = 1.32
+    hsv_crease.inputs["Value"].default_value = 0.56
 
     mix_ao = nt.nodes.new("ShaderNodeMix")
     mix_ao.data_type = "RGBA"
@@ -2302,8 +2302,8 @@ def setup_fingertip_soft_tissue_compression(basemesh):
     if mod is None:
         mod = basemesh.modifiers.new(name="_Phase2_PadCompress", type="SHRINKWRAP")
         mod.wrap_method = "NEAREST_SURFACEPOINT"
-        mod.wrap_mode = "OUTSIDE"  # NEVER "INSIDE"! Only gently push penetrating pad verts outward, never crush dorsal/nails!
-        mod.offset = 0.0004
+        mod.wrap_mode = "OUTSIDE"  # NEVER "INSIDE"! Only gently flatten palmar pad flush onto surface, never crush dorsal/nails!
+        mod.offset = 0.0002
         mod.vertex_group = "fingertip_pads_R"
         mod.show_viewport = False
         mod.show_render = False
