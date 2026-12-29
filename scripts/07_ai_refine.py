@@ -579,22 +579,100 @@ def apply_cctv_osd_watermark(rgb, seed=0):
 
 
 def apply_cctv_codec_finish(rgb, seed=0):
-    """Align final image with real surveillance CCTV hardware: subtle CMOS grain + YUV 4:2:0 + JPEG."""
+    """Align final image with authentic convenience-store surveillance CCTV hardware (matched to pose/ & train_split1/):
+      - Real cheap M12 dome-lens optical MTF softness (0.72-0.84x effective sensor resolution) + classic IPC edge sharpen
+      - Visible dusty dome-lens LED veiling glare / milky halation & subtle uneven lens-smudge haze (zero CG sterility!)
+      - Visible luminance-dependent CMOS shot/read grain + 4x dark-shadow chroma blotching
+      - Mild surveillance WB tint, muted CCTV saturation, natural wide-angle corner vignette
+      - Authentic low-bitrate RTSP/H.264 stream compression (YUV 4:2:0 + JPEG Q 50-66)
+    Zero geometric shift (0.00 px) — 100% YOLO/COCO/Mask aligned & SKU packaging text stays clearly legible!
+    """
     rng = np.random.default_rng(seed)
     H, W = rgb.shape[:2]
-    # 1. Subtle CMOS color sensor noise
-    sigma = float(rng.uniform(1.4, 2.6))
-    noisy = np.clip(rgb.astype(np.float32) + rng.normal(0.0, sigma, rgb.shape).astype(np.float32), 0, 255).astype(np.uint8)
-    # 2. YUV 4:2:0 chroma subsampling (authentic H.264/RTSP surveillance signature)
-    ycrcb = cv2.cvtColor(noisy, cv2.COLOR_RGB2YCrCb)
+    arr = rgb.astype(np.float32)
+
+    # 1. Wide-angle cheap M12 surveillance lens effective optical MTF (0.72-0.84x downsample-upsample)
+    #    Breaks hyper-clean 1080p Cycles CG micro-sharpness while keeping 100% readable SKU logos!
+    mtf_scale = float(rng.uniform(0.72, 0.84))
+    mw, mh = max(32, int(round(W * mtf_scale))), max(32, int(round(H * mtf_scale)))
+    arr_mtf = cv2.resize(
+        cv2.resize(arr, (mw, mh), interpolation=cv2.INTER_AREA),
+        (W, H), interpolation=cv2.INTER_LINEAR,
+    )
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r2 = ((xx - W * 0.5) / (W * 0.56)) ** 2 + ((yy - H * 0.5) / (H * 0.56)) ** 2
+    # Slightly softer toward wide-angle corners, crisper in central hero zone
+    soft_outer = cv2.GaussianBlur(arr_mtf, (0, 0), sigmaX=float(rng.uniform(1.0, 1.65)))
+    outer_w = np.clip((r2 - 0.12) * 0.65, 0.0, 0.62)[:, :, None]
+    arr = arr_mtf * (1.0 - outer_w) + soft_outer * outer_w
+
+    # Classic HiSilicon/Hikvision IPC in-camera edge sharpening on soft M12 optics
+    usm_blur = cv2.GaussianBlur(arr, (0, 0), sigmaX=float(rng.uniform(1.15, 1.55)))
+    usm_amt = float(rng.uniform(0.32, 0.52))
+    arr = np.clip(arr + usm_amt * (arr - usm_blur), 0.0, 255.0)
+
+    # 2. Visible dusty dome-lens LED veiling glare / halation + subtle asymmetric dome smudge haze
+    hi = np.clip((arr - 185.0) / 70.0, 0.0, 1.0)
+    if hi.max() > 0.02:
+        veiling_mid = cv2.GaussianBlur(hi, (0, 0), sigmaX=float(rng.uniform(28.0, 48.0)))
+        veiling_wide = cv2.GaussianBlur(hi, (0, 0), sigmaX=float(rng.uniform(90.0, 150.0)))
+        veil_str = float(rng.uniform(42.0, 72.0))
+        # Cool-milky dusty lens scatter (matches pose/1000154013 upper LED haze!)
+        veil_tint = np.array([0.96, 0.99, 1.05], dtype=np.float32)[None, None, :]
+        arr = np.clip(arr + (0.45 * veiling_mid + 0.55 * veiling_wide) * veil_str * veil_tint, 0.0, 255.0)
+
+    # Subtle uneven plastic dome dust/condensation patch (gentle low-freq milky lift in one side/quadrant)
+    sx = float(rng.uniform(0.15, 0.85)) * W
+    sy = float(rng.uniform(0.08, 0.55)) * H
+    sr = float(rng.uniform(0.28, 0.48)) * W
+    smudge_g = np.exp(-(((xx - sx) ** 2 + (yy - sy) ** 2) / (2.0 * sr * sr))).astype(np.float32)[:, :, None]
+    smudge_lift = float(rng.uniform(7.0, 15.0)) * smudge_g
+    black_lift = float(rng.uniform(5.0, 11.0))
+    arr = np.clip(arr * (1.0 - (black_lift + smudge_lift) / 255.0) + black_lift + smudge_lift, 0.0, 255.0)
+
+    # 3. Surveillance white-balance drift, slightly muted CCTV color & natural wide-angle vignette
+    arr[:, :, 0] *= float(rng.uniform(0.95, 1.04))
+    arr[:, :, 1] *= float(rng.uniform(0.98, 1.02))
+    arr[:, :, 2] *= float(rng.uniform(0.94, 1.05))
+    arr = np.clip(arr, 0.0, 255.0)
+    hsv = cv2.cvtColor(arr.astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * float(rng.uniform(0.80, 0.92)), 0.0, 255.0)
+    arr = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
+
+    vig_str = float(rng.uniform(0.16, 0.26))
+    vig = np.clip(1.0 - vig_str * r2, 0.68, 1.0)[:, :, None]
+    arr *= vig
+
+    # 4. Visible luminance-dependent CMOS shot/read grain + faint horizontal CMOS rolling-band texture
+    luma_n = (0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]) / 255.0
+    dark_w = np.clip((1.0 - luma_n) ** 1.35, 0.0, 1.0)
+    base_sigma = float(rng.uniform(4.2, 6.8))
+    sigma_map = (base_sigma * (0.52 + 1.35 * dark_w))[:, :, None]
+    # Slightly coarser 2px sensor grain (matches low-light IPC ISP denoising residue!)
+    gw, gh = max(2, int(round(W * 0.65))), max(2, int(round(H * 0.65)))
+    coarse_n = cv2.resize(rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR)[:, :, None]
+    fine_n = rng.normal(0.0, 1.0, (H, W, 1)).astype(np.float32)
+    luma_grain = (0.55 * coarse_n + 0.45 * fine_n) * sigma_map
+    rgb_grain = rng.normal(0.0, 1.0, (H, W, 3)).astype(np.float32) * sigma_map * 0.42
+    # Very subtle dim-light CMOS horizontal row read-noise banding (<=1.5px luma)
+    row_band = rng.normal(0.0, float(rng.uniform(0.7, 1.4)), (H, 1, 1)).astype(np.float32) * dark_w[:, :, None]
+    noisy = np.clip(arr + luma_grain + rgb_grain + row_band, 0.0, 255.0).astype(np.uint8)
+
+    # 5. YUV 4:2:0 chroma subsampling + visible 4x dark-shadow chroma blotching (classic dim-store IPC!)
+    ycrcb = cv2.cvtColor(noisy, cv2.COLOR_RGB2YCrCb).astype(np.float32)
     cw, ch = max(2, W // 2), max(2, H // 2)
-    cr = cv2.resize(cv2.resize(ycrcb[:, :, 1], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
-    cb = cv2.resize(cv2.resize(ycrcb[:, :, 2], (cw, ch), interpolation=cv2.INTER_AREA), (W, H), interpolation=cv2.INTER_LINEAR)
-    ycrcb[:, :, 1] = cr
-    ycrcb[:, :, 2] = cb
-    rgb_420 = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2RGB)
-    # 3. Mild JPEG stream compression (Quality 80-91)
-    q = int(rng.integers(80, 92))
+    bw, bh = max(2, W // 5), max(2, H // 5)
+    chroma_blotch_amp = float(rng.uniform(4.8, 8.2))
+    for ch_idx in (1, 2):
+        sub = cv2.resize(ycrcb[:, :, ch_idx], (cw, ch), interpolation=cv2.INTER_AREA)
+        up = cv2.resize(sub, (W, H), interpolation=cv2.INTER_LINEAR)
+        blotch_lo = rng.normal(0.0, chroma_blotch_amp, (bh, bw)).astype(np.float32)
+        blotch = cv2.resize(blotch_lo, (W, H), interpolation=cv2.INTER_LINEAR) * dark_w
+        ycrcb[:, :, ch_idx] = np.clip(up + blotch, 0.0, 255.0)
+    rgb_420 = cv2.cvtColor(ycrcb.astype(np.uint8), cv2.COLOR_YCrCb2RGB)
+
+    # 6. Authentic low-bitrate RTSP/H.264 surveillance stream compression (Quality 52-66)
+    q = int(rng.integers(52, 67))
     buf = io.BytesIO()
     Image.fromarray(rgb_420, mode="RGB").save(buf, format="JPEG", quality=q)
     buf.seek(0)

@@ -967,8 +967,8 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None, floor_ya
             nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
         if "Coat Weight" in bsdf.inputs:
-            bsdf.inputs["Coat Weight"].default_value = 0.32 if is_glossy_tile else 0.04
-            bsdf.inputs["Coat Roughness"].default_value = 0.14
+            bsdf.inputs["Coat Weight"].default_value = 0.16 if is_glossy_tile else 0.02
+            bsdf.inputs["Coat Roughness"].default_value = 0.22
 
     elif floor_style == "dirty_concrete":
         # Multi-scale concrete aggregate + dark oil/water grime blotches + rough pitted bump
@@ -1225,6 +1225,100 @@ def build_convenience_store_box(floor_style="tile_light", floor_z=None, floor_ya
         nt.links.new(map_r.outputs["Result"], bsdf.inputs["Roughness"])
         nt.links.new(brick.outputs["Fac"], bump.inputs["Height"])
         nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    # Universal lived-in convenience-store doorway wear, dust & foot-traffic scuff overlay
+    # (Shader-only across ALL 12 floor styles: zero extra geometry, zero fake props, zero mask/shoe impact!)
+    try:
+        geom_w = nt.nodes.new("ShaderNodeNewGeometry")
+        sep_w = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(geom_w.outputs["Position"], sep_w.inputs["Vector"])
+
+        # Doorway high-traffic wear zone centered around customer stance & kickplate (world Y in [-1.55, -0.35])
+        y_prox = nt.nodes.new("ShaderNodeMapRange")
+        y_prox.clamp = True
+        y_prox.inputs["From Min"].default_value = -1.55
+        y_prox.inputs["From Max"].default_value = -0.35
+        y_prox.inputs["To Min"].default_value = 0.25
+        y_prox.inputs["To Max"].default_value = 1.0
+        nt.links.new(sep_w.outputs["Y"], y_prox.inputs["Value"])
+
+        # Multi-scale organic grime blotches + directional shoe-scuff streaks
+        n_grime = nt.nodes.new("ShaderNodeTexNoise")
+        n_grime.inputs["Scale"].default_value = 2.6
+        n_grime.inputs["Detail"].default_value = 8.0
+        n_grime.inputs["Roughness"].default_value = 0.68
+        nt.links.new(geom_w.outputs["Position"], n_grime.inputs["Vector"])
+
+        scuff_mp = nt.nodes.new("ShaderNodeMapping")
+        scuff_mp.inputs["Scale"].default_value = (14.0, 4.5, 1.0)
+        scuff_mp.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(24.0))
+        nt.links.new(geom_w.outputs["Position"], scuff_mp.inputs["Vector"])
+        n_scuff = nt.nodes.new("ShaderNodeTexNoise")
+        n_scuff.inputs["Scale"].default_value = 1.8
+        n_scuff.inputs["Detail"].default_value = 6.0
+        n_scuff.inputs["Roughness"].default_value = 0.62
+        nt.links.new(scuff_mp.outputs["Vector"], n_scuff.inputs["Vector"])
+
+        ramp_g = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_g.color_ramp.elements[0].position = 0.30
+        ramp_g.color_ramp.elements[0].color = (0.64, 0.63, 0.60, 1.0)
+        ramp_g.color_ramp.elements[1].position = 0.70
+        ramp_g.color_ramp.elements[1].color = (1.02, 1.01, 0.99, 1.0)
+        nt.links.new(n_grime.outputs["Fac"], ramp_g.inputs["Fac"])
+
+        ramp_s = nt.nodes.new("ShaderNodeValToRGB")
+        ramp_s.color_ramp.elements[0].position = 0.56
+        ramp_s.color_ramp.elements[0].color = (1.0, 1.0, 1.0, 1.0)
+        ramp_s.color_ramp.elements[1].position = 0.76
+        ramp_s.color_ramp.elements[1].color = (0.68, 0.67, 0.64, 1.0)
+        nt.links.new(n_scuff.outputs["Fac"], ramp_s.inputs["Fac"])
+
+        mix_gs = nt.nodes.new("ShaderNodeMix")
+        mix_gs.data_type = "RGBA"
+        mix_gs.blend_type = "MULTIPLY"
+        mix_gs.inputs["Factor"].default_value = 0.85
+        nt.links.new(ramp_g.outputs["Color"], mix_gs.inputs["A"])
+        nt.links.new(ramp_s.outputs["Color"], mix_gs.inputs["B"])
+
+        grime_fac = nt.nodes.new("ShaderNodeMath")
+        grime_fac.operation = "MULTIPLY"
+        grime_fac.inputs[1].default_value = 0.62
+        nt.links.new(y_prox.outputs["Result"], grime_fac.inputs[0])
+
+        bc_in = bsdf.inputs["Base Color"]
+        if bc_in.is_linked:
+            orig_bc_sock = bc_in.links[0].from_socket
+            nt.links.remove(bc_in.links[0])
+            mix_bc = nt.nodes.new("ShaderNodeMix")
+            mix_bc.data_type = "RGBA"
+            mix_bc.blend_type = "MULTIPLY"
+            nt.links.new(grime_fac.outputs["Value"], mix_bc.inputs["Factor"])
+            nt.links.new(orig_bc_sock, mix_bc.inputs["A"])
+            nt.links.new(mix_gs.outputs["Result"], mix_bc.inputs["B"])
+            nt.links.new(mix_bc.outputs["Result"], bc_in)
+
+        scuff_r = nt.nodes.new("ShaderNodeMapRange")
+        scuff_r.clamp = True
+        scuff_r.inputs["From Min"].default_value = 0.35
+        scuff_r.inputs["From Max"].default_value = 0.78
+        scuff_r.inputs["To Min"].default_value = 0.04
+        scuff_r.inputs["To Max"].default_value = 0.24
+        nt.links.new(n_grime.outputs["Fac"], scuff_r.inputs["Value"])
+
+        r_in = bsdf.inputs["Roughness"]
+        if r_in.is_linked:
+            orig_r_sock = r_in.links[0].from_socket
+            nt.links.remove(r_in.links[0])
+            add_r = nt.nodes.new("ShaderNodeMath")
+            add_r.operation = "ADD"
+            add_r.use_clamp = True
+            nt.links.new(orig_r_sock, add_r.inputs[0])
+            nt.links.new(scuff_r.outputs["Result"], add_r.inputs[1])
+            nt.links.new(add_r.outputs["Value"], r_in)
+        else:
+            r_in.default_value = min(0.95, float(r_in.default_value) + 0.14)
+    except Exception as _e:
+        print(f"[Phase 1] Warning: universal floor wear overlay skipped: {_e}")
 
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 

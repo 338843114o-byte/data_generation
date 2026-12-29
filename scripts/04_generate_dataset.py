@@ -599,6 +599,21 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
         elif pkg == "pouch":
             if mode_name in ("pouch_corner_pinch", "pouch_flat_pinch") and obj_z_w.z < 0.15:
                 return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
+        elif pkg == "can":
+            # Prevent tiny cans (e.g. 61x87.5mm 东鹏特饮) from being hidden directly behind the hand from the top CCTV camera!
+            cam_obj = bpy.context.scene.camera
+            if cam_obj is not None:
+                cam_pos = cam_obj.matrix_world.translation
+                hf_c = C.hand_frame_world_side(rig, side=side)
+                hand_c = hf_c["palm_center"]
+                _cs_o, _ = _bbox_sample_points_world(obj)
+                obj_c = sum(_cs_o, Vector((0.0, 0.0, 0.0))) / float(len(_cs_o))
+                to_cam = (cam_pos - obj_c).normalized()
+                v_ho = hand_c - obj_c
+                proj = v_ho.dot(to_cam)
+                perp = (v_ho - to_cam * proj).length
+                if proj > 0.012 and perp < 0.048:
+                    return False, f"small_can_occluded_by_hand:proj={proj:.3f},perp={perp:.3f}"
         elif pkg == "bottle":
             if mode_name in ("bottle_neck_hang", "cyl_top_cap_claw") and obj_z_w.z < 0.22:
                 return False, f"cap_grip_upside_down:{obj_z_w.z:.2f}"
@@ -961,12 +976,12 @@ def _sku_packaging_group(sku):
         return "pouch"
     if sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓", "奥利奥原味", "奥利奥草莓"):
         return "box"
-    if sku in ("银鹭八宝粥", "CoCo罐"):
+    if sku in ("银鹭八宝粥", "CoCo罐", "东鹏特饮"):
         return "can"
     return "bottle"
 
 
-# Physically liftable, high-force-closure (fc_dot <= -0.75) pairing between solved grasp modes & CCTV orientations!
+# Physically liftable, size-matched, high-force-closure pairing between solved grasp modes & CCTV orientations!
 # Strictly EXCLUDES un-liftable flat-palm waiter-tray modes (bucket_underhand_cup / can_underhand_cup / pouch_underhand_cradle / box_underhand_cradle).
 #   overhand  : 手在上/手背朝上 (pose/#00,#01,#05,#07,#13,#20,#23,#27)
 #   side_hold : 手在侧/大拇指朝上 (pose/#02,#04,#06,#10,#12,#22,#24,#25,#26)
@@ -977,8 +992,9 @@ MODE_VALID_ORIENTS = {
     "bottle_upper_shoulder_pull": ["overhand", "side_hold", "underhand"],
     "pouch_thumb_face_grab":     ["side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
-    # Wide-span full-hand cup noodle hug (exclusively solid 5-finger body wrap; removes open flat-palm lid mode!)
-    "bucket_full_body_hug":      ["overhand", "side_hold", "underhand"],
+    # Wide-span cup noodle holds (overhand/underhand full body hug + wide 14cm lid claw; removes awkward wrist-glued side_hold!)
+    "bucket_full_body_hug":      ["overhand", "underhand"],
+    "bucket_wide_lid_claw":      ["overhand"],
     # Overhand & top-cap modes (strictly overhand so cap stays UP under gravity — zero upside-down bottle balancing!)
     "cyl_top_cap_claw":          ["overhand"],
     "bottle_neck_hang":          ["overhand"],
@@ -1000,19 +1016,33 @@ DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "bottle_upper_shoulder_p
 
 
 def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
-    """Balanced real-CCTV sampling across Overhand (~40%), Side-Hold (~30%), and Oblique-Underhand (~30%)."""
+    """Balanced real-CCTV sampling across Overhand (~40%), Side-Hold (~30%), and Oblique-Underhand (~30%),
+    with strict size-matched SKU rules (small cans never swallowed in fist; heavy 1L jugs & 136mm buckets gripped solidly)."""
     if "modes" not in sku_entry:
         return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "overhand", sku_entry["instances"]
 
     all_modes = [m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS]
-    # Exclude weak/awkward end-pinch on long Oreo boxes
+    # Enforce physical SKU-size grasp compatibility
     if sku in ("奥利奥原味", "奥利奥草莓"):
         all_modes = [m for m in all_modes if m != "box_end_pinch"] or all_modes
+    elif sku == "东鹏特饮":
+        # Small 61x87.5mm gold can: ban tall-bottle neck/cap wraps that swallow the entire can behind the fist!
+        all_modes = [m for m in all_modes if m in ("cyl_precision_3finger", "can_upper_body_grab", "cyl_side_wrap")] or all_modes
+    elif sku == "冰红茶":
+        # Heavy 1L rectangular jug (110x84x229mm): ban flat horizontal center pinch!
+        all_modes = [m for m in all_modes if m != "bottle_horiz_mid"] or all_modes
+    elif sku == "中沃体质能量":
+        # Thick 80mm energy bottle: ban narrow cap/neck hang!
+        all_modes = [m for m in all_modes if m not in ("cyl_top_cap_claw", "bottle_neck_hang")] or all_modes
 
     # Map each orientation to its compatible available modes for this SKU
     orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
     for m in all_modes:
         for ori in MODE_VALID_ORIENTS[m]:
+            # Small 61x87.5mm gold can: ban ALL overhand grips (back of hand covers 90%+ of tiny can from top CCTV!);
+            # keep visible side_hold & underhand where pull-tab can & label stay clearly visible & proportionate!
+            if sku == "东鹏特饮" and ori == "overhand":
+                continue
             orient_to_modes[ori].append(m)
 
     orient_weights = {"overhand": 0.40, "side_hold": 0.30, "underhand": 0.30}
@@ -1026,8 +1056,11 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
     if hand_orient == "underhand":
         ws = [1.8 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
         mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
-    elif sku == "康师傅桶面" and hand_orient == "overhand" and "bucket_full_body_hug" in cand_modes and "bucket_top_rim" in cand_modes:
-        mode_name = rng.choices(["bucket_full_body_hug", "bucket_top_rim"], weights=[0.75, 0.25], k=1)[0]
+    elif sku == "康师傅桶面" and hand_orient == "overhand" and "bucket_full_body_hug" in cand_modes and "bucket_wide_lid_claw" in cand_modes:
+        mode_name = rng.choices(["bucket_full_body_hug", "bucket_wide_lid_claw"], weights=[0.55, 0.45], k=1)[0]
+    elif sku == "东鹏特饮" and "cyl_precision_3finger" in cand_modes:
+        ws = [2.2 if m == "cyl_precision_3finger" else 1.0 for m in cand_modes]
+        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
     else:
         mode_name = rng.choice(cand_modes)
 
@@ -1129,29 +1162,29 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
                 ty = rng.uniform(max(-0.46, y_front_min), -0.36)
                 x_hi = max(0.12, _door_safe_max_x(ty, door_angle_deg))
                 tx = rng.uniform(0.06, x_hi)
-                tz = rng.uniform(0.86, 1.24)
+                tz = rng.uniform(0.86, 1.18)
             elif zone == "lens_closeup":
-                # Close high pass beneath top camera lens (large crisp hero item in upper-mid frame, zero frustum clip!)
+                # Close natural pass beneath top camera lens (capped at Z<=1.17m so >=37cm below 1.545m lens: zero giant small-item foreshortening!)
                 ty = rng.uniform(max(-0.54, y_front_min), -0.38)
                 x_hi = max(0.12, _door_safe_max_x(ty, door_angle_deg))
                 tx = rng.uniform(0.04, x_hi)
-                tz = rng.uniform(1.06, 1.32)
+                tz = rng.uniform(1.00, 1.17)
             elif zone == "mid_doorway_right":
                 # Center-right & right half near open glass door (u=0.52..0.84!)
                 ty = rng.uniform(max(-0.72, y_front_min), -0.40)
                 x_hi = max(0.24, _door_safe_max_x(ty, door_angle_deg))
                 tx = rng.uniform(min(0.20, x_hi - 0.08), x_hi)
-                tz = rng.uniform(0.84, 1.26)
+                tz = rng.uniform(0.84, 1.18)
             elif zone == "low_pullout":
                 # Lower shelf / waist pull-out across full doorway width
                 ty = rng.uniform(max(-0.76, y_front_min), -0.42)
                 x_hi = max(0.12, _door_safe_max_x(ty, door_angle_deg))
                 tx = rng.uniform(-0.14, x_hi)
-                tz = rng.uniform(0.74, 1.00)
+                tz = rng.uniform(0.74, 0.98)
             else:  # mid_doorway_left
                 ty = rng.uniform(max(-0.74, y_front_min), -0.42)
                 tx = rng.uniform(-0.18, 0.22)
-                tz = rng.uniform(0.84, 1.24)
+                tz = rng.uniform(0.84, 1.18)
 
             target = Vector((tx, ty, tz))
             offset = target - S_w
@@ -1179,7 +1212,7 @@ def sample_ik_wrist_target(rng, attempt=0, stance_name="", sku="", rig_ref=None,
         target.y = max(-0.86, min(y_max_safe, target.y))
         x_max_safe = _door_safe_max_x(target.y, door_angle_deg)
         target.x = max(-0.22, min(x_max_safe, target.x))
-        target.z = max(0.72, min(1.42, target.z))
+        target.z = max(0.72, min(1.22, target.z))
         return target, roll_d, ext_d, uln_d
 
     # Fallback to baseline box
@@ -1217,9 +1250,12 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng):
     if not (ua_pb and la_pb and wr_pb and wr_pri):
         return False
 
+    obj_bvh = _build_world_bvh(obj)
+    if obj_bvh is None:
+        return False
+
     corners, _ = _bbox_sample_points_world(obj)
     obj_c = sum(corners, Vector((0.0, 0.0, 0.0))) / float(len(corners))
-    r_obj = max(0.032, min(0.085, max((c - obj_c).length for c in corners) * 0.58))
     S_oth = rig.matrix_world @ ua_pb.head
     W_pri = rig.matrix_world @ wr_pri.head
 
@@ -1228,66 +1264,89 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng):
     away_pri = away_pri.normalized() if away_pri.length > 1e-4 else Vector((0.0, 0.0, -1.0))
     from_sh = (S_oth - obj_c)
     from_sh = from_sh.normalized() if from_sh.length > 1e-4 else Vector((0.0, -1.0, 0.0))
-    cradle_dir = (0.55 * away_pri + 0.45 * from_sh + Vector((0.0, 0.0, -0.35))).normalized()
-    wt_other = obj_c + cradle_dir * (r_obj + 0.044)
+    cradle_dir = (0.50 * away_pri + 0.50 * from_sh + Vector((0.0, 0.0, -0.35))).normalized()
+
+    # Exact surface contact anchor on the opposite/lower surface of the product mesh
+    probe_pt = obj_c + cradle_dir * 0.28
+    p_surf, n_surf, _, _ = obj_bvh.find_nearest(probe_pt)
+    if p_surf is None:
+        return False
+    if n_surf.dot(cradle_dir) < 0:
+        n_surf = -n_surf
+    n_surf = n_surf.normalized()
 
     # Soft natural supporting cradle curl on secondary hand
     sgn = 1.0 if other == "R" else -1.0
     for k, fi in enumerate((2, 3, 4, 5)):
-        casc = 1.0 + 0.08 * k
-        for j, deg in ((1, 28.0), (2, 36.0), (3, 18.0)):
+        casc = 1.0 + 0.06 * k
+        for j, deg in ((1, 24.0), (2, 30.0), (3, 16.0)):
             pb = rig.pose.bones.get(f"finger{fi}-{j}.{other}")
             if pb is not None:
-                pb.rotation_quaternion = Euler((math.radians(deg * casc), 0.0, math.radians((3.0 - 2.0 * k) * sgn if j == 1 else 0.0)), "XYZ").to_quaternion()
-    for j, (rx, ry, rz) in ((1, (22.0, -24.0 * sgn, -16.0 * sgn)), (2, (20.0, 0.0, 0.0)), (3, (14.0, 0.0, 0.0))):
+                pb.rotation_quaternion = Euler((math.radians(deg * casc), 0.0, math.radians((4.0 - 2.5 * k) * sgn if j == 1 else 0.0)), "XYZ").to_quaternion()
+    for j, (rx, ry, rz) in ((1, (20.0, -22.0 * sgn, -16.0 * sgn)), (2, (18.0, 0.0, 0.0)), (3, (12.0, 0.0, 0.0))):
         pb = rig.pose.bones.get(f"finger1-{j}.{other}")
         if pb is not None:
             pb.rotation_quaternion = Euler((math.radians(rx), math.radians(ry), math.radians(rz)), "XYZ").to_quaternion()
 
-    ori_other = rng.choice(["underhand", "side_hold"])
-    w_act = C.solve_arm_ik_to_wrist(
-        rig, wt_other,
-        forearm_roll_delta_deg=rng.uniform(-12.0, 12.0),
-        wrist_ext_delta_deg=rng.uniform(-8.0, 10.0),
-        wrist_ulnar_delta_deg=rng.uniform(-6.0, 6.0),
-        side=other,
-        hand_orient=ori_other,
-    )
-    bpy.context.view_layer.update()
+    # Try 2 natural supporting orientations (underhand cradle vs side_hold steady) with exact surface-slide search!
+    orients_try = ["underhand", "side_hold"] if rng.random() < 0.65 else ["side_hold", "underhand"]
+    roll_d = rng.uniform(-10.0, 10.0)
+    ext_d = rng.uniform(-6.0, 8.0)
+    uln_d = rng.uniform(-5.0, 5.0)
+    sh_to_surf = (p_surf - S_oth)
+    sh_to_surf = sh_to_surf.normalized() if sh_to_surf.length > 1e-4 else Vector((0.0, 1.0, 0.0))
 
-    # Strict 5-point anatomical & collision safety verification
-    if (w_act - wt_other).length > 0.035:
-        _revert(); return False
-    if (w_act - W_pri).length < 0.095:
-        _revert(); return False
-    E_oth = rig.matrix_world @ la_pb.head
-    v_up = (E_oth - S_oth).normalized()
-    v_lo = (w_act - E_oth).normalized()
-    el_deg = math.degrees(math.acos(max(-1.0, min(1.0, v_up.dot(v_lo)))))
-    if el_deg < 24.0 or el_deg > 118.0:
-        _revert(); return False
-    ok_cab, _ = check_hand_clear(rig, clearance_m=0.012, side=other)
-    if not ok_cab:
-        _revert(); return False
+    for ori_other in orients_try:
+        # Place wrist ~7cm back toward shoulder from surface contact so fingertips/palm land RIGHT onto p_surf!
+        for standoff in (0.012, 0.022, 0.032, 0.042, 0.054):
+            wt_other = p_surf + n_surf * standoff - sh_to_surf * 0.068
+            w_act = C.solve_arm_ik_to_wrist(
+                rig, wt_other,
+                forearm_roll_delta_deg=roll_d,
+                wrist_ext_delta_deg=ext_d,
+                wrist_ulnar_delta_deg=uln_d,
+                side=other,
+                hand_orient=ori_other,
+            )
+            bpy.context.view_layer.update()
 
-    # Verify secondary fingertips stay cleanly outside the held object mesh AND actually contact/support it (<=1.8cm, zero mid-air hover!)
-    obj_bvh = _build_world_bvh(obj)
-    if obj_bvh is not None:
-        near_cnt = 0
-        for fi in (1, 2, 3, 4, 5):
-            pb_f = rig.pose.bones.get(f"finger{fi}-3.{other}")
-            if pb_f is None:
+            if (w_act - wt_other).length > 0.038:
                 continue
-            tip = rig.matrix_world @ pb_f.tail
-            loc, nrm, _, dist = obj_bvh.find_nearest(tip)
-            if loc is not None:
-                if (tip - loc).dot(nrm) < -0.002:
-                    _revert(); return False
-                if dist <= 0.018:
-                    near_cnt += 1
-        if near_cnt < 2:
-            _revert(); return False
-    return True
+            if (w_act - W_pri).length < 0.085:
+                continue
+            E_oth = rig.matrix_world @ la_pb.head
+            v_up = (E_oth - S_oth).normalized()
+            v_lo = (w_act - E_oth).normalized()
+            el_deg = math.degrees(math.acos(max(-1.0, min(1.0, v_up.dot(v_lo)))))
+            if el_deg < 24.0 or el_deg > 118.0:
+                continue
+            ok_cab, _ = check_hand_clear(rig, clearance_m=0.010, side=other)
+            if not ok_cab:
+                continue
+
+            # Check ALL secondary phalanx tips & mid-joints: strictly outside mesh (> -1mm) AND >=2 tips near (<=2.4cm)!
+            clip_found = False
+            near_cnt = 0
+            for fi in (1, 2, 3, 4, 5):
+                for j_chk in (2, 3):
+                    pb_f = rig.pose.bones.get(f"finger{fi}-{j_chk}.{other}")
+                    if pb_f is None:
+                        continue
+                    pt = rig.matrix_world @ pb_f.tail
+                    loc, nrm, _, dist = obj_bvh.find_nearest(pt)
+                    if loc is not None:
+                        if (pt - loc).dot(nrm) < -0.0015:
+                            clip_found = True
+                            break
+                        if j_chk == 3 and dist <= 0.024:
+                            near_cnt += 1
+                if clip_found:
+                    break
+            if (not clip_found) and near_cnt >= 2:
+                return True
+
+    _revert()
+    return False
 
 
 def main():
@@ -1566,7 +1625,9 @@ def main():
                 break
 
         two_handed_used = False
-        if clear_ok and (phone_state is None) and TWO_HAND_PROB > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < TWO_HAND_PROB:
+        bulky_skus = {"康师傅桶面", "冰红茶", "魔法士", "奥利奥原味", "奥利奥草莓"}
+        eff_two_hand_prob = min(0.65, TWO_HAND_PROB * 1.6) if sku in bulky_skus else TWO_HAND_PROB
+        if clear_ok and (phone_state is None) and eff_two_hand_prob > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < eff_two_hand_prob:
             two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng)
 
         if IK_TRAJ_ENABLED:
