@@ -57,14 +57,14 @@ SKU_MODES_DEFAULT = {
     "银鹭八宝粥": ["cyl_side_wrap", "cyl_precision_3finger"],
     "CoCo罐": ["cyl_side_wrap", "cyl_precision_3finger"],
     "冰红茶": ["large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle"],
-    "王老吉": ["box_side_wrap", "box_diagonal_carry"],
-    "酸酸乳原味": ["box_side_wrap", "box_diagonal_carry"],
-    "酸酸乳草莓": ["box_side_wrap", "box_diagonal_carry"],
-    "酸酸乳蓝莓": ["box_side_wrap", "box_diagonal_carry"],
+    "王老吉": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
+    "酸酸乳原味": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
+    "酸酸乳草莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
+    "酸酸乳蓝莓": ["box_side_wrap", "box_diagonal_carry", "box_end_pinch"],
     "奥利奥原味": ["long_box_wrap", "box_diagonal_carry"],
     "奥利奥草莓": ["long_box_wrap", "box_diagonal_carry"],
     "康师傅桶面": ["bucket_full_body_hug"],
-    "魔法士": ["pouch_thumb_face_grab", "pouch_side_hold"],
+    "魔法士": ["pouch_thumb_face_grab", "pouch_side_hold", "pouch_flat_pinch"],
 }
 
 # Allow running a targeted showcase subset via SIM5_ARGS={"plan": {"水溶C100": [...], ...}}

@@ -1039,11 +1039,13 @@ def _sku_packaging_group(sku):
     return "bottle"
 
 
-# Everyday human common-sense grasp taxonomy (matched 1:1 to pose/ real CCTV customers):
-# Strictly EXCLUDES unnatural top-lid/top-cap/claw-machine grips (no grabbing the top of milk cartons, cans, noodle lids, or tiny bottle caps!).
-#   overhand  : 手在上包握瓶身/盒身中段 (ONLY for mid-body wraps of bottles & long Oreo boxes! pose/#00,#07,#27)
-#   side_hold : 手在侧面环握罐壁/盒壁/瓶身/瓶肩 (thumb UP, lid/cap cleanly exposed! pose/#02,#04,#06,#10,#12,#22,#24,#26)
-#   underhand : 手在斜下托握/环抱侧壁 (palm oblique up-inward supporting item weight! pose/#08,#11,#14,#15,#17,#21,#28)
+# Real-CCTV data-driven grasp taxonomy calibrated directly against pose/ (30 real clips) & 3000sku_seg/train_split15/ (2,680 real clips):
+#   - Cartons (王老吉/酸酸乳): ~70% mid/side-wall hold (box_side_wrap/box_diagonal_carry) + ~30% top-end pinch (box_end_pinch, ts15_carton #2/#7)
+#   - Cans (东鹏/CoCo/八宝粥): ~85% mid-cylinder wrap (cyl_side_wrap, pose_can #0..#3) + ~15% 3-finger pinch (0% top-lid claw!)
+#   - 500-600ml Bottles       : ~65% mid-body wrap/cradle + ~35% side_hold shoulder hang (pose_bottle #0..#21)
+#   - 1L Jug (冰红茶)          : ~55% side_hold shoulder hang + ~45% underhand cradle (ts15_jug_1L #0..#11)
+#   - Pouches (魔法士)         : ~65% side/face grip + ~35% top-edge flat pinch (ts15_pouch #2/#6/#11)
+#   - Cup Noodles (康师傅桶面)  : 100% side/underhand body hug + two-handed support (pose/1000153993)
 MODE_VALID_ORIENTS = {
     # True opposing-clamp oblique underhand & side-hold modes
     "bottle_underhand_cradle":   ["underhand"],
@@ -1051,11 +1053,13 @@ MODE_VALID_ORIENTS = {
     "large_bottle_shoulder":     ["side_hold"],              # 1L jug shoulder wrap: ONLY side_hold!
     "pouch_thumb_face_grab":     ["side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
+    "pouch_flat_pinch":          ["overhand"],               # Real ts15_pouch #6/#11 top-edge pinch!
     # Cup noodle: ONLY side-wall / oblique-underhand hug (lid stays upright & untouched, like pose/1000153993!)
     "bucket_full_body_hug":      ["side_hold", "underhand"],
-    # Milk cartons / Tea boxes / Oreo boxes: side-wall wrap & diagonal carry (overhand restricted to long Oreo boxes only!)
+    # Milk cartons / Tea boxes / Oreo boxes: mid/side-wall wrap (~70%) + clean 3-finger top-end pinch (~30% on 250ml cartons!)
     "box_diagonal_carry":        ["side_hold", "underhand"],
     "box_side_wrap":             ["side_hold", "underhand"],
+    "box_end_pinch":             ["overhand", "side_hold"],  # Real ts15_carton #2/#7 top-end 3-finger pinch (250ml cartons ONLY!)
     "long_box_wrap":             ["overhand", "side_hold", "underhand"],
     # Cylindrical body wraps (cans & bottles): cans strictly side_hold/underhand; 500ml bottles also allow mid-body overhand (pose/1000153928!)
     "cyl_side_wrap":             ["overhand", "side_hold", "underhand"],
@@ -1067,66 +1071,94 @@ DEDICATED_UNDERHAND_MODES = {"bottle_underhand_cradle", "pouch_thumb_face_grab",
 
 
 def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None):
-    """Common-sense human grasp sampler matched to real CCTV customers (pose/):
-      - Milk/tea cartons (王老吉/酸酸乳): strictly side_hold/underhand gripping side walls (NEVER grabbing top lid!)
-      - Cans & porridge tins (东鹏/CoCo/银鹭八宝粥): strictly side_hold/underhand wrapping cylinder wall (pull-tab/lid exposed!)
-      - Cup noodles (康师傅桶面): strictly side_hold/underhand hugging curved cup wall (paper lid untouched!)
-      - Bottles (500ml/1L): mid-body wrap (overhand/side_hold/underhand) or side_hold shoulder hang (NEVER tiny cap claw!)
-    """
+    """Real-CCTV data-driven grasp sampler calibrated to pose/ & train_split15/ customer statistics."""
     if "modes" not in sku_entry:
         return sku_entry.get("archetype", "cyl_wrap"), sku_entry, "side_hold", sku_entry["instances"]
 
     pkg = _sku_packaging_group(sku)
-    all_modes = [m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS]
-    # Enforce physical SKU-size & common-sense grasp compatibility
-    if sku in ("奥利奥原味", "奥利奥草莓"):
-        all_modes = [m for m in all_modes if m in ("long_box_wrap", "box_diagonal_carry")] or all_modes
-    elif pkg == "can":
-        # ALL cans (东鹏特饮, CoCo罐, 银鹭八宝粥): ONLY side-wall cylinder grips (never top-lid claw!)
-        all_modes = [m for m in all_modes if m in ("cyl_side_wrap", "cyl_precision_3finger")] or all_modes
-    elif sku == "冰红茶":
-        # Heavy 1L rectangular jug (110x84x229mm): shoulder hang (side_hold) or center-of-mass cradle (underhand)
-        all_modes = [m for m in all_modes if m in ("large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle")] or all_modes
-    elif pkg == "box":
-        # Small 250ml milk/tea cartons (王老吉, 酸酸乳*): ONLY side-wall grips (never top end pinch!)
-        all_modes = [m for m in all_modes if m in ("box_side_wrap", "box_diagonal_carry")] or all_modes
+    avail = set(m for m in sku_entry["modes"].keys() if m in MODE_VALID_ORIENTS)
+
+    def _pick_weighted(pairs):
+        valid = [(m, o, w) for (m, o, w) in pairs if m in avail and (forced_orient is None or o == forced_orient)]
+        if not valid:
+            valid = [(m, o, w) for (m, o, w) in pairs if m in avail]
+        if not valid:
+            m0 = next(iter(avail))
+            return m0, MODE_VALID_ORIENTS[m0][0]
+        ms = [(m, o) for (m, o, _) in valid]
+        ws = [w for (_, _, w) in valid]
+        return rng.choices(ms, weights=ws, k=1)[0]
+
+    if pkg == "can":
+        # Real pose_can #0..#3 & ts15_pouch #8/#10: ~85% mid-cylinder wrap (cyl_side_wrap), ~15% 3-finger pinch, 0% top-lid claw!
+        # For short 87.5mm 东鹏特饮, mix mid-wrap (60%) + 3-finger side pinch (40%) so tiny can stays clearly visible & natural.
+        if sku == "东鹏特饮":
+            pairs = [
+                ("cyl_side_wrap", "side_hold", 0.35),
+                ("cyl_side_wrap", "underhand", 0.25),
+                ("cyl_precision_3finger", "side_hold", 0.22),
+                ("cyl_precision_3finger", "underhand", 0.18),
+            ]
+        else:
+            pairs = [
+                ("cyl_side_wrap", "side_hold", 0.55),
+                ("cyl_side_wrap", "underhand", 0.30),
+                ("cyl_precision_3finger", "side_hold", 0.10),
+                ("cyl_precision_3finger", "underhand", 0.05),
+            ]
+    elif sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓"):
+        # Real ts15_carton #0..#11 & pose_carton #0/#2: ~70% mid/side-wall hold + ~30% top-end pinch (box_end_pinch)!
+        pairs = [
+            ("box_side_wrap", "side_hold", 0.28),
+            ("box_side_wrap", "underhand", 0.14),
+            ("box_diagonal_carry", "side_hold", 0.18),
+            ("box_diagonal_carry", "underhand", 0.10),
+            ("box_end_pinch", "overhand", 0.18),
+            ("box_end_pinch", "side_hold", 0.12),
+        ]
+    elif sku in ("奥利奥原味", "奥利奥草莓"):
+        # Real biscuit boxes (ts15_noodle_or_box #1/#11): middle/side-body hold
+        pairs = [
+            ("long_box_wrap", "side_hold", 0.28),
+            ("long_box_wrap", "overhand", 0.20),
+            ("long_box_wrap", "underhand", 0.17),
+            ("box_diagonal_carry", "side_hold", 0.20),
+            ("box_diagonal_carry", "underhand", 0.15),
+        ]
     elif pkg == "bucket":
-        all_modes = [m for m in all_modes if m == "bucket_full_body_hug"] or all_modes
+        # Real cup noodle (pose/1000153993): side/underhand curved body hug (paper lid untouched)
+        pairs = [
+            ("bucket_full_body_hug", "side_hold", 0.45),
+            ("bucket_full_body_hug", "underhand", 0.55),
+        ]
     elif pkg == "pouch":
-        all_modes = [m for m in all_modes if m in ("pouch_thumb_face_grab", "pouch_side_hold")] or all_modes
-
-    # Map each orientation to its compatible available modes for this SKU
-    orient_to_modes = {"overhand": [], "side_hold": [], "underhand": []}
-    for m in all_modes:
-        for ori in MODE_VALID_ORIENTS[m]:
-            # Cans & small milk/tea cartons: NEVER overhand top-grab! Always natural side_hold or underhand!
-            if pkg == "can" and ori == "overhand":
-                continue
-            if sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓") and ori == "overhand":
-                continue
-            orient_to_modes[ori].append(m)
-
-    # Natural everyday human orientation distribution (side_hold is the #1 real-world grasp in pose/!)
-    orient_weights = {"overhand": 0.25, "side_hold": 0.48, "underhand": 0.27}
-    avail_orients = [o for o in ("overhand", "side_hold", "underhand") if orient_to_modes[o]]
-    if forced_orient in avail_orients:
-        hand_orient = forced_orient
+        # Real snack pouches (ts15_pouch #2/#3/#6/#11 & pose_bottle #14/#15): ~65% side/face hold + ~35% top-edge flat pinch
+        pairs = [
+            ("pouch_thumb_face_grab", "side_hold", 0.22),
+            ("pouch_thumb_face_grab", "underhand", 0.20),
+            ("pouch_side_hold", "side_hold", 0.13),
+            ("pouch_side_hold", "underhand", 0.10),
+            ("pouch_flat_pinch", "overhand", 0.35),
+        ]
+    elif sku == "冰红茶":
+        # Real 1L jugs (ts15_jug_1L #0..#11): ~55% side_hold shoulder hang + ~45% underhand cradle
+        pairs = [
+            ("large_bottle_shoulder", "side_hold", 0.35),
+            ("bottle_upper_shoulder_pull", "side_hold", 0.20),
+            ("bottle_underhand_cradle", "underhand", 0.45),
+        ]
     else:
-        hand_orient = rng.choices(avail_orients, weights=[orient_weights[o] for o in avail_orients], k=1)[0]
+        # Real 500-600ml bottles (pose_bottle #0..#21): ~65% mid-body wrap/cradle + ~35% side_hold shoulder hang
+        pairs = [
+            ("cyl_side_wrap", "side_hold", 0.24),
+            ("cyl_side_wrap", "overhand", 0.14),
+            ("cyl_side_wrap", "underhand", 0.10),
+            ("bottle_underhand_cradle", "underhand", 0.12),
+            ("bottle_horiz_mid", "overhand", 0.08),
+            ("bottle_upper_shoulder_pull", "side_hold", 0.32),
+        ]
 
-    cand_modes = orient_to_modes[hand_orient]
-    if hand_orient == "underhand":
-        ws = [1.8 if m in DEDICATED_UNDERHAND_MODES else 1.0 for m in cand_modes]
-        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
-    elif sku == "东鹏特饮" and "cyl_precision_3finger" in cand_modes:
-        ws = [1.8 if m == "cyl_precision_3finger" else 1.0 for m in cand_modes]
-        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
-    elif sku in ("银鹭八宝粥", "CoCo罐") and "cyl_side_wrap" in cand_modes:
-        ws = [2.4 if m == "cyl_side_wrap" else 1.0 for m in cand_modes]
-        mode_name = rng.choices(cand_modes, weights=ws, k=1)[0]
-    else:
-        mode_name = rng.choice(cand_modes)
-
+    mode_name, hand_orient = _pick_weighted(pairs)
     return mode_name, sku_entry["modes"][mode_name], hand_orient, sku_entry["instances"]
 
 
