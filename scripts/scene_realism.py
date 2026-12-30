@@ -1582,7 +1582,9 @@ def randomize_store_environment(rng, enable_props=False):
 # Phase 2.1: East Asian Hand Skin (RANDOM_WALK_SKIN + AO Creases + Mottling + Lunula Nails)
 # ---------------------------------------------------------------------------
 def _enrich_bsdf_skin_base_color(nt, bsdf):
-    """Inject AO finger-web/knuckle reddish creases + low-freq blood mottling + subtle dorsal undertone."""
+    """Inject realistic East Asian CCTV skin tone, dual-scale contact/anatomical AO,
+    subcutaneous mottling/pigmentation/veins, spatially varying matte-satin roughness,
+    and 1080p-visible multi-scale epidermal micro-bump (fixes smooth glossy CG plastic skin!)."""
     if nt.nodes.get("_Phase2_SkinAO") is not None:
         return
     bc_inp = bsdf.inputs.get("Base Color")
@@ -1590,113 +1592,205 @@ def _enrich_bsdf_skin_base_color(nt, bsdf):
         return
     src_socket = bc_inp.links[0].from_socket
 
-    # 1. AO (2.2cm) -> warm reddish darkened contact creases where fingers press firmly against products & knuckles
-    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
-    ao.name = "_Phase2_SkinAO"
-    ao.samples = 16
-    ao.inputs["Distance"].default_value = 0.022
+    # 0. Calibrate overly pale/pinkish MPFB2 diffuse toward real convenience-store CCTV East Asian skin
+    hsv_tone = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_tone.name = "_Phase2_SkinToneCalib"
+    hsv_tone.inputs["Hue"].default_value = 0.505       # gentle warm olive-yellow shift off bubblegum pink
+    hsv_tone.inputs["Saturation"].default_value = 0.89
+    hsv_tone.inputs["Value"].default_value = 0.83      # ground luminance so bright female hands don't blow out under cool LED
+    nt.links.new(src_socket, hsv_tone.inputs["Color"])
+    base_col_sock = hsv_tone.outputs["Color"]
+
+    # 1a. Tight contact AO (1.4cm) -> deep warm brownish-red contact creases where pads press products & finger webs
+    ao_tight = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao_tight.name = "_Phase2_SkinAO"
+    ao_tight.samples = 16
+    ao_tight.inputs["Distance"].default_value = 0.014
 
     hsv_crease = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv_crease.inputs["Hue"].default_value = 0.484
-    hsv_crease.inputs["Saturation"].default_value = 1.32
-    hsv_crease.inputs["Value"].default_value = 0.56
+    hsv_crease.inputs["Hue"].default_value = 0.482
+    hsv_crease.inputs["Saturation"].default_value = 1.35
+    hsv_crease.inputs["Value"].default_value = 0.44
 
     mix_ao = nt.nodes.new("ShaderNodeMix")
     mix_ao.data_type = "RGBA"
 
-    # 2. Subcutaneous blood-tone mottling (breaks flat uniform CG skin)
+    # 1b. Broad sculptural AO (4.8cm) -> subtle palm-cup, knuckle & tendon-valley 3D depth under overhead light
+    ao_broad = nt.nodes.new("ShaderNodeAmbientOcclusion")
+    ao_broad.name = "_Phase2_SkinAOBroad"
+    ao_broad.samples = 16
+    ao_broad.inputs["Distance"].default_value = 0.048
+
+    hsv_broad = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_broad.inputs["Hue"].default_value = 0.495
+    hsv_broad.inputs["Saturation"].default_value = 1.08
+    hsv_broad.inputs["Value"].default_value = 0.80
+
+    mix_ao_broad = nt.nodes.new("ShaderNodeMix")
+    mix_ao_broad.data_type = "RGBA"
+
+    # 2. Subcutaneous blood-tone mottling + medium pigmentation grain (breaks flat uniform CG paint)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     n_mottle = nt.nodes.new("ShaderNodeTexNoise")
-    n_mottle.inputs["Scale"].default_value = 18.0
-    n_mottle.inputs["Detail"].default_value = 3.5
+    n_mottle.inputs["Scale"].default_value = 16.0
+    n_mottle.inputs["Detail"].default_value = 4.0
 
     hsv_mottle = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv_mottle.inputs["Hue"].default_value = 0.490
-    hsv_mottle.inputs["Saturation"].default_value = 1.15
-    hsv_mottle.inputs["Value"].default_value = 0.94
+    hsv_mottle.inputs["Hue"].default_value = 0.489
+    hsv_mottle.inputs["Saturation"].default_value = 1.16
+    hsv_mottle.inputs["Value"].default_value = 0.92
 
     mr_mottle = nt.nodes.new("ShaderNodeMapRange")
     mr_mottle.clamp = True
-    mr_mottle.inputs["From Min"].default_value = 0.30
+    mr_mottle.inputs["From Min"].default_value = 0.28
     mr_mottle.inputs["From Max"].default_value = 0.72
     mr_mottle.inputs["To Min"].default_value = 0.0
-    mr_mottle.inputs["To Max"].default_value = 0.26
+    mr_mottle.inputs["To Max"].default_value = 0.24
 
     mix_mottle = nt.nodes.new("ShaderNodeMix")
     mix_mottle.data_type = "RGBA"
 
-    # 3. Very subtle dorsal cool-vein undertone (6% max weight)
+    n_pigment = nt.nodes.new("ShaderNodeTexNoise")
+    n_pigment.inputs["Scale"].default_value = 54.0
+    n_pigment.inputs["Detail"].default_value = 5.0
+    n_pigment.inputs["Roughness"].default_value = 0.65
+
+    hsv_pigment = nt.nodes.new("ShaderNodeHueSaturation")
+    hsv_pigment.inputs["Hue"].default_value = 0.506
+    hsv_pigment.inputs["Saturation"].default_value = 1.08
+    hsv_pigment.inputs["Value"].default_value = 0.88
+
+    mr_pigment = nt.nodes.new("ShaderNodeMapRange")
+    mr_pigment.clamp = True
+    mr_pigment.inputs["From Min"].default_value = 0.35
+    mr_pigment.inputs["From Max"].default_value = 0.78
+    mr_pigment.inputs["To Min"].default_value = 0.0
+    mr_pigment.inputs["To Max"].default_value = 0.14
+
+    mix_pigment = nt.nodes.new("ShaderNodeMix")
+    mix_pigment.data_type = "RGBA"
+
+    # 3. Subtle dorsal cool-olive vein undertone (8% max weight)
     n_vein = nt.nodes.new("ShaderNodeTexNoise")
-    n_vein.inputs["Scale"].default_value = 11.0
-    n_vein.inputs["Detail"].default_value = 4.0
+    n_vein.inputs["Scale"].default_value = 12.0
+    n_vein.inputs["Detail"].default_value = 4.5
+    n_vein.inputs["Distortion"].default_value = 0.6
     mr_vein = nt.nodes.new("ShaderNodeMapRange")
     mr_vein.clamp = True
-    mr_vein.inputs["From Min"].default_value = 0.56
-    mr_vein.inputs["From Max"].default_value = 0.78
+    mr_vein.inputs["From Min"].default_value = 0.55
+    mr_vein.inputs["From Max"].default_value = 0.77
     mr_vein.inputs["To Min"].default_value = 0.0
-    mr_vein.inputs["To Max"].default_value = 0.065
+    mr_vein.inputs["To Max"].default_value = 0.08
     hsv_vein = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv_vein.inputs["Hue"].default_value = 0.525
-    hsv_vein.inputs["Saturation"].default_value = 0.92
-    hsv_vein.inputs["Value"].default_value = 0.90
+    hsv_vein.inputs["Hue"].default_value = 0.532
+    hsv_vein.inputs["Saturation"].default_value = 0.90
+    hsv_vein.inputs["Value"].default_value = 0.86
     mix_vein = nt.nodes.new("ShaderNodeMix")
     mix_vein.data_type = "RGBA"
 
-    nt.links.new(src_socket, hsv_crease.inputs["Color"])
-    nt.links.new(ao.outputs["AO"], mix_ao.inputs["Factor"])
+    nt.links.new(base_col_sock, hsv_crease.inputs["Color"])
+    nt.links.new(ao_tight.outputs["AO"], mix_ao.inputs["Factor"])
     nt.links.new(hsv_crease.outputs["Color"], mix_ao.inputs["A"])
-    nt.links.new(src_socket, mix_ao.inputs["B"])
+    nt.links.new(base_col_sock, mix_ao.inputs["B"])
+
+    nt.links.new(mix_ao.outputs["Result"], hsv_broad.inputs["Color"])
+    nt.links.new(ao_broad.outputs["AO"], mix_ao_broad.inputs["Factor"])
+    nt.links.new(hsv_broad.outputs["Color"], mix_ao_broad.inputs["A"])
+    nt.links.new(mix_ao.outputs["Result"], mix_ao_broad.inputs["B"])
 
     nt.links.new(tc.outputs["Object"], n_mottle.inputs["Vector"])
     nt.links.new(n_mottle.outputs["Fac"], mr_mottle.inputs["Value"])
-    nt.links.new(mix_ao.outputs["Result"], hsv_mottle.inputs["Color"])
+    nt.links.new(mix_ao_broad.outputs["Result"], hsv_mottle.inputs["Color"])
     nt.links.new(mr_mottle.outputs["Result"], mix_mottle.inputs["Factor"])
-    nt.links.new(mix_ao.outputs["Result"], mix_mottle.inputs["A"])
+    nt.links.new(mix_ao_broad.outputs["Result"], mix_mottle.inputs["A"])
     nt.links.new(hsv_mottle.outputs["Color"], mix_mottle.inputs["B"])
+
+    nt.links.new(tc.outputs["Object"], n_pigment.inputs["Vector"])
+    nt.links.new(n_pigment.outputs["Fac"], mr_pigment.inputs["Value"])
+    nt.links.new(mix_mottle.outputs["Result"], hsv_pigment.inputs["Color"])
+    nt.links.new(mr_pigment.outputs["Result"], mix_pigment.inputs["Factor"])
+    nt.links.new(mix_mottle.outputs["Result"], mix_pigment.inputs["A"])
+    nt.links.new(hsv_pigment.outputs["Color"], mix_pigment.inputs["B"])
 
     nt.links.new(tc.outputs["Object"], n_vein.inputs["Vector"])
     nt.links.new(n_vein.outputs["Fac"], mr_vein.inputs["Value"])
-    nt.links.new(mix_mottle.outputs["Result"], hsv_vein.inputs["Color"])
+    nt.links.new(mix_pigment.outputs["Result"], hsv_vein.inputs["Color"])
     nt.links.new(mr_vein.outputs["Result"], mix_vein.inputs["Factor"])
-    nt.links.new(mix_mottle.outputs["Result"], mix_vein.inputs["A"])
+    nt.links.new(mix_pigment.outputs["Result"], mix_vein.inputs["A"])
     nt.links.new(hsv_vein.outputs["Color"], mix_vein.inputs["B"])
 
     nt.links.new(mix_vein.outputs["Result"], bc_inp)
 
-    # 4. Spatially varying skin roughness (0.38 oily knuckles/back-of-hand vs 0.56 matte skin)
+    # 4. ACTUALLY WIRE spatially varying matte-satin skin roughness (0.48..0.68 + rougher crevices).
+    #    Previously guarded by `not r_inp.is_linked`, which skipped completely because MPFB2 links Group Input.Roughness!
     r_inp = bsdf.inputs.get("Roughness")
-    if r_inp is not None and not r_inp.is_linked:
-        n_r = nt.nodes.new("ShaderNodeTexNoise")
-        n_r.inputs["Scale"].default_value = 28.0
-        n_r.inputs["Detail"].default_value = 4.0
+    if r_inp is not None and not nt.nodes.get("_Phase2_SkinRoughMap"):
+        for lnk in list(r_inp.links):
+            nt.links.remove(lnk)
+        n_r_broad = nt.nodes.new("ShaderNodeTexNoise")
+        n_r_broad.inputs["Scale"].default_value = 24.0
+        n_r_broad.inputs["Detail"].default_value = 4.5
+        n_r_fine = nt.nodes.new("ShaderNodeTexNoise")
+        n_r_fine.inputs["Scale"].default_value = 115.0
+        n_r_fine.inputs["Detail"].default_value = 6.0
+        n_r_fine.inputs["Roughness"].default_value = 0.65
+
+        r_mix = nt.nodes.new("ShaderNodeMath")
+        r_mix.operation = "MULTIPLY_ADD"
+        r_mix.inputs[1].default_value = 0.65  # 0.65 * broad + 0.35 * fine (scaled below)
+        r_fine_w = nt.nodes.new("ShaderNodeMath")
+        r_fine_w.operation = "MULTIPLY"
+        r_fine_w.inputs[1].default_value = 0.35
+
         mr_r = nt.nodes.new("ShaderNodeMapRange")
+        mr_r.name = "_Phase2_SkinRoughMap"
         mr_r.clamp = True
         mr_r.inputs["From Min"].default_value = 0.25
         mr_r.inputs["From Max"].default_value = 0.75
-        mr_r.inputs["To Min"].default_value = 0.37
-        mr_r.inputs["To Max"].default_value = 0.56
-        nt.links.new(tc.outputs["Object"], n_r.inputs["Vector"])
-        nt.links.new(n_r.outputs["Fac"], mr_r.inputs["Value"])
-        nt.links.new(mr_r.outputs["Result"], r_inp)
+        mr_r.inputs["To Min"].default_value = 0.48   # satin knuckle crests / fingertip pads
+        mr_r.inputs["To Max"].default_value = 0.68   # matte dry dorsal hand & forearm skin
 
-    # 5. Subtle multi-scale skin pores + micro-creases bump (eliminates smooth silicone wax look!)
+        # Deep AO creases are slightly more matte (+0.07) to eliminate shiny shadows in finger webs
+        crevice_add = nt.nodes.new("ShaderNodeMapRange")
+        crevice_add.clamp = True
+        crevice_add.inputs["From Min"].default_value = 0.0
+        crevice_add.inputs["From Max"].default_value = 1.0
+        crevice_add.inputs["To Min"].default_value = 0.07
+        crevice_add.inputs["To Max"].default_value = 0.0
+
+        r_final = nt.nodes.new("ShaderNodeMath")
+        r_final.operation = "ADD"
+        r_final.use_clamp = True
+
+        nt.links.new(tc.outputs["Object"], n_r_broad.inputs["Vector"])
+        nt.links.new(tc.outputs["Object"], n_r_fine.inputs["Vector"])
+        nt.links.new(n_r_fine.outputs["Fac"], r_fine_w.inputs[0])
+        nt.links.new(n_r_broad.outputs["Fac"], r_mix.inputs[0])
+        nt.links.new(r_fine_w.outputs["Value"], r_mix.inputs[2])
+        nt.links.new(r_mix.outputs["Value"], mr_r.inputs["Value"])
+        nt.links.new(ao_tight.outputs["AO"], crevice_add.inputs["Value"])
+        nt.links.new(mr_r.outputs["Result"], r_final.inputs[0])
+        nt.links.new(crevice_add.outputs["Result"], r_final.inputs[1])
+        nt.links.new(r_final.outputs["Value"], r_inp)
+
+    # 5. Multi-scale epidermal pores + dorsal skin grain & micro-wrinkle bump (visible at 1080p CCTV!)
     nor_inp = bsdf.inputs.get("Normal")
     if nor_inp is not None and not nt.nodes.get("_Phase2_SkinMicroBump"):
         n_pore = nt.nodes.new("ShaderNodeTexNoise")
-        n_pore.inputs["Scale"].default_value = 220.0
-        n_pore.inputs["Detail"].default_value = 6.0
-        n_pore.inputs["Roughness"].default_value = 0.65
+        n_pore.inputs["Scale"].default_value = 210.0
+        n_pore.inputs["Detail"].default_value = 7.0
+        n_pore.inputs["Roughness"].default_value = 0.68
         n_fold = nt.nodes.new("ShaderNodeTexNoise")
-        n_fold.inputs["Scale"].default_value = 42.0
-        n_fold.inputs["Detail"].default_value = 4.0
-        n_fold.inputs["Distortion"].default_value = 1.2
+        n_fold.inputs["Scale"].default_value = 52.0
+        n_fold.inputs["Detail"].default_value = 5.0
+        n_fold.inputs["Distortion"].default_value = 1.4
         mix_h = nt.nodes.new("ShaderNodeMath")
         mix_h.operation = "MULTIPLY_ADD"
-        mix_h.inputs[1].default_value = 0.65
+        mix_h.inputs[1].default_value = 0.55
         bump = nt.nodes.new("ShaderNodeBump")
         bump.name = "_Phase2_SkinMicroBump"
-        bump.inputs["Strength"].default_value = 0.14
-        bump.inputs["Distance"].default_value = 0.0008
+        bump.inputs["Strength"].default_value = 0.28
+        bump.inputs["Distance"].default_value = 0.0014
         nt.links.new(tc.outputs["Object"], n_pore.inputs["Vector"])
         nt.links.new(tc.outputs["Object"], n_fold.inputs["Vector"])
         nt.links.new(n_pore.outputs["Fac"], mix_h.inputs[0])
@@ -1708,7 +1802,20 @@ def _enrich_bsdf_skin_base_color(nt, bsdf):
 
 
 def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
-    """Upgrade MPFB2 East Asian skin & nails to Cycles RANDOM_WALK_SKIN + AO creases + mottling."""
+    """Upgrade MPFB2 East Asian skin & nails to authentic matte-satin Cycles RANDOM_WALK_SKIN
+    with decoupled nail node group, dual-scale AO creases, real roughness variation & micro-bump."""
+    # First decouple nail materials from the shared MPFB_Human.body node group so skin roughness/pores
+    # NEVER leak onto fingernails and nail clearcoat/specular stays cleanly separated!
+    for slot in basemesh.material_slots:
+        mat = slot.material
+        if not mat or not mat.use_nodes:
+            continue
+        if "nail" in mat.name.lower():
+            grp_node = next((n for n in mat.node_tree.nodes if n.type == "GROUP" and n.node_tree), None)
+            if grp_node and grp_node.node_tree.users > 1:
+                grp_node.node_tree = grp_node.node_tree.copy()
+                grp_node.node_tree.name = f"{mat.name}_Group"
+
     upgraded_groups = set()
     for slot in basemesh.material_slots:
         mat = slot.material
@@ -1719,39 +1826,51 @@ def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
         grp_node = next((n for n in nt.nodes if n.type == "GROUP" and n.node_tree), None)
 
         if is_nail and grp_node:
-            # Realistic keratin nail: glossy clearcoat, smooth nail plate, warm pink-peach lunula tint
+            # Natural unpolished keratin nails (NOT glossy plastic salon acrylics!)
             if "Roughness" in grp_node.inputs:
-                grp_node.inputs["Roughness"].default_value = 0.14
+                grp_node.inputs["Roughness"].default_value = 0.24
             if "Clearcoat" in grp_node.inputs:
-                grp_node.inputs["Clearcoat"].default_value = 0.90
+                grp_node.inputs["Clearcoat"].default_value = 0.42
             if "Clearcoat Roughness" in grp_node.inputs:
-                grp_node.inputs["Clearcoat Roughness"].default_value = 0.06
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.14
             if "Pore strength" in grp_node.inputs:
-                grp_node.inputs["Pore strength"].default_value = 0.015
+                grp_node.inputs["Pore strength"].default_value = 0.01
             if "SSS strength" in grp_node.inputs:
-                grp_node.inputs["SSS strength"].default_value = 0.30
+                grp_node.inputs["SSS strength"].default_value = 0.16
             if "colorMixIn" in grp_node.inputs:
-                grp_node.inputs["colorMixIn"].default_value = (0.95, 0.72, 0.68, 1.0)
+                grp_node.inputs["colorMixIn"].default_value = (0.91, 0.76, 0.70, 1.0)
             if "colorMixInStrength" in grp_node.inputs:
-                grp_node.inputs["colorMixInStrength"].default_value = 0.32
+                grp_node.inputs["colorMixInStrength"].default_value = 0.22
+            for inner in grp_node.node_tree.nodes:
+                if inner.type == "BSDF_PRINCIPLED":
+                    if hasattr(inner, "subsurface_method"):
+                        inner.subsurface_method = "RANDOM_WALK_SKIN"
+                    if "Subsurface Scale" in inner.inputs and not inner.inputs["Subsurface Scale"].is_linked:
+                        inner.inputs["Subsurface Scale"].default_value = 0.003
+                    if "Specular IOR Level" in inner.inputs and not inner.inputs["Specular IOR Level"].is_linked:
+                        inner.inputs["Specular IOR Level"].default_value = 0.42
             continue
 
         if grp_node:
-            # Fine-tune group inputs for Cycles East Asian skin
+            # Physically grounded East Asian epidermis: low wax SSS, near-zero clearcoat, realistic F0
+            if "Roughness" in grp_node.inputs:
+                grp_node.inputs["Roughness"].default_value = 0.58
             if "SSS strength" in grp_node.inputs:
-                grp_node.inputs["SSS strength"].default_value = 0.35
+                grp_node.inputs["SSS strength"].default_value = 0.18
             if "SSS radius scale" in grp_node.inputs:
-                grp_node.inputs["SSS radius scale"].default_value = 0.08
+                grp_node.inputs["SSS radius scale"].default_value = 0.055
             if "SSS radius R" in grp_node.inputs:
                 grp_node.inputs["SSS radius R"].default_value = 1.0
             if "SSS radius G" in grp_node.inputs:
-                grp_node.inputs["SSS radius G"].default_value = 0.38
+                grp_node.inputs["SSS radius G"].default_value = 0.30
             if "SSS radius B" in grp_node.inputs:
-                grp_node.inputs["SSS radius B"].default_value = 0.16
+                grp_node.inputs["SSS radius B"].default_value = 0.13
             if "Clearcoat" in grp_node.inputs:
-                grp_node.inputs["Clearcoat"].default_value = 0.08
+                grp_node.inputs["Clearcoat"].default_value = 0.015
             if "Clearcoat Roughness" in grp_node.inputs:
-                grp_node.inputs["Clearcoat Roughness"].default_value = 0.28
+                grp_node.inputs["Clearcoat Roughness"].default_value = 0.45
+            if "Pore strength" in grp_node.inputs:
+                grp_node.inputs["Pore strength"].default_value = 0.38
 
             gnt = grp_node.node_tree
             if gnt.name not in upgraded_groups:
@@ -1760,12 +1879,12 @@ def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
                         if hasattr(inner, "subsurface_method"):
                             inner.subsurface_method = "RANDOM_WALK_SKIN"
                         if "Subsurface Scale" in inner.inputs and not inner.inputs["Subsurface Scale"].is_linked:
-                            inner.inputs["Subsurface Scale"].default_value = 0.008
+                            inner.inputs["Subsurface Scale"].default_value = 0.0042
                         if "Specular IOR Level" in inner.inputs and not inner.inputs["Specular IOR Level"].is_linked:
-                            inner.inputs["Specular IOR Level"].default_value = 0.45
+                            inner.inputs["Specular IOR Level"].default_value = 0.34
                         _enrich_bsdf_skin_base_color(gnt, inner)
                 upgraded_groups.add(gnt.name)
-    print(f"[Phase 2] Upgraded MPFB2 skin (RANDOM_WALK_SKIN + AO creases + mottling) & nails on {basemesh.name}.")
+    print(f"[Phase 2] Upgraded MPFB2 skin (matte-satin RANDOM_WALK_SKIN + dual AO + real roughness map) & decoupled nails on {basemesh.name}.")
 
 
 # ---------------------------------------------------------------------------

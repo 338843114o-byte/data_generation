@@ -58,6 +58,7 @@ WINTER_SLEEVE_PROB = float(ARGS.get("winter_sleeve_prob", 0.0))
 CABINET_WEAR_ENABLED = bool(ARGS.get("cabinet_wear", True))
 STANCE_RAND_ENABLED = bool(ARGS.get("stance_rand", True))
 PAD_COMPRESS_ENABLED = bool(ARGS.get("pad_compress", False))  # Keep the nail and fingertip mesh clear of Shrinkwrap by default.
+SOFT_POUCH_DEFORM = bool(ARGS.get("soft_pouch_deform", True))  # Physically indent & crinkle high-poly soft snack pouches at contact pads!
 MOTION_BLUR_PROB = float(ARGS.get("motion_blur_prob", 0.20 if ENGINE == "CYCLES" else 0.0))
 CCTV_OPTICS_ENABLED = bool(ARGS.get("cctv_optics", True))
 POSE_BANK_PATH = ARGS.get("pose_bank", "")
@@ -1490,10 +1491,21 @@ def try_apply_two_handed_assist(rig, obj, primary_side, rng, primary_fit):
                     break
             if (not clip_found) and near_cnt >= 2:
                 support.measure()
-                if support.gaps.min() < -GC.MAX_PENETRATION:
-                    continue
-                if not any(support.gaps[pad].min(initial=math.inf) <= GC.MAX_PAD_GAP for pad in support.pads):
-                    continue
+                # If secondary hand is close but slightly clipped or floating, conform its fingers
+                # cleanly onto the held product surface (lock_object=True never shifts primary grasp!).
+                if (support.gaps.min() < -GC.MAX_PENETRATION
+                        or not any(support.gaps[pad].min(initial=math.inf) <= GC.MAX_PAD_GAP for pad in support.pads)):
+                    saved_sec_f = [b.rotation_quaternion.copy() for b in support.bones]
+                    near_digits = [i for i in (1, 2, 3, 4) if len(support.pads[i - 1]) and support.gaps[support.pads[i - 1]].min() < 24.0]
+                    if len(near_digits) >= 2:
+                        support.active = near_digits[:3]
+                        support.solve(iterations=6, refine=False, lock_object=True)
+                        support.measure()
+                    if support.gaps.min() < -GC.MAX_PENETRATION or not any(support.gaps[pad].min(initial=math.inf) <= GC.MAX_PAD_GAP for pad in support.pads):
+                        for b, qf in zip(support.bones, saved_sec_f):
+                            b.rotation_quaternion = qf
+                        bpy.context.view_layer.update()
+                        continue
                 if support.topology.collisions(support.points):
                     continue
                 if not support.intersects(primary_fit) and check_body_clear_of_door(rig)[0]:
@@ -1821,7 +1833,12 @@ def main():
                 modifier.levels = SUBSURF_RENDER
         fit = GC.ContactFit(rig, bm, obj, grasp_side, GC.ProductSurface(obj), active)
         fit.center_wrap = GC.center_wrap(sku, mode_name)
-        fit.palm_support = mode_name == "box_diagonal_carry" and len(active) == 3
+        if GC.heavy_palm_wrap(sku, mode_name):
+            fit.palm_support = True
+            fit.max_palm_gap = 5.2
+            fit.min_opposition = -0.35
+        else:
+            fit.palm_support = mode_name in ("box_diagonal_carry", "box_side_wrap") and len(active) == 3
         audit = fit.solve(refine="pad_mm" not in g.get("dq_audit", {}))
         if audit["reason"] != "ok":
             retries.append(mode_name + ":" + audit["reason"])
@@ -1835,6 +1852,16 @@ def main():
             retries.append(clear_reason)
             print(f"[RETRY] {sku}/{mode_name}: {clear_reason}", flush=True)
             continue
+
+        orig_pouch_mesh = None
+        temp_pouch_mesh = None
+        pouch_deformed = False
+        if SOFT_POUCH_DEFORM and _sku_packaging_group(sku) == "pouch":
+            orig_pouch_mesh, temp_pouch_mesh, pouch_audit = GC.deform_soft_pouch(fit, rng=rng)
+            if pouch_audit is not None:
+                audit = pouch_audit
+                pouch_deformed = True
+                print(f"[POUCH DEFORM] {sku}/{mode_name}/{grasp_side} {audit}", flush=True)
 
         two_handed_used = False
         bulky_skus = {"康师傅桶面", "冰红茶", "魔法士", "奥利奥原味", "奥利奥草莓"}
@@ -1927,22 +1954,29 @@ def main():
         mask_path = os.path.join(RAW_MASK_DIR, f"mask_{idx:04d}.png")
         depth_rel = None
         amodal_rel = None
-        render_rgb(rgb_path, motion_blur_shutter=mb_shutter)
-        if obj.animation_data:
-            obj.animation_data_clear()
-            obj.rotation_mode = prev_obj_rot_mode
-            obj.matrix_world = M_obj_final
-        if EXPORT_DEPTH:
-            depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
-            render_depth_16bit(depth_path)
-            depth_rel = f"depth/depth_{idx:04d}.png"
-        vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes if not o.hide_render)
-        render_workbench_mask(mask_path, vis_targets)
+        try:
+            render_rgb(rgb_path, motion_blur_shutter=mb_shutter)
+            if obj.animation_data:
+                obj.animation_data_clear()
+                obj.rotation_mode = prev_obj_rot_mode
+                obj.matrix_world = M_obj_final
+            if EXPORT_DEPTH:
+                depth_path = os.path.join(DEPTH_DIR, f"depth_{idx:04d}.png")
+                render_depth_16bit(depth_path)
+                depth_rel = f"depth/depth_{idx:04d}.png"
+            vis_targets = set(o.name for o in products if not o.hide_render) | set(o.name for o in person_meshes if not o.hide_render)
+            render_workbench_mask(mask_path, vis_targets)
 
-        if RENDER_AMODAL:
-            amodal_path = os.path.join(RAW_AMODAL_DIR, f"amodal_{idx:04d}.png")
-            render_workbench_mask(amodal_path, {inst_name}, include_occluders=False)
-            amodal_rel = f"_raw_amodal/amodal_{idx:04d}.png"
+            if RENDER_AMODAL:
+                amodal_path = os.path.join(RAW_AMODAL_DIR, f"amodal_{idx:04d}.png")
+                render_workbench_mask(amodal_path, {inst_name}, include_occluders=False)
+                amodal_rel = f"_raw_amodal/amodal_{idx:04d}.png"
+        finally:
+            if orig_pouch_mesh is not None:
+                obj.data = orig_pouch_mesh
+                if temp_pouch_mesh is not None and temp_pouch_mesh.users == 0:
+                    bpy.data.meshes.remove(temp_pouch_mesh)
+                bpy.context.view_layer.update()
 
         samples_meta.append({
             "sample_id": idx,
@@ -1970,6 +2004,7 @@ def main():
                 "hand_orient": hand_orient,
                 "active_digits": active,
                 "contact": audit,
+                "pouch_deformed": pouch_deformed,
                 "world_matrix": [list(row) for row in M_obj_final],
                 "finger_quats": C.snapshot_pose(rig, [b.name for b in fit.bones]),
                 "center": g["center"],

@@ -17,6 +17,11 @@ def center_wrap(sku, mode):
     return sku in ("酸酸乳原味", "酸酸乳蓝莓", "酸酸乳草莓", "王老吉") and mode in ("box_side_wrap", "box_diagonal_carry")
 
 
+def heavy_palm_wrap(sku, mode):
+    """Heavy 1L jugs need deep palm/thenar cradle + firm opposing wrap."""
+    return sku == "冰红茶" and mode in ("large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle")
+
+
 def load_digits(mode, active):
     # The little finger can support a wrap without being forced onto a small lid.
     if mode in ("pouch_flat_pinch", "pouch_side_hold", "box_end_pinch", "cyl_precision_3finger"):
@@ -100,17 +105,22 @@ class HandMesh:
         triangles = mapping[triangles.reshape(-1, 3)]
         self.triangles = triangles[(triangles >= 0).all(axis=1)]
 
-    def collisions(self, points):
+    def collision_pairs(self, points):
         # Ignore neighbouring triangles along the shared web between fingers.
         labels = self.labels[self.triangles]
         trees = []
+        pairs = []
         for digit in range(5):
             faces = self.triangles[(labels == digit).all(axis=1)]
             tree = BVHTree.FromPolygons(points, faces, all_triangles=True)
-            if any(tree.overlap(other) for other in trees):
-                return True
+            for prev, other in enumerate(trees):
+                if tree.overlap(other):
+                    pairs.append((prev + 1, digit + 1))
             trees.append(tree)
-        return False
+        return pairs
+
+    def collisions(self, points):
+        return bool(self.collision_pairs(points))
 
 
 class ContactFit:
@@ -119,6 +129,8 @@ class ContactFit:
         self.side, self.surface, self.active = side, surface, active
         self.center_wrap = False
         self.palm_support = False
+        self.max_palm_gap = MAX_PAD_GAP
+        self.min_opposition = -0.1
         self.bones = [rig.pose.bones[f"finger{i}-{j}.{side}"] for i in DIGITS for j in range(1, 4)]
         self.topology = None
 
@@ -174,9 +186,9 @@ class ContactFit:
             reason = "penetration"
         elif len(primary) != len(self.active) or max(primary.values(), default=math.inf) > MAX_PAD_GAP:
             reason = "pad_gap"
-        elif self.palm_support and gaps[hand.palm].min() > MAX_PAD_GAP:
+        elif self.palm_support and gaps[hand.palm].min() > self.max_palm_gap:
             reason = "palm_gap"
-        elif opposition > -0.1:
+        elif len(self.active) >= 2 and 1 in self.active and opposition > self.min_opposition:
             reason = "no_opposition"
         elif self.center_wrap and (abs(np.mean(list(heights.values())) - 0.5) > 0.17 or
                                    any(h < 0.035 or h > 0.965 for h in heights.values())):
@@ -193,7 +205,7 @@ class ContactFit:
             "opposition": round(opposition, 3), "reason": reason,
         }
 
-    def step(self, angles, delta):
+    def step(self, angles, delta, lock_object=False):
         # Linearize signed distance along each contact normal. Translation in mm,
         # local flexion and MCP spread in degrees. Re-evaluate DQ after each step.
         rows = []
@@ -206,15 +218,18 @@ class ContactFit:
         if self.palm_support:
             palm_rows = np.flatnonzero(self.topology.palm)
             rows.append(palm_rows[self.gaps[palm_rows].argmin()])
-            target.append(0.25)
-            weight.append(1.0)
+            target.append(min(0.45, self.max_palm_gap * 0.35))
+            weight.append(1.0 if self.max_palm_gap <= 1.2 else 0.75)
         n_pad = len(rows)
+        if n_pad == 0:
+            return None
         # Include points that could enter the package during this step.
         near = np.flatnonzero(self.gaps < 8)
         rows.extend(near)
         n = self.normals[rows]
         jac = np.zeros((len(rows), 23))
-        jac[:, :3] = -n
+        if not lock_object:
+            jac[:, :3] = -n
         for j in range(15):
             arm = self.points[rows] - self.origins[j]
             torque = np.cross(arm, n) * (math.pi / 180)
@@ -227,7 +242,8 @@ class ContactFit:
         constraints = jac[n_pad:]
         jac = jac[:n_pad] * w[:, None]
         # Soft DIP/PIP coupling and neighbouring finger curl. Contact has priority.
-        reg = np.diag([0.045]*3 + [0.012]*15 + [0.045]*5)
+        reg_diag = ([10.0]*3 if lock_object else [0.045]*3) + [0.012]*15 + [0.045]*5
+        reg = np.diag(reg_diag)
         lhs = [jac, reg]
         rhs = [residual, -reg @ delta]
         for i in range(1, 5):
@@ -246,6 +262,8 @@ class ContactFit:
         # This prevents a step that clears the palm from burying a fingertip.
         for _ in range(16):
             update = np.linalg.lstsq(np.vstack(lhs), np.concatenate(rhs), rcond=None)[0]
+            if lock_object:
+                update[:3] = 0.0
             predicted = self.gaps[near] + constraints @ update
             if not len(predicted) or predicted.min() >= -0.05:
                 break
@@ -254,8 +272,8 @@ class ContactFit:
             rhs.append([(0.10 - self.gaps[near[worst]]) * 3])
         return update * min(1, 4 / max(1, np.abs(update).max()))
 
-    def solve(self, iterations=12, refine=False):
-        if self.center_wrap:
+    def solve(self, iterations=12, refine=False, lock_object=False):
+        if self.center_wrap and not lock_object:
             self.measure()
             if self.contacts:
                 mid = np.mean([self.points[idx[0], 2] for idx in self.contacts.values()])
@@ -276,17 +294,32 @@ class ContactFit:
                     return report
             if iteration == iterations:
                 break
-            update = self.step(start + delta[3:18], delta)
+            update = self.step(start + delta[3:18], delta, lock_object=lock_object)
             if update is None:
                 break
             delta += update
-            delta[:3] = np.clip(delta[:3], -8, 8)
-            delta[18:] = np.clip(delta[18:], -7, 7)
+            # Proactively separate any colliding adjacent fingers (verified MPFB2 sign: +Z on .R moves ULNARLY toward pinky!).
+            pairs = self.topology.collision_pairs(self.points)
+            if pairs:
+                sgn = 1.0 if self.side == "R" else -1.0
+                for d1, d2 in pairs:
+                    delta[18 + (d1 - 1)] -= 2.4 * sgn  # move radial finger toward thumb
+                    delta[18 + (d2 - 1)] += 2.4 * sgn  # move ulnar finger toward pinky
+                    if d2 not in self.active:
+                        delta[3 + (d2 - 1) * 3] -= 2.5
+                    elif d1 not in self.active:
+                        delta[3 + (d1 - 1) * 3] -= 2.5
+            if lock_object:
+                delta[:3] = 0.0
+            else:
+                delta[:3] = np.clip(delta[:3], -8, 8)
+            delta[18:] = np.clip(delta[18:], -12, 12)
             limits = [65, 55, 50] + [78, 92, 65] * 4
             delta[3:18] = np.clip(start + delta[3:18], 0, limits) - start
-            matrix = initial.copy()
-            matrix.translation = initial @ Vector(delta[:3] / self.surface.scale)
-            self.obj.matrix_world = matrix
+            if not lock_object:
+                matrix = initial.copy()
+                matrix.translation = initial @ Vector(delta[:3] / self.surface.scale)
+                self.obj.matrix_world = matrix
             for j, bone in enumerate(self.bones):
                 angle = base[j].copy()
                 angle.x += math.radians(delta[3+j])
@@ -294,9 +327,246 @@ class ContactFit:
                     angle.z += math.radians(delta[18+j//3])
                 bone.rotation_quaternion = angle.to_quaternion()
         if best:
-            self.obj.matrix_world = best[0]
+            if not lock_object:
+                self.obj.matrix_world = best[0]
             for bone, quat in zip(self.bones, best[1]):
                 bone.rotation_quaternion = quat
             bpy.context.view_layer.update()
             return best[2]
         return report
+
+
+def deform_soft_pouch(fit, rng=None):
+    """Physically deform a high-poly soft snack pouch mesh around the evaluated hand contact pads.
+
+    Workflow (zero shelf pollution, 100% pixel-exact RGB/Depth/Mask synchronization):
+      1. Gently squeeze active grasping fingers inward (+2.5..+4.5 deg flexion, collision-checked)
+         so fingertip pads press naturally into the air-filled foil pillow by ~2.5-5.0 mm.
+      2. Clone obj.data to a temporary single-user mesh (caller restores orig_mesh after render).
+      3. Sculpt four physically coupled deformations in product-local millimetres:
+         - Exact hand-conforming finger indentation bowls (strictly clearing every squeezing hand vertex)
+         - Volume-conserving displaced-air rim bulge around compressed pads
+         - Radiating anisotropic foil pinch creases & diagonal tension wrinkles
+         - Subtle organic flex of the unsupported half of the pouch
+      4. Re-build ProductSurface & re-audit (with micro finger refit if needed); atomically revert on failure.
+
+    Returns (orig_mesh, temp_mesh, new_audit) if applied, or (None, None, None) if skipped/reverted.
+    """
+    obj = fit.obj
+    orig_mesh = obj.data
+    if orig_mesh is None or len(orig_mesh.vertices) < 2000:
+        return None, None, None
+
+    saved_quats = [b.rotation_quaternion.copy() for b in fit.bones]
+    saved_surface = fit.surface
+    saved_obj_mat = obj.matrix_world.copy()
+
+    def _revert(temp_m=None):
+        obj.data = orig_mesh
+        obj.matrix_world = saved_obj_mat
+        for bone, quat in zip(fit.bones, saved_quats):
+            bone.rotation_quaternion = quat
+        fit.surface = saved_surface
+        bpy.context.view_layer.update()
+        if temp_m is not None and temp_m.users == 0:
+            bpy.data.meshes.remove(temp_m)
+
+    # 1. Measure baseline contact pads before squeezing
+    fit.measure()
+    if not fit.contacts:
+        return None, None, None
+
+    scale = np.array(obj.matrix_world.to_scale(), dtype=np.float64) * 1000.0
+    inv_scale = 1.0 / np.where(np.abs(scale) > 1e-8, scale, 1.0)
+    n_v = len(orig_mesh.vertices)
+    co_orig = np.empty(n_v * 3, dtype=np.float32)
+    orig_mesh.vertices.foreach_get("co", co_orig)
+    pts_orig = co_orig.reshape(-1, 3).astype(np.float64) * scale
+
+    low = pts_orig.min(axis=0)
+    high = pts_orig.max(axis=0)
+    span = high - low
+    thin_ax = int(np.argmin(span))
+    long_ax = int(np.argmax(span))
+    wide_ax = 3 - thin_ax - long_ax
+    if span[thin_ax] < 10.0:
+        return None, None, None
+
+    y_mid = 0.5 * (low[thin_ax] + high[thin_ax])
+    y_rel = pts_orig[:, thin_ax] - y_mid
+    side_sign = np.where(y_rel >= 0.0, 1.0, -1.0)
+    abs_y = np.abs(y_rel)
+
+    # Smooth mask: protect only the narrow outer heat-sealed seam (~5.5mm) so top/side pinches still deform naturally
+    crimp_margin = min(6.5, 0.045 * span[long_ax])
+    edge_margin = min(6.5, 0.055 * span[wide_ax])
+    d_long = np.minimum(pts_orig[:, long_ax] - low[long_ax], high[long_ax] - pts_orig[:, long_ax])
+    d_wide = np.minimum(pts_orig[:, wide_ax] - low[wide_ax], high[wide_ax] - pts_orig[:, wide_ax])
+    m_long = np.clip((d_long - 2.0) / max(1.0, crimp_margin), 0.0, 1.0)
+    m_wide = np.clip((d_wide - 1.5) / max(1.0, edge_margin), 0.0, 1.0)
+    m_thick = np.clip((abs_y - 1.5) / 3.5, 0.0, 1.0)
+    soft_mask = (m_long * m_long * (3.0 - 2.0 * m_long)) * (m_wide * m_wide * (3.0 - 2.0 * m_wide)) * m_thick
+
+    px = pts_orig[:, wide_ax]
+    pz = pts_orig[:, long_ax]
+    squeeze_scale = rng.uniform(0.90, 1.15) if rng is not None else 1.0
+    base_phase = rng.uniform(0.0, 2.0 * math.pi) if rng is not None else 0.7
+    ray_jitters = [rng.uniform(-0.25, 0.25) if rng is not None else 0.0 for _ in range(6)]
+    ray_amps = [rng.uniform(0.90, 1.25) if rng is not None else 1.05 for _ in range(6)]
+    bend_mag = rng.uniform(3.2, 5.2) if rng is not None else 4.2
+
+    temp_mesh = orig_mesh.copy()
+    obj.data = temp_mesh
+
+    # Try progressive squeeze levels (1.0 -> 0.55 -> 0.0). Even at 0.0 (e.g. tight top-crimp pinch),
+    # the pillow still gets displaced-air bulge rims, radiating foil creases & organic flex with 0 clipping!
+    limits = [65, 55, 50] + [78, 92, 65] * 4
+    for att_mult in (1.0, 0.55, 0.0):
+        # Reset pose & surface to undeformed baseline before trying this squeeze level
+        obj.matrix_world = saved_obj_mat.copy()
+        for bone, quat in zip(fit.bones, saved_quats):
+            bone.rotation_quaternion = quat.copy()
+        fit.surface = saved_surface
+        if att_mult > 0.0:
+            for i in fit.active:
+                base_j = (i - 1) * 3
+                incs = (1.5, 3.2, 2.2) if i == 1 else (1.6, 3.8, 2.8)
+                for k_ph, d_deg in enumerate(incs):
+                    j = base_j + k_ph
+                    e = saved_quats[j].to_euler("XYZ")
+                    nx = min(limits[j], math.degrees(e.x) + d_deg * squeeze_scale * att_mult)
+                    e.x = math.radians(nx)
+                    fit.bones[j].rotation_quaternion = e.to_quaternion()
+        fit.measure()
+        if fit.topology.collisions(fit.points) or not fit.contacts:
+            continue
+
+        near_hand_idx = np.flatnonzero(fit.gaps < 2.5)
+        hand_pts = fit.points[near_hand_idx]
+        hand_gaps = fit.gaps[near_hand_idx]
+
+        pad_centers, pad_depths, pad_signs = [], [], []
+        for i, rows in fit.contacts.items():
+            pc = fit.points[rows].mean(axis=0)
+            pen_i = max(0.0, -float(fit.gaps[rows].min()))
+            sgn_i = 1.0 if (pc[thin_ax] - y_mid) >= 0.0 else -1.0
+            # Match indentation floor tightly to actual squeeze penetration (+0.22mm) -> ZERO pad_gap!
+            depth_i = float(np.clip(pen_i + 0.22, 0.22, 6.2))
+            pad_centers.append(pc)
+            pad_depths.append(depth_i)
+            pad_signs.append(sgn_i)
+
+        disp_y = np.zeros(n_v, dtype=np.float64)
+        hand_block = np.zeros(n_v, dtype=np.float64)
+
+        # Field A1: Finger dimple bowls + Field B: bold displaced-air pillow rim bulge
+        for pc, depth_i, sgn_i in zip(pad_centers, pad_depths, pad_signs):
+            same_face = (side_sign == sgn_i)
+            dx = px - pc[wide_ax]
+            dz = pz - pc[long_ax]
+            r2 = dx * dx + dz * dz
+            r = np.sqrt(r2)
+            bowl = np.exp(-r2 / (2.0 * 11.0 * 11.0))
+            disp_y -= np.where(same_face, depth_i * bowl * sgn_i, 0.0)
+            # Even on mild pinch, displaced air puffs the foil rim around the fingertips (+2.0..3.2mm)
+            rim_amp = max(1.85, 0.45 * depth_i + 1.4)
+            rim = np.exp(-((r - 23.0) / 14.0) ** 2) * (1.0 - np.exp(-r2 / (2.0 * 11.5 * 11.5)))
+            disp_y += np.where(same_face, rim_amp * rim * sgn_i, 0.0)
+            hand_block = np.maximum(hand_block, np.where(same_face, np.exp(-r2 / (2.0 * 14.5 * 14.5)), 0.0))
+
+        # Field C: Crisp radiating foil pinch creases & diagonal tension wrinkles (catches real specular highlights!)
+        pinch_c = np.mean(pad_centers, axis=0)
+        dx_c = px - pinch_c[wide_ax]
+        dz_c = pz - pinch_c[long_ax]
+        r_c = np.sqrt(dx_c * dx_c + dz_c * dz_c)
+        ang_c = np.arctan2(dz_c, dx_c)
+
+        crease_field = np.zeros(n_v, dtype=np.float64)
+        n_rays = 6
+        ray_env = (r_c / (r_c + 13.0)) * np.exp(-r_c / 74.0)
+        for k in range(n_rays):
+            theta_k = base_phase + k * (2.0 * math.pi / n_rays) + ray_jitters[k]
+            d_ang = np.arctan2(np.sin(ang_c - theta_k), np.cos(ang_c - theta_k))
+            width_ang = 0.16 + 0.05 * (k % 2)
+            sign_fold = 1.0 if (k % 2 == 0) else -1.0
+            amp_fold = (2.15 if (k % 2 == 0) else 1.65) * ray_amps[k]
+            crease_field += sign_fold * amp_fold * np.exp(-0.5 * (d_ang / width_ang) ** 2) * ray_env
+
+        # Secondary diagonal crinkle ribs radiating between opposing thumb and fingers
+        if len(pad_centers) >= 2:
+            t_vec = np.array([pad_centers[1][wide_ax] - pad_centers[0][wide_ax],
+                              pad_centers[1][long_ax] - pad_centers[0][long_ax]])
+            t_len = float(np.hypot(t_vec[0], t_vec[1]))
+            if t_len > 3.0:
+                t_dir = t_vec / t_len
+                perp = -t_dir[1] * dx_c + t_dir[0] * dz_c
+                along = t_dir[0] * dx_c + t_dir[1] * dz_c
+                crinkle = np.sin(perp * 0.30 + 0.45 * np.sin(along * 0.10)) * np.exp(-r_c / 58.0) * (r_c / (r_c + 11.0))
+                crease_field += 1.15 * crinkle
+
+        # Strictly suppress outward creases under ALL near-hand points (both fingers and palm!)
+        if len(hand_pts) > 0:
+            hp_sub = hand_pts[::max(1, len(hand_pts) // 120)]
+            hx_lo, hx_hi = hp_sub[:, wide_ax].min() - 18.0, hp_sub[:, wide_ax].max() + 18.0
+            hz_lo, hz_hi = hp_sub[:, long_ax].min() - 18.0, hp_sub[:, long_ax].max() + 18.0
+            near_v = np.flatnonzero((px >= hx_lo) & (px <= hx_hi) & (pz >= hz_lo) & (pz <= hz_hi))
+            if len(near_v) > 0:
+                d2_min = ((px[near_v, None] - hp_sub[None, :, wide_ax]) ** 2 +
+                          (pz[near_v, None] - hp_sub[None, :, long_ax]) ** 2).min(axis=1)
+                hand_block[near_v] = np.maximum(hand_block[near_v], np.exp(-d2_min / (2.0 * 11.0 * 11.0)))
+
+        disp_y += crease_field * side_sign * (1.0 - 0.96 * hand_block)
+
+        # Field D: Subtle organic bow/flex of the free unsupported half of the pouch
+        bag_mid_z = 0.5 * (low[long_ax] + high[long_ax])
+        free_dir = 1.0 if (bag_mid_z - pinch_c[long_ax]) >= 0.0 else -1.0
+        dist_free = np.maximum(0.0, (pz - pinch_c[long_ax]) * free_dir) / max(1.0, span[long_ax])
+        bend_sign = float(np.sign(np.mean(pad_signs))) if abs(np.mean(pad_signs)) > 0.1 else 1.0
+        macro_bend = (bend_mag * bend_sign) * (dist_free ** 2) * (1.0 - hand_block)
+
+        new_y = pts_orig[:, thin_ax] + disp_y * soft_mask + macro_bend
+
+        # Field A2: Exact hand-skin clearance projection (clears every squeezing hand vertex cleanly)
+        pen_mask = hand_gaps < 0.75
+        if np.any(pen_mask):
+            h_pen = hand_pts[pen_mask]
+            if len(h_pen) > 180:
+                h_pen = h_pen[::max(1, len(h_pen) // 180)]
+            h_sgn = np.where(h_pen[:, thin_ax] - y_mid >= 0.0, 1.0, -1.0)
+            hx_lo, hx_hi = h_pen[:, wide_ax].min() - 14.0, h_pen[:, wide_ax].max() + 14.0
+            hz_lo, hz_hi = h_pen[:, long_ax].min() - 14.0, h_pen[:, long_ax].max() + 14.0
+            cand = np.flatnonzero((px >= hx_lo) & (px <= hx_hi) & (pz >= hz_lo) & (pz <= hz_hi) & (abs_y > 1.8))
+            if len(cand) > 0:
+                cx = px[cand, None] - h_pen[None, :, wide_ax]
+                cz = pz[cand, None] - h_pen[None, :, long_ax]
+                r2_ch = cx * cx + cz * cz
+                same_f = (side_sign[cand, None] == h_sgn[None, :])
+                cur_y_c = new_y[cand, None]
+                req = np.where(same_f, (cur_y_c - h_pen[None, :, thin_ax]) * h_sgn[None, :] + 0.32, 0.0)
+                req = np.maximum(0.0, req)
+                w_ch = np.exp(-r2_ch / (2.0 * 6.5 * 6.5))
+                push_in = (req * w_ch).max(axis=1)
+                new_y[cand] -= push_in * side_sign[cand]
+
+        pos_f = (y_rel > 1.5)
+        neg_f = (y_rel < -1.5)
+        new_y = np.where(pos_f, np.maximum(new_y, y_mid + 2.0), new_y)
+        new_y = np.where(neg_f, np.minimum(new_y, y_mid - 2.0), new_y)
+
+        pts_cur = pts_orig.copy()
+        pts_cur[:, thin_ax] = new_y
+        co_new = (pts_cur * inv_scale).astype(np.float32).ravel()
+        temp_mesh.vertices.foreach_set("co", co_new)
+        temp_mesh.update()
+        bpy.context.view_layer.update()
+
+        fit.surface = ProductSurface(obj)
+        fit.measure()
+        audit = fit.audit()
+        if audit["reason"] != "ok":
+            audit = fit.solve(iterations=6, refine=False, lock_object=True)
+        if audit["reason"] == "ok":
+            return orig_mesh, temp_mesh, audit
+
+    _revert(temp_mesh)
+    return None, None, None

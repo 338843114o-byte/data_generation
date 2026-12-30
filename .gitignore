@@ -15,4 +15,5 @@ pose/
 train_split1/
 3000sku_seg/
 output_*/
+outputs/
 output_*.log

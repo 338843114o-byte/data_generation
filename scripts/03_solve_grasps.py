@@ -532,17 +532,19 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "large_bottle_shoulder":
+        # Heavy 1L jug upper-body / shoulder power wrap: seat deeply into palm/thenar web slightly below the cap
+        # with real PIP/DIP flexion wrapping the beveled side walls (avoids stiff straight fingers hovering near cap!).
         return dict(
             R_base=make_basis(fwd_o, pn, a_diag),
-            nom_c=pc + 0.050 * pn + 0.024 * fwd - 0.058 * a_diag,
-            w_def=(0.0, 4.0, 0.0, 0.50),
+            nom_c=pc + (min(dx, dy) * 0.5 + 0.011) * pn + 0.020 * fwd - 0.036 * a_diag,
+            w_def=(4.0, 7.0, -3.0, 0.65),
             active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(4, 65), (8, 82), (6, 58)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(2, 52), (4, 46), (4, 44)],
-            splay_b=np.array([5.0, 1.5, -2.0, -5.5]),
-            opp_b=np.array([-26.0, -28.0]),
-            palm_target=4.0, palm_w=2.5, max_palm_gap=10.0, fc_target=-0.45,
-            off_lo=[-0.025, -0.030, -0.045], off_hi=[0.035, 0.035, 0.035], w_roll_rng=15.0,
+            f_bounds={fi: [(10, 72), (18, 86), (10, 62)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(8, 56), (10, 50), (6, 46)],
+            splay_b=np.array([5.5, 1.5, -2.0, -5.5]),
+            opp_b=np.array([-28.0, -28.0]),
+            palm_target=1.6, palm_w=4.5, max_palm_gap=5.5, fc_target=-0.72,
+            off_lo=[-0.025, -0.030, -0.045], off_hi=[0.035, 0.035, 0.035], w_roll_rng=16.0,
         )
 
     elif mode == "pouch_corner_pinch":
@@ -729,22 +731,27 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "bottle_underhand_cradle":
-        # Real CCTV pose/#03,#15,#16,#18,#19,#28,#29: Palm UP underneath, bottle resting obliquely ON TOP of palm/fingers!
-        # When hand_orient='underhand' (pn -> +Z UP), bottle sits solidly on top of upturned palm with cap & label unobstructed!
+        # Real CCTV pose/#03,#15,#16,#18,#19,#28,#29 & bottle_1L_2: Palm UP underneath, bottle resting obliquely ON TOP of palm/fingers!
+        # For wide 1L jugs (max(dx,dy) > 0.095), angle slightly more obliquely toward fwd so top CCTV sees the broad label & curled wrap.
         r_mid = 0.25 * (dx + dy)
-        bot_z = (0.72 * rad + 0.62 * fwd + 0.30 * pn); bot_z /= np.linalg.norm(bot_z)
+        is_large_jug = (max(dx, dy) > 0.095)
+        if is_large_jug:
+            bot_z = (0.64 * rad + 0.70 * fwd + 0.30 * pn); bot_z /= np.linalg.norm(bot_z)
+        else:
+            bot_z = (0.72 * rad + 0.62 * fwd + 0.30 * pn); bot_z /= np.linalg.norm(bot_z)
         bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
         bot_y = np.cross(bot_z, bot_x)
         return dict(
             R_base=make_basis(bot_x, bot_y, bot_z),
-            nom_c=pc + (r_mid + 0.017) * pn + 0.022 * fwd + 0.004 * rad,
-            w_def=(0.0, 4.0, 0.0, 0.55),
+            nom_c=pc + (r_mid + (0.012 if is_large_jug else 0.017)) * pn + 0.020 * fwd + 0.004 * rad,
+            w_def=(0.0, 6.0 if is_large_jug else 4.0, 0.0, 0.62 if is_large_jug else 0.55),
             active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(6, 70), (8, 82), (4, 54)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 52), (4, 46), (4, 42)],
-            splay_b=np.array([4.0, 0.5, -1.5, -5.0]),
-            opp_b=np.array([-28.0, -24.0]),
-            palm_target=2.5, palm_w=3.2, max_palm_gap=8.0, fc_target=-0.50,
+            f_bounds={fi: [(10 if is_large_jug else 6, 74), (16 if is_large_jug else 8, 86), (8 if is_large_jug else 4, 58)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(6 if is_large_jug else 4, 56), (8 if is_large_jug else 4, 50), (6 if is_large_jug else 4, 46)],
+            splay_b=np.array([4.5, 0.5, -1.5, -5.0]),
+            opp_b=np.array([-28.0, -26.0]),
+            palm_target=1.6 if is_large_jug else 2.5, palm_w=4.2 if is_large_jug else 3.2,
+            max_palm_gap=5.5 if is_large_jug else 8.0, fc_target=-0.68 if is_large_jug else -0.50,
             off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=14.0,
         )
 
@@ -906,29 +913,31 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "bottle_upper_shoulder_pull":
-        # Real CCTV #05,#09,#19: Deep, natural 5-finger wrap gripping the UPPER SHOULDER/TAPER of a bottle!
-        # Index wraps high near neck collar, pinky sits lower on body, palm flush on upper shoulder,
-        # bottle angled naturally forward-down ~38 deg as customer pulls it off the shelf!
+        # Real CCTV #05,#09,#19 & bottle_1L_2: Deep, natural power wrap gripping the UPPER SHOULDER/BODY transition!
+        # For heavy wide 1L jugs, lower shift slightly onto the upper body waist so fingers curl firmly around beveled
+        # side walls with palm solidly braced instead of straight fingers perched near the cap.
         r_mid = 0.25 * (dx + dy)
+        is_large_jug = (max(dx, dy) > 0.095)
         bot_z = (0.76 * rad + 0.54 * fwd - 0.36 * pn); bot_z /= np.linalg.norm(bot_z)
         bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
         bot_y = np.cross(bot_z, bot_x)
-        shift_sh = max(0.025, dz * 0.22)
+        shift_sh = max(0.024, dz * (0.15 if is_large_jug else 0.21))
         return dict(
             R_base=make_basis(bot_x, bot_y, bot_z),
-            nom_c=pc + (r_mid + 0.014) * pn + 0.022 * fwd - shift_sh * bot_z,
-            w_def=(6.0, 4.0, -4.0, 0.72),
+            nom_c=pc + (r_mid + (0.010 if is_large_jug else 0.014)) * pn + 0.020 * fwd - shift_sh * bot_z,
+            w_def=(6.0, 7.0 if is_large_jug else 4.0, -4.0, 0.72),
             active=[1, 2, 3, 4, 5],
             f_bounds={
-                2: [(10, 76), (12, 86), (6, 62)],
-                3: [(10, 78), (12, 90), (6, 64)],
-                4: [(8, 76), (10, 88), (6, 62)],
-                5: [(6, 72), (8, 84), (6, 58)],
+                2: [(12 if is_large_jug else 10, 76), (18 if is_large_jug else 12, 88), (10 if is_large_jug else 6, 62)],
+                3: [(12 if is_large_jug else 10, 78), (18 if is_large_jug else 12, 90), (10 if is_large_jug else 6, 64)],
+                4: [(10 if is_large_jug else 8, 76), (16 if is_large_jug else 10, 88), (8 if is_large_jug else 6, 62)],
+                5: [(8 if is_large_jug else 6, 72), (12 if is_large_jug else 8, 84), (6, 58)],
             },
-            t_bounds=[(6, 58), (6, 50), (4, 46)],
+            t_bounds=[(8 if is_large_jug else 6, 58), (10 if is_large_jug else 6, 50), (6 if is_large_jug else 4, 46)],
             splay_b=np.array([5.5, 1.0, -2.0, -6.0]),
-            opp_b=np.array([-30.0, -22.0]),
-            palm_target=1.4, palm_w=3.5, max_palm_gap=7.5, fc_target=-0.65,
+            opp_b=np.array([-30.0, -24.0]),
+            palm_target=1.4, palm_w=4.2 if is_large_jug else 3.5,
+            max_palm_gap=5.5 if is_large_jug else 7.5, fc_target=-0.72 if is_large_jug else -0.65,
             off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=16.0,
         )
 
@@ -1179,7 +1188,8 @@ def simulate_mode(key, mode, instances, sdf_cache):
         (0.010, -0.008, 0.008, -6.0, -6.0),
         (-0.006, 0.008, -0.008, 6.0, 6.0),
     ]
-    if mode in ("box_end_pinch", "box_diagonal_carry", "bottle_underhand_cradle", "bucket_full_body_hug"):
+    if mode in ("box_end_pinch", "box_diagonal_carry", "box_side_wrap", "bottle_underhand_cradle", "bucket_full_body_hug",
+                "large_bottle_shoulder", "bottle_upper_shoulder_pull"):
         # Explore both sides of the carton seam or wide bottle waist.
         offsets.extend([(0.004, 0.012, 0.016, -12, 8), (0.010, 0.014, -0.015, 12, -12),
                         (-0.002, -0.010, -0.016, -10, 5)])
@@ -1238,24 +1248,30 @@ def grip_record(mode, active, bc, q_full, Cpos, Rmat, c_loc, dims):
 
 def refine_grip(obj, surface, grip, base_pose):
     """Fit and validate the actual subdivided character before publishing a grip."""
+    sku = C.classify(obj.name)
     pose = dict(grip)
     pose["active_digits"] = GC.load_digits(grip["mode"], grip["active_digits"])
     C.apply_pose(rig, {**base_pose, **grip["quats"]})
     obj.matrix_world = C.product_matrix_from_grip(obj, grip)
     fit = GC.ContactFit(rig, bm, obj, "R", surface, pose["active_digits"])
-    fit.center_wrap = GC.center_wrap(C.classify(obj.name), grip["mode"])
-    fit.palm_support = grip["mode"] == "box_diagonal_carry" and len(fit.active) == 3
+    fit.center_wrap = GC.center_wrap(sku, grip["mode"])
+    if GC.heavy_palm_wrap(sku, grip["mode"]):
+        fit.palm_support = True
+        fit.max_palm_gap = 4.5
+        fit.min_opposition = -0.35
+    else:
+        fit.palm_support = grip["mode"] == "box_diagonal_carry" and len(fit.active) == 3
     audit = fit.solve(refine=True)
-    # A diagonal carry may rest on the palm with the ring finger unloaded.
-    # Only accept this variant if all three load-bearing pads and the palm touch.
-    if (grip["mode"] == "box_diagonal_carry" and audit["reason"] == "pad_gap"
-            and audit["palm_min_mm"] <= GC.MAX_PAD_GAP):
+    # A diagonal carry (or tight small-carton wrap) may rest on the palm with the ring finger unloaded.
+    # Re-solve with 3 load-bearing pads + palm contact so the palm seats firmly within 1.0mm.
+    if (grip["mode"] in ("box_diagonal_carry", "box_side_wrap") and audit["reason"] == "pad_gap"
+            and audit["palm_min_mm"] <= 4.5):
         fit.active = [1, 2, 3]
         pose["active_digits"] = fit.active
         fit.palm_support = True
-        fit.measure()
-        audit = fit.audit()
-    print(f"  [DQ] {C.classify(obj.name)} {grip['mode']} {audit}", flush=True)
+        fit.max_palm_gap = GC.MAX_PAD_GAP
+        audit = fit.solve(iterations=8, refine=False)
+    print(f"  [DQ] {sku} {grip['mode']} {audit}", flush=True)
     if audit["reason"] != "ok":
         return None
     pose["dq_audit"] = audit
@@ -1284,6 +1300,8 @@ def main():
             modifier.levels = int(ARGS.get("subsurf_render", 2))
     sdf_cache = {}
     rejected = []
+    force_resolve = set(ARGS.get("force_resolve", []))
+    skip_ok = bool(ARGS.get("skip_ok", False))
     for sku, modes in PLAN.items():
         if sku not in sku_inst:
             raise ValueError(f"Missing product {sku}")
@@ -1293,9 +1311,19 @@ def main():
         original = obj.matrix_world.copy()
         surface = GC.ProductSurface(obj)
         for mode in modes:
-            seed = entry["modes"].get(mode) if ARGS.get("refine_existing") else None
-            candidates = [seed] if seed else simulate_mode(sku, mode, sku_inst[sku], sdf_cache)
-            for candidate in candidates:
+            existing = entry["modes"].get(mode)
+            if skip_ok and sku not in force_resolve and existing and existing.get("dq_audit", {}).get("reason") == "ok":
+                print(f"  [SKIP OK] {sku} {mode} (already verified)", flush=True)
+                continue
+            seed = existing if (ARGS.get("refine_existing") and sku not in force_resolve) else None
+
+            def _candidate_stream():
+                if seed is not None:
+                    yield seed
+                yield from simulate_mode(sku, mode, sku_inst[sku], sdf_cache)
+
+            fitted = None
+            for candidate in _candidate_stream():
                 fitted = refine_grip(obj, surface, candidate, results["base_pose"])
                 obj.matrix_world = original
                 if fitted is not None:

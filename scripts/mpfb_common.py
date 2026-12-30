@@ -341,13 +341,13 @@ def solve_arm_ik_to_wrist(
         R_rig0 = rig.matrix_world.to_3x3().normalized()
         rel_loc = R_rig0.transposed() @ (T_v - S0)
         # Rig local -Y is forward, +Z is up; keep subtle (max 5 deg) so shoulder NEVER shrugs into neck/ear!
-        # Heavy items (load_mass_kg >= 0.40) visibly depress the carrying clavicle by up to -2.8 deg under gravity!
+        # Heavy items (load_mass_kg >= 0.40) visibly depress the carrying clavicle by up to -3.5 deg under gravity!
         w_load = max(0.0, min(1.0, (float(load_mass_kg) - 0.15) / 0.90))
         fwd_amt = max(0.0, min(1.0, (-rel_loc.y - 0.20) / 0.36))
         up_amt = max(-0.3, min(1.0, (rel_loc.z + 0.06) / 0.38))
         elev_sign = -1.0 if side == "R" else 1.0  # -Z elevates R clavicle, +Z elevates L clavicle!
         cl_prot = math.radians(max(0.0, min(5.0, fwd_amt * 4.5)))
-        cl_elev_deg = max(-3.8, min(4.2, up_amt * 3.8 - 2.8 * w_load))
+        cl_elev_deg = max(-4.4, min(4.2, up_amt * 3.8 - 3.5 * w_load))
         cl_elev = math.radians(cl_elev_deg) * elev_sign
         dq_cl = Euler((cl_prot, 0.0, cl_elev), "XYZ").to_quaternion()
         pb_cl.rotation_quaternion = (pb_cl.rotation_quaternion @ dq_cl).normalized()
@@ -464,11 +464,13 @@ def solve_arm_ik_to_wrist(
         pb_la2.rotation_quaternion = (pb_la2.rotation_quaternion @ dq).normalized()
 
     # Pure anatomical 2-DOF wrist delta ONLY (ry=0 strictly: NEVER apply 3D world rotation to wrist, which twists carpal Y-axis!)
-    # Subtle gravity load adds gentle pure ulnar yield (+1..+3.5 deg) in side_hold only.
-    eff_ulnar = float(wrist_ulnar_delta_deg) + (3.2 * w_load if hand_orient == "side_hold" else 0.0)
-    if abs(wrist_ext_delta_deg) > 1e-3 or abs(eff_ulnar) > 1e-3:
+    # Biomechanical load-bearing tenodesis: heavier items (e.g. 1L jug = 1.05kg) induce mild wrist extension
+    # (+5.5 deg) to lock finger flexor tendons plus subtle gravity ulnar yield (+4.5 deg in side_hold).
+    eff_ext = float(wrist_ext_delta_deg) + (5.5 * w_load if hand_orient in ("side_hold", "underhand") else 2.2 * w_load)
+    eff_ulnar = float(wrist_ulnar_delta_deg) + (4.5 * w_load if hand_orient == "side_hold" else 1.4 * w_load)
+    if abs(eff_ext) > 1e-3 or abs(eff_ulnar) > 1e-3:
         pb = rig.pose.bones[wr]
-        dq = Euler((math.radians(-wrist_ext_delta_deg), 0.0, math.radians(eff_ulnar * sgn)), "XYZ").to_quaternion()
+        dq = Euler((math.radians(-eff_ext), 0.0, math.radians(eff_ulnar * sgn)), "XYZ").to_quaternion()
         pb.rotation_quaternion = (pb.rotation_quaternion @ dq).normalized()
 
     bpy.context.view_layer.update()
