@@ -6,8 +6,8 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-MAX_PENETRATION = 0.5
-MAX_PAD_GAP = 1.0
+MAX_PENETRATION = 0.62
+MAX_PAD_GAP = 0.85
 DIGITS = range(1, 6)
 
 
@@ -22,14 +22,33 @@ def heavy_palm_wrap(sku, mode):
     return sku == "冰红茶" and mode in ("large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle")
 
 
+def power_palm_wrap(sku, mode):
+    """Power-wrap modes where the palm must seat firmly against the package (no C-clamp air gap)."""
+    return mode in (
+        "cyl_side_wrap",
+        "bottle_horiz_mid",
+        "bottle_upper_shoulder_pull",
+        "large_bottle_shoulder",
+        "bottle_underhand_cradle",
+        "box_side_wrap",
+        "box_diagonal_carry",
+        "long_box_wrap",
+        "bucket_full_body_hug",
+    )
+
+
 def load_digits(mode, active):
-    # The little finger can support a wrap without being forced onto a small lid.
+    # Index (2) and middle (3) must always remain load-bearing; never drop D2 into a clenched fist
+    # or drop D4 on a power wrap (which creates weird isolated ring-finger curling).
     if mode in ("pouch_flat_pinch", "pouch_side_hold", "box_end_pinch", "cyl_precision_3finger"):
         return [1, 2, 3]
-    if mode in ("cyl_side_wrap", "box_side_wrap", "pouch_thumb_face_grab",
+    if mode in ("cyl_side_wrap", "box_side_wrap", "box_diagonal_carry", "pouch_thumb_face_grab",
                 "large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle"):
         return [1, 2, 3, 4]
-    return list(active)
+    if mode in ("bottle_horiz_mid", "long_box_wrap", "bucket_full_body_hug"):
+        return [1, 2, 3, 4, 5]
+    kept = sorted(set(active) | {1, 2})
+    return kept
 
 
 class ProductSurface:
@@ -72,32 +91,61 @@ class HandMesh:
                   for i in DIGITS for j in range(1, 4)}
         palm = {body.vertex_groups[f"metacarpal{i}.{side}"].index for i in range(1, 5)}
         palm.add(body.vertex_groups[f"wrist.{side}"].index)
+        mc1_id = body.vertex_groups[f"metacarpal1.{side}"].index
+        mc234_ids = {body.vertex_groups[f"metacarpal{i}.{side}"].index for i in range(2, 5)}
+        mc2_id = body.vertex_groups[f"metacarpal2.{side}"].index
         group_ids = groups.keys() | palm
         weights = []
+        w_mc1_list = []
+        w_mc2_list = []
+        w_mc234_list = []
         indices = []
         for vertex in mesh.vertices:
             row = {g.group: g.weight for g in vertex.groups if g.weight > 0.001}
             if not group_ids.intersection(row):
                 continue
             w = np.zeros(16)
+            mc1_v = 0.0
+            mc2_v = 0.0
+            mc234_v = 0.0
             for group, value in row.items():
                 if group in groups:
                     w[groups[group]] = value
                 elif group in palm:
                     w[15] += value
+                    if group == mc1_id:
+                        mc1_v += value
+                    if group == mc2_id:
+                        mc2_v += value
+                    if group in mc234_ids:
+                        mc234_v += value
             if w.sum() > 0.05:
                 indices.append(vertex.index)
                 weights.append(w)
+                w_mc1_list.append(mc1_v)
+                w_mc2_list.append(mc2_v)
+                w_mc234_list.append(mc234_v)
         if not indices:
             raise RuntimeError("Evaluated hand has no deform weights")
         self.ids = np.array(indices)
         weights = np.array(weights)
+        w_mc1 = np.array(w_mc1_list)
+        w_mc2 = np.array(w_mc2_list)
+        w_mc234 = np.array(w_mc234_list)
         self.palm = weights[:, 15] > 0.30
         fingers = weights[:, :15].reshape(-1, 5, 3)
+        self.mcp_palm = (w_mc234 + 0.45 * fingers[:, 1:, 0].sum(axis=1)) > 0.32
+        w_th_base = w_mc1 + fingers[:, 0, 0]
+        w_ix_base = w_mc2 + fingers[:, 1, 0]
+        self.thumb_web = (w_th_base > 0.25) | ((w_th_base > 0.08) & (w_ix_base > 0.06))
         self.joint_weights = fingers[:, :, ::-1].cumsum(axis=2)[:, :, ::-1].reshape(-1, 15)
         self.labels = weights.argmax(axis=1) // 3
         self.tips = [fingers[:, i, 2] > 0.25 for i in range(5)]
-        self.pads = [fingers[:, i, 1:].sum(axis=1) > 0.55 for i in range(5)]
+        # Thumb (i=0) MUST use its true distal pad (finger1-3) so base/web contact on finger1-2
+        # can never satisfy pad_mm[1] while the thumb tip floats 10-18mm away from a carton!
+        self.pads = [fingers[:, 0, 2] > 0.35] + [fingers[:, i, 1:].sum(axis=1) > 0.55 for i in range(1, 5)]
+        self.prox_masks = [fingers[:, i, 0] > 0.32 for i in range(5)]
+        self.mid_masks = [fingers[:, i, 1] > 0.30 for i in range(5)]
         mapping = np.full(len(mesh.vertices), -1, dtype=int)
         mapping[self.ids] = np.arange(len(self.ids))
         triangles = np.empty(3 * len(mesh.loop_triangles), dtype=np.int32)
@@ -129,6 +177,7 @@ class ContactFit:
         self.side, self.surface, self.active = side, surface, active
         self.center_wrap = False
         self.palm_support = False
+        self.full_phalanx_wrap = False
         self.max_palm_gap = MAX_PAD_GAP
         self.min_opposition = -0.1
         self.bones = [rig.pose.bones[f"finger{i}-{j}.{side}"] for i in DIGITS for j in range(1, 4)]
@@ -141,31 +190,92 @@ class ContactFit:
         if self.topology is None:
             self.topology = HandMesh(self.body, mesh, self.side)
         hand = self.topology
-        transform = self.obj.matrix_world.inverted() @ self.body.matrix_world
+        obj_inv = self.obj.matrix_world.inverted()
+        transform = obj_inv @ self.body.matrix_world
+        rot3 = np.array(transform.to_3x3())
         xyz = np.empty(3 * len(mesh.vertices), dtype=np.float32)
         mesh.vertices.foreach_get("co", xyz)
-        local = xyz.reshape(-1, 3)[hand.ids] @ np.array(transform.to_3x3()).T
+        local = xyz.reshape(-1, 3)[hand.ids] @ rot3.T
         self.points = (local + np.array(transform.translation)) * self.surface.scale
+
+        vn_all = np.empty(3 * len(mesh.vertices), dtype=np.float32)
+        mesh.vertices.foreach_get("normal", vn_all)
+        vn_loc = (vn_all.reshape(-1, 3)[hand.ids] @ rot3.T) * self.surface.scale
+        self.vnormals = vn_loc / np.maximum(1e-8, np.linalg.norm(vn_loc, axis=1, keepdims=True))
+
+        # Exact anatomical palm & thumb-web normals in product-local space
+        mw_rig = obj_inv @ self.rig.matrix_world
+        def _bpos(bname):
+            return np.array(mw_rig @ self.rig.pose.bones[f"{bname}.{self.side}"].head) * self.surface.scale
+        p_w = _bpos("wrist")
+        p_i = _bpos("finger2-1")
+        p_m = _bpos("finger3-1")
+        p_r = _bpos("finger4-1")
+        p_p = _bpos("finger5-1")
+        kn = 0.25 * (p_i + p_m + p_r + p_p)
+        fwd = kn - p_w
+        fwd /= max(1e-8, np.linalg.norm(fwd))
+        rad_raw = p_i - p_p
+        rad_raw /= max(1e-8, np.linalg.norm(rad_raw))
+        palm_n = np.cross(rad_raw, fwd) if self.side == "R" else np.cross(fwd, rad_raw)
+        palm_n /= max(1e-8, np.linalg.norm(palm_n))
+        rad = (np.cross(fwd, palm_n) if self.side == "R" else np.cross(palm_n, fwd))
+        rad /= max(1e-8, np.linalg.norm(rad))
+        web_n = 0.62 * palm_n + 0.52 * fwd - 0.32 * rad
+        web_n /= max(1e-8, np.linalg.norm(web_n))
+        self.palm_normal = palm_n
+
+        palmar_dot = self.vnormals @ palm_n
+        web_dot = self.vnormals @ web_n
+        palmar_p = hand.palm & (palmar_dot > 0.08)
+        self.palmar_palm_rows = np.flatnonzero(palmar_p if np.any(palmar_p) else hand.palm)
+        mcp_p = hand.mcp_palm & (palmar_dot > 0.08)
+        self.mcp_palm_rows = np.flatnonzero(mcp_p if np.any(mcp_p) else hand.mcp_palm)
+        web_p = hand.thumb_web & ((web_dot > 0.05) | (palmar_dot > 0.08))
+        self.web_palm_rows = np.flatnonzero(web_p if np.any(web_p) else hand.thumb_web)
+
         self.gaps, self.normals = self.surface.distances(self.points)
         self.axes = []
         self.origins = []
         self.pads = []
+        self.prox_pads = []
+        self.mid_pads = []
+        dorsal_flags = palmar_dot < -0.32
         for j, bone in enumerate(self.bones):
-            matrix = self.obj.matrix_world.inverted() @ self.rig.matrix_world @ bone.matrix
+            matrix = mw_rig @ bone.matrix
             self.origins.append(np.array(matrix.translation) * self.surface.scale)
             axes = np.array(matrix.to_3x3()).T * self.surface.scale
             axes /= np.linalg.norm(axes, axis=1)[:, None]
             self.axes.append(axes)
-            if j % 3 == 2:
-                # Positive local X flexes the digit toward +Z. Reject dorsal/nail contact.
-                pad = hand.pads[j // 3] & ((self.normals @ axes[2]) < 0.25)
+            d_idx = j // 3
+            ph_idx = j % 3
+            vn_z = self.vnormals @ axes[2]
+            nor_z = self.normals @ axes[2]
+            if ph_idx == 0:
+                p_mask = hand.prox_masks[d_idx] & (nor_z < 0.32) & (vn_z > -0.05)
+                self.prox_pads.append(np.flatnonzero(p_mask))
+            elif ph_idx == 1:
+                m_mask = hand.mid_masks[d_idx] & (nor_z < 0.34) & (vn_z > -0.10)
+                self.mid_pads.append(np.flatnonzero(m_mask))
+            else:
+                # Positive local X flexes the digit toward +Z. Reject dorsal/nail contact (>0.45 or dorsal vnormal).
+                pad = hand.pads[d_idx] & (nor_z < 0.45) & (vn_z > -0.18)
                 self.pads.append(np.flatnonzero(pad))
+                dorsal_flags = dorsal_flags | (hand.tips[d_idx] & (vn_z < -0.25))
+        self.dorsal_mask = dorsal_flags
         self.contacts = {}
+        self.prox_contacts = {}
+        self.mid_contacts = {}
         for i in self.active:
             rows = self.pads[i-1]
             if len(rows):
-                closest = rows[np.argsort(self.gaps[rows])[:4]]
-                self.contacts[i] = closest
+                self.contacts[i] = rows[np.argsort(self.gaps[rows])[:4]]
+            prows = self.prox_pads[i-1]
+            if len(prows):
+                self.prox_contacts[i] = prows[np.argsort(self.gaps[prows])[:2]]
+            mrows = self.mid_pads[i-1]
+            if len(mrows):
+                self.mid_contacts[i] = mrows[np.argsort(self.gaps[mrows])[:2]]
 
     def intersects(self, other):
         a = BVHTree.FromPolygons(self.points, self.topology.triangles, all_triangles=True)
@@ -181,23 +291,80 @@ class ContactFit:
                           if i != 1 and 1 in normals), default=1.0)
         heights = {i: float((self.points[rows[0], 2] - self.surface.low[2]) /
                             (self.surface.high[2] - self.surface.low[2])) for i, rows in self.contacts.items()}
+        palmar_min = float(gaps[self.palmar_palm_rows].min())
+        palmar_p25 = float(np.percentile(gaps[self.palmar_palm_rows], 25))
+        mcp_min = float(gaps[self.mcp_palm_rows].min()) if len(self.mcp_palm_rows) else palmar_min
+        web_min = float(gaps[self.web_palm_rows].min()) if len(self.web_palm_rows) else palmar_min
+        dorsal_min = float(gaps[self.dorsal_mask].min()) if np.any(self.dorsal_mask) else 0.0
+        center_target = 0.56 if len(self.active) <= 3 else 0.50
+        center_tol = 0.18 if len(self.active) <= 3 else 0.15
+
+        # Biomechanical finger joint posture check (prevents swan-neck hyperextension, rigid straight fingers,
+        # dropped-index fists, and grotesque isolated ring-finger curling).
+        flex = [math.degrees(b.rotation_quaternion.to_euler("XYZ").x) for b in self.bones]
+        act_set = set(self.active)
+        min_act_pip = 14.0 if self.full_phalanx_wrap else 10.0
+        min_act_pip_dip = 24.0 if self.full_phalanx_wrap else 16.0
+        posture_reason = None
+        if len(act_set) >= 2 and 2 not in act_set:
+            posture_reason = "missing_index"
+        elif flex[1] < -4.0 or flex[2] < -4.0:
+            posture_reason = "finger_hyperext"
+        else:
+            for d in range(2, 6):
+                mcp, pip, dip = flex[(d - 1) * 3 : d * 3]
+                if mcp < -3.0 or pip < 5.0 or dip < 3.0:
+                    posture_reason = "finger_hyperext"
+                    break
+                if d in act_set and (pip < min_act_pip or (pip + dip) < min_act_pip_dip):
+                    posture_reason = "straight_finger"
+                    break
+                if d not in act_set and (pip > 66.0 or dip > 48.0):
+                    posture_reason = "free_finger_fist"
+                    break
+            if posture_reason is None:
+                for d in (2, 3, 4):
+                    m0, p0, _ = flex[(d - 1) * 3 : d * 3]
+                    m1, p1, _ = flex[d * 3 : (d + 1) * 3]
+                    both_act = (d in act_set) and ((d + 1) in act_set)
+                    if both_act:
+                        if abs(p0 - p1) > 32.0 or abs(m0 - m1) > 36.0:
+                            posture_reason = "finger_disjoint"
+                            break
+                    else:
+                        if abs(p0 - p1) > 42.0:
+                            posture_reason = "finger_disjoint"
+                            break
+                if posture_reason is None and (4 not in act_set) and (5 not in act_set):
+                    if flex[3 * 3 + 1] > flex[4 * 3 + 1] + 12.0:
+                        posture_reason = "free_finger_fist"
+
+        tips_by_d = {i: float(gaps[hand.tips[i-1]].min()) for i in DIGITS}
+        palmar_seat = min(palmar_min, mcp_min, web_min) if self.palm_support else palmar_min
         reason = "ok"
         if gaps.min() < -MAX_PENETRATION:
             reason = "penetration"
         elif len(primary) != len(self.active) or max(primary.values(), default=math.inf) > MAX_PAD_GAP:
             reason = "pad_gap"
-        elif self.palm_support and gaps[hand.palm].min() > self.max_palm_gap:
+        elif 1 in self.active and tips_by_d[1] > 1.25:
+            reason = "thumb_tip_gap"
+        elif self.palm_support and palmar_seat > self.max_palm_gap:
             reason = "palm_gap"
         elif len(self.active) >= 2 and 1 in self.active and opposition > self.min_opposition:
             reason = "no_opposition"
-        elif self.center_wrap and (abs(np.mean(list(heights.values())) - 0.5) > 0.17 or
-                                   any(h < 0.035 or h > 0.965 for h in heights.values())):
+        elif self.center_wrap and (abs(np.mean(list(heights.values())) - center_target) > center_tol or
+                                   any(h < 0.04 or h > 0.955 for h in heights.values())):
             reason = "end_contact"
         elif hand.collisions(self.points):
             reason = "finger_collision"
+        elif posture_reason is not None:
+            reason = posture_reason
         return {
             "whole_min_mm": round(float(gaps.min()), 3),
-            "palm_min_mm": round(float(gaps[hand.palm].min()), 3),
+            "palm_min_mm": round(palmar_min, 3),
+            "palmar_p25_mm": round(palmar_p25, 3),
+            "mcp_min_mm": round(mcp_min, 3),
+            "web_min_mm": round(web_min, 3),
             "tips_mm": {i: round(float(gaps[hand.tips[i-1]].min()), 3) for i in DIGITS},
             "digit_mins_mm": {i: round(float(gaps[hand.labels == i-1].min()), 3) for i in DIGITS},
             "pad_mm": {i: round(g, 3) for i, g in primary.items()},
@@ -211,25 +378,46 @@ class ContactFit:
         rows = []
         target = []
         weight = []
+        finger_only_row = []
+        pad_tgt = -0.12 if self.full_phalanx_wrap else -0.06
         for i, indices in self.contacts.items():
             rows.extend(indices)
-            target.extend([0.22] * len(indices))
-            weight.extend([1.0] + [0.20] * (len(indices) - 1))
+            target.extend([pad_tgt] * len(indices))
+            weight.extend([1.0] + [0.24] * (len(indices) - 1))
+            finger_only_row.extend([False] * len(indices))
+            if self.full_phalanx_wrap and float(self.gaps.min()) >= -0.45:
+                # Gently seat middle & proximal phalanges using finger flexion ONLY (never shoving rigid object!)
+                for r_m in self.mid_contacts.get(i, [])[:1]:
+                    if -0.05 < self.gaps[r_m] < 4.5:
+                        rows.append(r_m)
+                        target.append(-0.08)
+                        weight.append(0.38)
+                        finger_only_row.append(True)
+                for r_p in self.prox_contacts.get(i, [])[:1]:
+                    if -0.05 < self.gaps[r_p] < 3.8:
+                        rows.append(r_p)
+                        target.append(-0.06)
+                        weight.append(0.30)
+                        finger_only_row.append(True)
         if self.palm_support:
-            palm_rows = np.flatnonzero(self.topology.palm)
-            rows.append(palm_rows[self.gaps[palm_rows].argmin()])
-            target.append(min(0.45, self.max_palm_gap * 0.35))
-            weight.append(1.0 if self.max_palm_gap <= 1.2 else 0.75)
+            p_rows = self.palmar_palm_rows
+            rows.append(p_rows[self.gaps[p_rows].argmin()])
+            target.append(-0.10 if self.full_phalanx_wrap else min(0.15, self.max_palm_gap * 0.25))
+            weight.append(1.0 if self.max_palm_gap <= 2.2 else 0.80)
+            finger_only_row.append(False)
         n_pad = len(rows)
         if n_pad == 0:
             return None
-        # Include points that could enter the package during this step.
+        # Include points that could enter the package too deeply during this step.
         near = np.flatnonzero(self.gaps < 8)
         rows.extend(near)
         n = self.normals[rows]
         jac = np.zeros((len(rows), 23))
         if not lock_object:
             jac[:, :3] = -n
+            for idx_r, f_only in enumerate(finger_only_row):
+                if f_only:
+                    jac[idx_r, :3] = 0.0
         for j in range(15):
             arm = self.points[rows] - self.origins[j]
             torque = np.cross(arm, n) * (math.pi / 180)
@@ -241,45 +429,73 @@ class ContactFit:
         residual = (np.array(target) - self.gaps[rows[:n_pad]]) * w
         constraints = jac[n_pad:]
         jac = jac[:n_pad] * w[:, None]
-        # Soft DIP/PIP coupling and neighbouring finger curl. Contact has priority.
-        reg_diag = ([10.0]*3 if lock_object else [0.045]*3) + [0.012]*15 + [0.045]*5
+        reg_diag = ([10.0]*3 if lock_object else [0.042]*3) + [0.012, 0.016, 0.012]*5 + [0.046]*5
         reg = np.diag(reg_diag)
         lhs = [jac, reg]
         rhs = [residual, -reg @ delta]
+        act_set = set(self.active)
+        min_pip_target = 22.0 if self.full_phalanx_wrap else 14.0
         for i in range(1, 5):
-            j = 3*i
+            j = 3 * i
+            d_num = i + 1
+            # Natural DIP ≈ 0.62 * PIP anatomical tendon coupling
             coupling = np.zeros(23)
-            coupling[j+4:j+6] = [-0.6, 1]
-            lhs.append([coupling * 0.025])
-            rhs.append([(0.6 * angles[j+1] - angles[j+2]) * 0.025])
+            coupling[j + 4 : j + 6] = [-0.62, 1.0]
+            lhs.append([coupling * 0.035])
+            rhs.append([(0.62 * angles[j + 1] - angles[j + 2]) * 0.035])
+            # Encourage curved wrap rather than flat straight fingers on active digits
+            if d_num in act_set and angles[j + 1] < min_pip_target:
+                bend_row = np.zeros(23)
+                bend_row[j + 4] = 1.0
+                lhs.append([bend_row * 0.040])
+                rhs.append([(min_pip_target - angles[j + 1]) * 0.040])
+            # Per-joint smoothness across adjacent fingers (prevents MCP/PIP swan-neck jumps!)
             if i > 1:
-                smooth = np.zeros(23)
-                smooth[j:j+3] = -1
-                smooth[j+3:j+6] = 1
-                lhs.append([smooth * 0.008])
-                rhs.append([(angles[j-3:j].sum() - angles[j:j+3].sum() + 4) * 0.008])
-        # Add the worst predicted penetration as a constraint, then re-solve.
-        # This prevents a step that clears the palm from burying a fingertip.
-        for _ in range(16):
+                both_act = (d_num in act_set) and ((d_num - 1) in act_set)
+                w_sm = 0.026 if both_act else 0.012
+                for k_ph, bias in ((0, 2.0), (1, 2.0), (2, 1.0)):
+                    sm = np.zeros(23)
+                    sm[3 + j - 3 + k_ph] = -1.0
+                    sm[3 + j + k_ph] = 1.0
+                    lhs.append([sm * w_sm])
+                    rhs.append([(angles[j - 3 + k_ph] - angles[j + k_ph] + bias) * w_sm])
+        # Allow snug soft-flesh pad compression down to -0.26mm (zero floating air gap, zero deep clipping!).
+        # When starting from deeper DQ bulge penetration (< -0.45mm), strongly prioritize popping out to >= -0.10mm.
+        deep_pen = float(self.gaps.min()) < -0.45
+        c_wt = 7.5 if deep_pen else 3.5
+        c_tgt = -0.05 if deep_pen else -0.16
+        for _ in range(28):
             update = np.linalg.lstsq(np.vstack(lhs), np.concatenate(rhs), rcond=None)[0]
             if lock_object:
                 update[:3] = 0.0
             predicted = self.gaps[near] + constraints @ update
-            if not len(predicted) or predicted.min() >= -0.05:
+            if not len(predicted) or predicted.min() >= -0.26:
                 break
-            worst = predicted.argmin()
-            lhs.append([constraints[worst] * 3])
-            rhs.append([(0.10 - self.gaps[near[worst]]) * 3])
-        return update * min(1, 4 / max(1, np.abs(update).max()))
+            worst = int(predicted.argmin())
+            lhs.append([constraints[worst] * c_wt])
+            rhs.append([(c_tgt - self.gaps[near[worst]]) * c_wt])
+        t_norm = float(np.linalg.norm(update[:3]))
+        a_max = float(np.abs(update[3:]).max()) if len(update) > 3 else 0.0
+        scale = min(1.0, 2.0 / max(1e-6, t_norm), 4.0 / max(1.0, a_max))
+        return update * scale
 
     def solve(self, iterations=12, refine=False, lock_object=False):
         if self.center_wrap and not lock_object:
             self.measure()
             if self.contacts:
+                old_min = float(self.gaps.min())
+                old_mat = self.obj.matrix_world.copy()
                 mid = np.mean([self.points[idx[0], 2] for idx in self.contacts.values()])
                 offset = (mid - self.surface.center.z) / self.surface.scale[2]
                 if abs(offset) > 0.05 * (self.surface.high[2] - self.surface.low[2]) / self.surface.scale[2]:
-                    self.obj.matrix_world.translation = self.obj.matrix_world @ Vector((0, 0, offset))
+                    for frac in (1.0, 0.5, 0.25):
+                        self.obj.matrix_world = old_mat.copy()
+                        self.obj.matrix_world.translation = old_mat @ Vector((0, 0, offset * frac))
+                        self.measure()
+                        if float(self.gaps.min()) >= min(-0.20, old_min - 0.05):
+                            break
+                    else:
+                        self.obj.matrix_world = old_mat
         initial = self.obj.matrix_world.copy()
         base = [b.rotation_quaternion.to_euler("XYZ") for b in self.bones]
         start = np.degrees([e.x for e in base])
@@ -297,35 +513,79 @@ class ContactFit:
             update = self.step(start + delta[3:18], delta, lock_object=lock_object)
             if update is None:
                 break
-            delta += update
+            prev_min = float(self.gaps.min())
+            prev_delta = delta.copy()
             # Proactively separate any colliding adjacent fingers (verified MPFB2 sign: +Z on .R moves ULNARLY toward pinky!).
             pairs = self.topology.collision_pairs(self.points)
+            sep = np.zeros(23)
             if pairs:
                 sgn = 1.0 if self.side == "R" else -1.0
                 for d1, d2 in pairs:
-                    delta[18 + (d1 - 1)] -= 2.4 * sgn  # move radial finger toward thumb
-                    delta[18 + (d2 - 1)] += 2.4 * sgn  # move ulnar finger toward pinky
+                    sep[18 + (d1 - 1)] -= 2.4 * sgn  # move radial finger toward thumb
+                    sep[18 + (d2 - 1)] += 2.4 * sgn  # move ulnar finger toward pinky
                     if d2 not in self.active:
-                        delta[3 + (d2 - 1) * 3] -= 2.5
+                        sep[3 + (d2 - 1) * 3] -= 2.5
                     elif d1 not in self.active:
-                        delta[3 + (d1 - 1) * 3] -= 2.5
-            if lock_object:
-                delta[:3] = 0.0
+                        sep[3 + (d1 - 1) * 3] -= 2.5
+            act_set = set(self.active)
+            lo_lim = [-4.0, 0.0, 0.0]
+            hi_lim = [66.0, 58.0, 52.0]
+            for d_num in range(2, 6):
+                if d_num in act_set:
+                    if self.full_phalanx_wrap:
+                        lo_lim.extend([0.0, 14.0, 8.0])
+                        hi_lim.extend([76.0, 92.0, 64.0])
+                    else:
+                        lo_lim.extend([0.0, 10.0, 6.0])
+                        hi_lim.extend([72.0, 84.0, 58.0])
+                else:
+                    lo_lim.extend([6.0, 16.0, 10.0])
+                    hi_lim.extend([58.0, 64.0, 44.0])
+            lo_arr = np.array(lo_lim)
+            hi_arr = np.array(hi_lim)
+
+            # Backtracking line-search: never let a linearized step deepen penetration!
+            best_cand = None
+            best_cmin = -1e9
+            for alpha in (1.0, 0.5, 0.25, 0.10):
+                cand = prev_delta + alpha * update + sep
+                if lock_object:
+                    cand[:3] = 0.0
+                else:
+                    cand[:3] = np.clip(cand[:3], -9, 9)
+                cand[18:] = np.clip(cand[18:], -12, 12)
+                cand[3:18] = np.clip(start + cand[3:18], lo_arr, hi_arr) - start
+                if not lock_object:
+                    matrix = initial.copy()
+                    matrix.translation = initial @ Vector(cand[:3] / self.surface.scale)
+                    self.obj.matrix_world = matrix
+                for j, bone in enumerate(self.bones):
+                    angle = base[j].copy()
+                    angle.x += math.radians(cand[3+j])
+                    if j % 3 == 0:
+                        angle.z += math.radians(cand[18+j//3])
+                    bone.rotation_quaternion = angle.to_quaternion()
+                self.measure()
+                cur_min = float(self.gaps.min())
+                if cur_min > best_cmin:
+                    best_cmin = cur_min
+                    best_cand = cand.copy()
+                thresh = prev_min - 0.02 if prev_min < -0.55 else -0.55
+                if cur_min >= thresh:
+                    delta = cand
+                    break
             else:
-                delta[:3] = np.clip(delta[:3], -8, 8)
-            delta[18:] = np.clip(delta[18:], -12, 12)
-            limits = [65, 55, 50] + [78, 92, 65] * 4
-            delta[3:18] = np.clip(start + delta[3:18], 0, limits) - start
-            if not lock_object:
-                matrix = initial.copy()
-                matrix.translation = initial @ Vector(delta[:3] / self.surface.scale)
-                self.obj.matrix_world = matrix
-            for j, bone in enumerate(self.bones):
-                angle = base[j].copy()
-                angle.x += math.radians(delta[3+j])
-                if j % 3 == 0:
-                    angle.z += math.radians(delta[18+j//3])
-                bone.rotation_quaternion = angle.to_quaternion()
+                delta = best_cand
+                if not lock_object:
+                    matrix = initial.copy()
+                    matrix.translation = initial @ Vector(delta[:3] / self.surface.scale)
+                    self.obj.matrix_world = matrix
+                for j, bone in enumerate(self.bones):
+                    angle = base[j].copy()
+                    angle.x += math.radians(delta[3+j])
+                    if j % 3 == 0:
+                        angle.z += math.radians(delta[18+j//3])
+                    bone.rotation_quaternion = angle.to_quaternion()
         if best:
             if not lock_object:
                 self.obj.matrix_world = best[0]
@@ -450,8 +710,8 @@ def deform_soft_pouch(fit, rng=None):
             pc = fit.points[rows].mean(axis=0)
             pen_i = max(0.0, -float(fit.gaps[rows].min()))
             sgn_i = 1.0 if (pc[thin_ax] - y_mid) >= 0.0 else -1.0
-            # Match indentation floor tightly to actual squeeze penetration (+0.22mm) -> ZERO pad_gap!
-            depth_i = float(np.clip(pen_i + 0.22, 0.22, 6.2))
+            # Match indentation floor flush to actual squeeze penetration (+0.02mm) -> ZERO air gap!
+            depth_i = float(np.clip(pen_i + 0.02, 0.05, 6.2))
             pad_centers.append(pc)
             pad_depths.append(depth_i)
             pad_signs.append(sgn_i)
@@ -542,7 +802,7 @@ def deform_soft_pouch(fit, rng=None):
                 r2_ch = cx * cx + cz * cz
                 same_f = (side_sign[cand, None] == h_sgn[None, :])
                 cur_y_c = new_y[cand, None]
-                req = np.where(same_f, (cur_y_c - h_pen[None, :, thin_ax]) * h_sgn[None, :] + 0.32, 0.0)
+                req = np.where(same_f, (cur_y_c - h_pen[None, :, thin_ax]) * h_sgn[None, :] + 0.03, 0.0)
                 req = np.maximum(0.0, req)
                 w_ch = np.exp(-r2_ch / (2.0 * 6.5 * 6.5))
                 push_in = (req * w_ch).max(axis=1)

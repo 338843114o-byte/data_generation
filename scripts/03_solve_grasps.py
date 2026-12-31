@@ -210,31 +210,17 @@ for m in bm.modifiers:
 dg = bpy.context.evaluated_depsgraph_get(); dg.update()
 be = bm.evaluated_get(dg); me_e = be.to_mesh()
 co_e = np.empty(len(me_e.vertices) * 3, dtype=np.float32); me_e.vertices.foreach_get("co", co_e); co_e = co_e.reshape(-1, 3).astype(np.float64)
+vn_e = np.empty(len(me_e.vertices) * 3, dtype=np.float32); me_e.vertices.foreach_get("normal", vn_e); vn_e = vn_e.reshape(-1, 3).astype(np.float64)
 be.to_mesh_clear()
-_, Sm0 = compute_dyn_pm_and_Sm({})
+N_open_w = vn_e[hand_vert_ids] @ mwP[:3, :3].T
+N_open_w /= np.maximum(1e-8, np.linalg.norm(N_open_w, axis=1, keepdims=True))
+pm0, Sm0 = compute_dyn_pm_and_Sm({})
 err_mm = float(np.linalg.norm((co_e @ mwP[:3, :3].T + mwP[:3, 3])[hand_vert_ids] - skin_subset(Sm0, np.arange(nsub)), axis=1).max() * 1000.0)
 print(f"Verified exact morphed LBS max err: {err_mm:.4f} mm", flush=True)
 assert err_mm < 0.1
 for m in bm.modifiers:
     m.show_viewport = mod_orig[m.name][0]
     if m.type == "ARMATURE": m.use_deform_preserve_volume = True
-
-# Per-digit vertex sets
-PHALANX_DOWN_FULL = {}
-PHALANX_DOWN_FAST = {}
-PHALANX_ONLY = {}
-for fi in [1, 2, 3, 4, 5]:
-    for j in [1, 2, 3]:
-        bn = f"finger{fi}-{j}.R"
-        PHALANX_ONLY[(fi, j)] = np.where(W_dyn[:, dyn_col[bn]] > 0.25)[0]
-        w_sum = sum(W_dyn[:, dyn_col[f"finger{fi}-{jj}.R"]] for jj in range(j, 4))
-        full_r = np.where(w_sum > 0.20)[0]
-        PHALANX_DOWN_FULL[(fi, j)] = full_r
-        PHALANX_DOWN_FAST[(fi, j)] = full_r[::max(1, len(full_r) // 36)][:36]
-
-palm_w = sum(W_dyn[:, dyn_col[b]] for b in C.METACARPALS + ["wrist.R"])
-PALM_ALL_ROWS = np.where(palm_w > 0.30)[0]
-PALM_FAST_ROWS = PALM_ALL_ROWS[::max(1, len(PALM_ALL_ROWS) // 60)][:60]
 
 def hand_frame_from_pm(pm):
     def hw(bn): return (mwA @ pm[bn])[:3, 3]
@@ -253,6 +239,68 @@ def hand_frame_from_pm(pm):
     palm_c = 0.55 * kn + 0.45 * p_w + palm_n * 0.015
     web_c = 0.55 * p_idx + 0.45 * p_th2
     return palm_c, web_c, palm_n, fwd, rad
+
+# Exact anatomical palmar & phalanx masks at OPEN_POSE (excludes dorsal back-of-hand!)
+_, _, _pn0, _fwd0, _rad0 = hand_frame_from_pm(pm0)
+_web_dir0 = 0.62 * _pn0 + 0.52 * _fwd0 - 0.32 * _rad0
+_web_dir0 /= np.linalg.norm(_web_dir0)
+_palmar_dot0 = N_open_w @ _pn0
+_web_dot0 = N_open_w @ _web_dir0
+
+# Per-digit vertex sets (both full-digit for collision safety and strict joint-isolated masks so
+# proximal crease vertices with small distal skin weights never prematurely freeze PIP/DIP wrapping!)
+PHALANX_DOWN_FULL = {}
+PHALANX_DOWN_FAST = {}
+PHALANX_DOWN_STRICT_FULL = {}
+PHALANX_DOWN_STRICT_FAST = {}
+PHALANX_ONLY = {}
+PHALANX_PAD = {}
+for fi in [1, 2, 3, 4, 5]:
+    for j in [1, 2, 3]:
+        bn = f"finger{fi}-{j}.R"
+        ax_z0 = (mwA @ pm0[bn])[:3, 2]
+        ax_z0 = ax_z0 / max(1e-8, np.linalg.norm(ax_z0))
+        ph_mask = W_dyn[:, dyn_col[bn]] > 0.25
+        PHALANX_ONLY[(fi, j)] = np.where(ph_mask)[0]
+        pad_m = ph_mask & ((N_open_w @ ax_z0) > -0.05)
+        PHALANX_PAD[(fi, j)] = np.where(pad_m if np.any(pad_m) else ph_mask)[0]
+        w_sum = sum(W_dyn[:, dyn_col[f"finger{fi}-{jj}.R"]] for jj in range(j, 4))
+        full_r = np.where(w_sum > 0.20)[0]
+        PHALANX_DOWN_FULL[(fi, j)] = full_r
+        PHALANX_DOWN_FAST[(fi, j)] = full_r[::max(1, len(full_r) // 72)][:72]
+        strict_r = np.where(w_sum >= 0.72)[0]
+        if len(strict_r) < 12:
+            strict_r = np.where(w_sum >= 0.50)[0]
+        PHALANX_DOWN_STRICT_FULL[(fi, j)] = strict_r
+        PHALANX_DOWN_STRICT_FAST[(fi, j)] = strict_r[::max(1, len(strict_r) // 64)][:64]
+
+palm_w = sum(W_dyn[:, dyn_col[b]] for b in C.METACARPALS + ["wrist.R"])
+w_mc1_0 = W_dyn[:, dyn_col["metacarpal1.R"]]
+w_mc2_0 = W_dyn[:, dyn_col["metacarpal2.R"]]
+w_mc234_0 = sum(W_dyn[:, dyn_col[f"metacarpal{m}.R"]] for m in (2, 3, 4))
+w_f2345_j1 = sum(W_dyn[:, dyn_col[f"finger{fi}-1.R"]] for fi in (2, 3, 4, 5))
+
+PALM_ALL_ROWS = np.where(palm_w > 0.30)[0]
+PALMAR_PALM_ALL = np.where((palm_w > 0.30) & (_palmar_dot0 > 0.10))[0]
+MCP_PAD_ALL = np.where(((w_mc234_0 + 0.45 * w_f2345_j1) > 0.32) & (_palmar_dot0 > 0.10))[0]
+WEB_PAD_ALL = np.where((((w_mc1_0 + W_dyn[:, dyn_col["finger1-1.R"]]) > 0.25) |
+                        (((w_mc1_0 + W_dyn[:, dyn_col["finger1-1.R"]]) > 0.08) &
+                         ((w_mc2_0 + W_dyn[:, dyn_col["finger2-1.R"]]) > 0.06))) &
+                       ((_web_dot0 > 0.05) | (_palmar_dot0 > 0.10)))[0]
+
+PALM_UNION_ALL = np.unique(np.concatenate([PALM_ALL_ROWS, PALMAR_PALM_ALL, MCP_PAD_ALL, WEB_PAD_ALL]))
+PALM_UNION_FAST = np.unique(np.concatenate([
+    PALM_ALL_ROWS[::max(1, len(PALM_ALL_ROWS) // 36)][:36],
+    PALMAR_PALM_ALL[::max(1, len(PALMAR_PALM_ALL) // 36)][:36],
+    MCP_PAD_ALL[::max(1, len(MCP_PAD_ALL) // 28)][:28],
+    WEB_PAD_ALL[::max(1, len(WEB_PAD_ALL) // 28)][:28],
+]))
+MASK_PALMAR_ALL = np.isin(PALM_UNION_ALL, PALMAR_PALM_ALL)
+MASK_MCP_ALL = np.isin(PALM_UNION_ALL, MCP_PAD_ALL)
+MASK_WEB_ALL = np.isin(PALM_UNION_ALL, WEB_PAD_ALL)
+MASK_PALMAR_FAST = np.isin(PALM_UNION_FAST, PALMAR_PALM_ALL)
+MASK_MCP_FAST = np.isin(PALM_UNION_FAST, MCP_PAD_ALL)
+MASK_WEB_FAST = np.isin(PALM_UNION_FAST, WEB_PAD_ALL)
 
 # ---------------- 3. Bulletproof Exterior-Raycast BVH SDF ----------------
 def build_product_sdf(obj):
@@ -298,94 +346,130 @@ def query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_world, return_normals=False):
     return (sd, nors_w) if return_normals else sd
 
 # ---------------- 4. Active Contact-Closing & Relaxed Collision-Free Digit Engines ----------------
-def close_digit(fi, pm_wrist, bvh, aabb, c_loc, Cpos, Rmat, splay_or_opp, joint_bounds, target_gap_mm=0.45, fast=True):
-    """Physically close digit fi sequentially (joint 1 -> 2 -> 3) until stopping cleanly at +target_gap_mm."""
-    q_d = {}
-    pm_loc = dict(pm_wrist)
-    angles = []
-    DOWN_MAP = PHALANX_DOWN_FAST if fast else PHALANX_DOWN_FULL
-    N_BISECT = 6 if fast else 10
+def close_digit(fi, pm_wrist, bvh, aabb, c_loc, Cpos, Rmat, splay_or_opp, joint_bounds, target_gap_mm=-0.14, fast=True, power_wrap=False):
+    """Physically wrap digit fi proximal->middle->distal (joint 1 -> 2 -> 3) around the product
+    with ZERO hollow MCP-backoff or PIP-backoff air bridges.
 
-    def eval_min(j_act, ang_deg, rows):
-        bn = f"finger{fi}-{j_act}.R"
-        if fi == 1 and j_act == 1:
-            q_try = euler_q(ang_deg, splay_or_opp[0], splay_or_opp[1])
-        elif fi >= 2 and j_act == 1:
-            q_try = euler_q(ang_deg, 0.0, splay_or_opp)
-        else:
-            q_try = euler_q(ang_deg, 0.0, 0.0)
-        pm_tmp = dict(pm_loc)
-        for jj in range(1, 4):
-            bjj = f"finger{fi}-{jj}.R"
-            if jj < j_act:
-                pm_tmp[bjj] = pm_loc[bjj]
-            elif jj == j_act:
-                pm_tmp[bjj] = pm_tmp[parent_map[bjj]] @ pre_m[bjj] @ quat_to_mat4(q_try)
-            else:
-                q_jj = q_d.get(bjj, euler_q(joint_bounds[jj - 1][0], 0.0, 0.0))
-                pm_tmp[bjj] = pm_tmp[parent_map[bjj]] @ pre_m[bjj] @ quat_to_mat4(q_jj)
-        P = V_stat[rows].copy(); Vr = V_hrest[rows]; Wd = W_dyn[rows]
+    Every phalanx closes sequentially until flush soft-flesh contact (target_gap_mm ~ -0.14..-0.18 mm):
+      1) Proximal phalanx (j=1) seats flush against the near surface;
+      2) Middle phalanx (j=2) bends around the corner/curve and seats flush;
+      3) Distal pad (j=3) clamps flush onto the far surface.
+    Returns (q_d, tip_g, d_min, nor, angles, hit, ph_mins).
+    """
+    DOWN_MAP = PHALANX_DOWN_FAST if fast else PHALANX_DOWN_FULL
+    STRICT_MAP = PHALANX_DOWN_STRICT_FAST if fast else PHALANX_DOWN_STRICT_FULL
+    N_BISECT = 6 if fast else 10
+    rows_all_full = DOWN_MAP[(fi, 1)]
+    rows_p1 = PHALANX_PAD[(fi, 1)]
+    rows_p2 = PHALANX_PAD[(fi, 2)]
+    rows_tip_base = PHALANX_PAD[(fi, 3)]
+    if fast:
+        rows_p1 = rows_p1[::max(1, len(rows_p1) // 14)][:14]
+        rows_p2 = rows_p2[::max(1, len(rows_p2) // 14)][:14]
+        rows_tip_base = rows_tip_base[::max(1, len(rows_tip_base) // 16)][:16]
+    rows_all_full = np.unique(np.concatenate([rows_all_full, rows_p1, rows_p2, rows_tip_base]))
+    p1_mask_eval = np.isin(rows_all_full, rows_p1)
+    p2_mask_eval = np.isin(rows_all_full, rows_p2)
+    tip_mask_eval = np.isin(rows_all_full, rows_tip_base)
+
+    def _eval_full(pm_loc):
+        P_all = V_stat[rows_all_full].copy(); Vr = V_hrest[rows_all_full]; Wd = W_dyn[rows_all_full]
         for idx_b, bn_d in enumerate(DYN_ORDER):
             w = Wd[:, idx_b]
             if not np.any(w > 0): continue
-            pm_use = pm_tmp[bn_d] if bn_d in pm_tmp else pm_wrist[bn_d]
+            pm_use = pm_loc[bn_d] if bn_d in pm_loc else pm_wrist[bn_d]
             S = mwA @ pm_use @ rest_inv[bn_d] @ mwA_inv
-            P += w[:, None] * (Vr @ S[:3, :3].T + S[:3, 3])
-        return float(query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P).min()), q_try, pm_tmp[bn]
+            P_all += w[:, None] * (Vr @ S[:3, :3].T + S[:3, 3])
+        sd_all, nor_all = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_all, return_normals=True)
+        sd_tip = sd_all[tip_mask_eval]; nor_tip = nor_all[tip_mask_eval]
+        k_near = int(np.argmin(sd_tip))
+        hit = P_all[tip_mask_eval][k_near]
+        ph_mins = (
+            float(sd_all[p1_mask_eval].min()),
+            float(sd_all[p2_mask_eval].min()),
+            float(sd_tip[k_near]),
+        )
+        return float(sd_tip[k_near]), float(sd_all.min()), nor_tip[k_near], hit, ph_mins
 
-    # Start a wrap with the PIP and DIP already flexed. A straight starting
-    # finger can hit at the tip and leave both distal joints at their minima.
-    if fi != 1:
-        joint_bounds = list(joint_bounds)
-        curl = 11 + 2 * (fi - 2)
-        for jj, target in ((1, curl), (2, 0.6 * curl)):
-            low, high = joint_bounds[jj]
-            joint_bounds[jj] = (min(high, max(low, target)), high)
-    for jj in (2, 3):
-        q_d[f"finger{fi}-{jj}.R"] = euler_q(joint_bounds[jj - 1][0], 0.0, 0.0)
+    def _run_seq(j_bounds, use_strict=False, zero_unsolved_downstream=False, eff_gap=target_gap_mm):
+        q_d = {}
+        pm_loc = dict(pm_wrist)
+        angles = []
+        r_map = STRICT_MAP if use_strict else DOWN_MAP
 
-    for j in (1, 2, 3):
-        lo_a, hi_a = joint_bounds[j - 1]
-        rows = DOWN_MAP[(fi, j)]
-        d_lo, q_lo, pm_lo = eval_min(j, lo_a, rows)
-        if d_lo <= target_gap_mm:
-            best_a, best_q, best_pm = lo_a, q_lo, pm_lo
-        else:
-            d_hi, q_hi, pm_hi = eval_min(j, hi_a, rows)
-            if d_hi > target_gap_mm:
-                best_a, best_q, best_pm = hi_a, q_hi, pm_hi
+        def eval_min(j_act, ang_deg, rows):
+            bn = f"finger{fi}-{j_act}.R"
+            if fi == 1 and j_act == 1:
+                q_try = euler_q(ang_deg, splay_or_opp[0], splay_or_opp[1])
+            elif fi >= 2 and j_act == 1:
+                q_try = euler_q(ang_deg, 0.0, splay_or_opp)
             else:
-                aL, aH = lo_a, hi_a
-                best_a, best_q, best_pm = aL, q_lo, pm_lo
-                for _ in range(N_BISECT):
-                    aM = 0.5 * (aL + aH)
-                    dM, qM, pmM = eval_min(j, aM, rows)
-                    if dM > target_gap_mm:
-                        aL = aM; best_a, best_q, best_pm = aM, qM, pmM
-                    else:
-                        aH = aM
-        q_d[f"finger{fi}-{j}.R"] = best_q
-        pm_loc[f"finger{fi}-{j}.R"] = best_pm
-        angles.append(best_a)
+                q_try = euler_q(ang_deg, 0.0, 0.0)
+            pm_tmp = dict(pm_loc)
+            for jj in range(1, 4):
+                bjj = f"finger{fi}-{jj}.R"
+                if jj < j_act:
+                    pm_tmp[bjj] = pm_loc[bjj]
+                elif jj == j_act:
+                    pm_tmp[bjj] = pm_tmp[parent_map[bjj]] @ pre_m[bjj] @ quat_to_mat4(q_try)
+                else:
+                    q_jj = euler_q(0.0, 0.0, 0.0) if zero_unsolved_downstream else q_d.get(bjj, euler_q(j_bounds[jj - 1][0], 0.0, 0.0))
+                    pm_tmp[bjj] = pm_tmp[parent_map[bjj]] @ pre_m[bjj] @ quat_to_mat4(q_jj)
+            P = V_stat[rows].copy(); Vr = V_hrest[rows]; Wd = W_dyn[rows]
+            for idx_b, bn_d in enumerate(DYN_ORDER):
+                w = Wd[:, idx_b]
+                if not np.any(w > 0): continue
+                pm_use = pm_tmp[bn_d] if bn_d in pm_tmp else pm_wrist[bn_d]
+                S = mwA @ pm_use @ rest_inv[bn_d] @ mwA_inv
+                P += w[:, None] * (Vr @ S[:3, :3].T + S[:3, 3])
+            return float(query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P).min()), q_try, pm_tmp[bn]
 
-    rows_all = DOWN_MAP[(fi, 1)]
-    rows_tip = PHALANX_ONLY[(fi, 3)]
-    if fast:
-        rows_tip = rows_tip[::max(1, len(rows_tip) // 16)][:16]
-        rows_all = np.unique(np.concatenate([rows_all, rows_tip]))
-    P_all = V_stat[rows_all].copy(); Vr = V_hrest[rows_all]; Wd = W_dyn[rows_all]
-    for idx_b, bn_d in enumerate(DYN_ORDER):
-        w = Wd[:, idx_b]
-        if not np.any(w > 0): continue
-        pm_use = pm_loc[bn_d] if bn_d in pm_loc else pm_wrist[bn_d]
-        S = mwA @ pm_use @ rest_inv[bn_d] @ mwA_inv
-        P_all += w[:, None] * (Vr @ S[:3, :3].T + S[:3, 3])
-    sd_all, nor_all = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_all, return_normals=True)
-    tip_mask = np.isin(rows_all, rows_tip)
-    sd_tip = sd_all[tip_mask]; nor_tip = nor_all[tip_mask]
-    k_near = int(np.argmin(sd_tip))
-    hit = P_all[tip_mask][k_near]
-    return q_d, float(sd_tip[k_near]), float(sd_all.min()), nor_tip[k_near], tuple(angles), hit
+        if not zero_unsolved_downstream:
+            for jj in (2, 3):
+                q_d[f"finger{fi}-{jj}.R"] = euler_q(j_bounds[jj - 1][0], 0.0, 0.0)
+
+        for j in (1, 2, 3):
+            lo_a, hi_a = j_bounds[j - 1]
+            rows = DOWN_MAP[(fi, 1)] if j == 1 else r_map[(fi, j)]
+            d_lo, q_lo, pm_lo = eval_min(j, lo_a, rows)
+            if d_lo <= eff_gap:
+                best_a, best_q, best_pm = lo_a, q_lo, pm_lo
+            else:
+                d_hi, q_hi, pm_hi = eval_min(j, hi_a, rows)
+                if d_hi > eff_gap:
+                    best_a, best_q, best_pm = hi_a, q_hi, pm_hi
+                else:
+                    aL, aH = lo_a, hi_a
+                    best_a, best_q, best_pm = aL, q_lo, pm_lo
+                    for _ in range(N_BISECT):
+                        aM = 0.5 * (aL + aH)
+                        dM, qM, pmM = eval_min(j, aM, rows)
+                        if dM > eff_gap:
+                            aL = aM; best_a, best_q, best_pm = aM, qM, pmM
+                        else:
+                            aH = aM
+            q_d[f"finger{fi}-{j}.R"] = best_q
+            pm_loc[f"finger{fi}-{j}.R"] = best_pm
+            angles.append(best_a)
+        tip_g, d_min, nor, hit, ph_mins = _eval_full(pm_loc)
+        return q_d, tip_g, d_min, nor, tuple(angles), hit, ph_mins
+
+    # Always pre-flex PIP and DIP before closing MCP so a rigid straight finger never
+    # hits at the fingertip and freezes PIP/DIP at 0 deg (or forces backward hyperextension).
+    jb = list(joint_bounds)
+    if fi != 1:
+        if power_wrap:
+            pip_min = 18.0 + 2.0 * (fi - 2)
+            dip_min = 0.62 * pip_min
+            jb[0] = (max(jb[0][0], 2.0), jb[0][1])
+        else:
+            pip_min = 12.0 + 2.0 * (fi - 2)
+            dip_min = 0.60 * pip_min
+            jb[0] = (max(jb[0][0], 2.0), jb[0][1])
+        for jj, target in ((1, pip_min), (2, dip_min)):
+            low, high = jb[jj]
+            jb[jj] = (min(high, max(low, target)), high)
+    return _run_seq(jb, use_strict=power_wrap, zero_unsolved_downstream=False, eff_gap=target_gap_mm)
 
 
 def make_basis(col_x, col_y, col_z):
@@ -412,15 +496,15 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             fwd_o = np.cross(pn, a_diag)
         return dict(
             R_base=make_basis(fwd_o, pn, a_diag),
-            nom_c=pc + (r_mid + 0.018) * pn + 0.022 * fwd - 0.008 * rad,
-            w_def=(0.0, 0.0, 0.0, 0.75),  # (forearm_roll, wrist_ext, wrist_uln, arch)
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(8, 74), (10, 88), (6, 62)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 56), (4, 48), (4, 46)],
-            splay_b=np.array([2.5, 0.5, -1.0, -3.5]),
-            opp_b=np.array([-30.0, -22.0]),
-            palm_target=3.0, palm_w=3.0, max_palm_gap=9.0, fc_target=-0.55,
-            off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=15.0,
+            nom_c=pc + (r_mid + 0.011) * pn + 0.014 * fwd - 0.006 * rad,
+            w_def=(0.0, 6.0, 0.0, 0.85),  # active grip wrist extension + natural cupped palm arch
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(4, 74), (18, 92), (12, 64)] for fi in (2, 3, 4)},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.0, 0.3, -0.8, -2.6]),  # tightly packed without finger-finger collision
+            opp_b=np.array([-32.0, -24.0]),
+            palm_target=1.0, palm_w=5.5, max_palm_gap=4.2, fc_target=-0.78,
+            off_lo=[-0.025, -0.030, -0.036], off_hi=[0.035, 0.032, 0.036], w_roll_rng=15.0,
         )
 
     elif mode == "cyl_top_cap_claw":
@@ -475,22 +559,21 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "bottle_horiz_mid":
-        # Real CCTV pose/#00,#07,#17,#27: Overhand 5-finger wrap over the MIDDLE of a horizontal bottle
-        # (bottle runs laterally across camera lens perpendicular to forearm; palm faces down/inward!)
+        # Real CCTV pose/#00,#07,#17,#27: Tight overhand 5-finger power wrap over the middle of a bottle
         r_mid = 0.25 * (dx + dy)
         bot_z = (0.94 * rad + 0.28 * fwd - 0.18 * pn); bot_z /= np.linalg.norm(bot_z)
         bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
         bot_y = np.cross(bot_z, bot_x)
         return dict(
             R_base=make_basis(bot_x, bot_y, bot_z),
-            nom_c=pc + (r_mid + 0.018) * pn + 0.020 * fwd,
-            w_def=(-28.0, 6.0, 4.0, 0.72),  # pronated overhand palm-down grip!
+            nom_c=pc + (r_mid + 0.011) * pn + 0.014 * fwd,
+            w_def=(-24.0, 8.0, 4.0, 0.85),
             active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(8, 76), (10, 88), (6, 62)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 56), (4, 48), (4, 46)],
-            splay_b=np.array([3.5, 0.5, -1.5, -4.5]),
-            opp_b=np.array([-30.0, -22.0]),
-            palm_target=3.0, palm_w=3.0, max_palm_gap=10.0, fc_target=-0.55,
+            f_bounds={fi: [(4, 74), (18, 92), (12, 64)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.0, 0.3, -0.8, -2.6]),
+            opp_b=np.array([-32.0, -24.0]),
+            palm_target=1.0, palm_w=5.5, max_palm_gap=4.2, fc_target=-0.78,
             off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=18.0,
         )
 
@@ -515,36 +598,43 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "cyl_precision_3finger":
-        # Light 3-finger pinch (thumb + index + middle) on bottle upper body/neck; ring & pinky relaxed!
+        # Grounded 3-finger hold (thumb + index + middle) on upper body/neck; ring & pinky naturally cascaded!
         r_mid = 0.25 * (dx + dy)
         return dict(
             R_base=make_basis(fwd_o, pn, a_diag),
-            nom_c=pc + (r_mid + 0.028) * pn + 0.032 * fwd - 0.015 * a_diag,
-            w_def=(18.0, 8.0, -4.0, 0.35),
+            nom_c=pc + (r_mid + 0.015) * pn + 0.022 * fwd - 0.012 * a_diag,
+            w_def=(16.0, 8.0, -4.0, 0.45),
             active=[1, 2, 3],
             free_bounds={4: [(18, 46), (20, 50), (12, 32)], 5: [(24, 54), (24, 56), (14, 36)]},
-            f_bounds={2: [(10, 62), (12, 72), (6, 48)], 3: [(12, 66), (14, 74), (6, 50)]},
-            t_bounds=[(6, 54), (6, 46), (4, 42)],
+            f_bounds={2: [(8, 66), (12, 78), (6, 54)], 3: [(10, 68), (14, 80), (6, 56)]},
+            t_bounds=[(6, 56), (6, 50), (4, 46)],
             splay_b=np.array([4.0, 0.0, -5.0, -9.0]),
             opp_b=np.array([-32.0, -22.0]),
-            palm_target=14.0, palm_w=0.6, max_palm_gap=32.0, fc_target=-0.60,
+            palm_target=4.0, palm_w=1.8, max_palm_gap=14.0, fc_target=-0.65,
             off_lo=[-0.025, -0.030, -0.045], off_hi=[0.040, 0.040, 0.045], w_roll_rng=20.0,
         )
 
     elif mode == "large_bottle_shoulder":
-        # Heavy 1L jug upper-body / shoulder power wrap: seat deeply into palm/thenar web slightly below the cap
-        # with real PIP/DIP flexion wrapping the beveled side walls (avoids stiff straight fingers hovering near cap!).
+        # Heavy 1L jug upper-shoulder tapered power wrap: seat on the broad upper-shoulder transition
+        # (~2.6cm above center -> D2 wraps the shoulder cone at h~0.75, D3/D4 wrap upper body at h~0.55..0.65)
+        # so ALL 4 digits [1,2,3,4] make flush curved contact with ZERO missing index finger!
+        bot_z = (0.86 * rad + 0.48 * fwd - 0.12 * pn); bot_z /= np.linalg.norm(bot_z)
+        bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
+        bot_y = np.cross(bot_z, bot_x)
+        R_sh = make_basis(bot_y, -bot_x, bot_z) if (dx > dy * 1.15) else make_basis(bot_x, bot_y, bot_z)
+        shift_sh = dz * 0.115
+        r_sh = 0.044
         return dict(
-            R_base=make_basis(fwd_o, pn, a_diag),
-            nom_c=pc + (min(dx, dy) * 0.5 + 0.011) * pn + 0.020 * fwd - 0.036 * a_diag,
-            w_def=(4.0, 7.0, -3.0, 0.65),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(10, 72), (18, 86), (10, 62)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(8, 56), (10, 50), (6, 46)],
-            splay_b=np.array([5.5, 1.5, -2.0, -5.5]),
-            opp_b=np.array([-28.0, -28.0]),
-            palm_target=1.6, palm_w=4.5, max_palm_gap=5.5, fc_target=-0.72,
-            off_lo=[-0.025, -0.030, -0.045], off_hi=[0.035, 0.035, 0.035], w_roll_rng=16.0,
+            R_base=R_sh,
+            nom_c=pc + (r_sh + 0.008) * pn + 0.008 * fwd - shift_sh * bot_z,
+            w_def=(10.0, 8.0, -2.0, 0.78),
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(4, 74), (18, 92), (12, 64)] for fi in (2, 3, 4)},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([3.0, 0.6, -1.2, -3.5]),
+            opp_b=np.array([-30.0, -28.0]),
+            palm_target=1.2, palm_w=4.5, max_palm_gap=5.2, fc_target=-0.72,
+            off_lo=[-0.024, -0.032, -0.028], off_hi=[0.034, 0.028, 0.028], w_roll_rng=18.0,
         )
 
     elif mode == "pouch_corner_pinch":
@@ -581,48 +671,57 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "pouch_flat_pinch":
-        bag_up = (-0.82 * pn + 0.45 * rad - 0.35 * fwd); bag_up /= np.linalg.norm(bag_up)
-        bag_thin = fwd - bag_up * np.dot(fwd, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        # Real CCTV (pose/1000585680 & 1000585894): Overhand upper-third antipodal pinch (~35mm below top crimp).
+        # Broad colorful front face tilts visibly toward overhead camera while thumb opposes 3 gently curved fingers!
+        bag_up = (-0.68 * pn + 0.46 * rad - 0.56 * fwd); bag_up /= np.linalg.norm(bag_up)
+        p_bite = (0.76 * fwd - 0.42 * rad + 0.50 * pn)
+        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
         bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        pinch_pt = pc + 0.030 * pn + 0.052 * fwd + 0.008 * rad
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
-            nom_c=pc + 0.030 * pn + 0.036 * fwd - 0.056 * bag_up,
-            w_def=(22.0, -4.0, 4.0, 0.25),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(4, 62), (4, 32), (2, 22)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(2, 56), (4, 34), (4, 28)],
-            splay_b=np.array([3.0, 0.8, -1.2, -3.5]),
-            opp_b=np.array([-26.0, -14.0]),
-            palm_target=14.0, palm_w=0.8, max_palm_gap=26.0, fc_target=-0.65,
-            off_lo=[-0.030, -0.035, -0.045], off_hi=[0.035, 0.035, 0.045], w_roll_rng=20.0,
+            nom_c=pinch_pt - (0.30 * dz) * bag_up,
+            w_def=(18.0, -2.0, 4.0, 0.30),
+            active=[1, 2, 3],
+            f_bounds={fi: [(12, 62), (16, 48), (10, 34)] for fi in (2, 3)},
+            t_bounds=[(8, 56), (8, 42), (6, 34)],
+            splay_b=np.array([3.5, 0.8, -1.8, -4.5]),
+            opp_b=np.array([-28.0, -16.0]),
+            palm_target=12.0, palm_w=0.8, max_palm_gap=28.0, fc_target=-0.82,
+            off_lo=[-0.028, -0.032, -0.035], off_hi=[0.032, 0.032, 0.035], w_roll_rng=18.0,
         )
 
     elif mode == "box_side_wrap":
+        # For wider 64-66mm cartons (酸酸乳), tuck slightly closer toward wrist (+0.004*fwd) so even slim female
+        # fingers clear the far 90-deg corner smoothly without thumb-corner jamming!
+        fwd_shift = 0.004 if dx > 0.060 else 0.010
         return dict(
             R_base=make_basis(fwd_o, pn, a_diag),
-            nom_c=pc + (dy * 0.5 + 0.018) * pn + 0.022 * fwd - 0.005 * rad,
-            w_def=(0.0, 2.0, 0.0, 0.45),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(6, 72), (6, 86), (4, 55)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 54), (4, 48), (4, 44)],
-            splay_b=np.array([2.5, 0.5, -1.0, -3.5]),
-            opp_b=np.array([-28.0, -20.0]),
-            palm_target=2.5, palm_w=3.5, max_palm_gap=7.0, fc_target=-0.50,
-            off_lo=[-0.025, -0.030, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=15.0,
+            nom_c=pc + (dy * 0.5 + 0.010) * pn + fwd_shift * fwd - 0.004 * rad,
+            w_def=(0.0, 6.0, 0.0, 0.78),
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(4, 74), (18, 92), (12, 64)] for fi in (2, 3, 4)},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.0, 0.3, -0.8, -2.6]),
+            opp_b=np.array([-30.0, -22.0]),
+            palm_target=1.0, palm_w=5.5, max_palm_gap=4.0, fc_target=-0.75,
+            off_lo=[-0.024, -0.036, -0.024], off_hi=[0.032, 0.028, 0.024], w_roll_rng=15.0,
         )
 
     elif mode == "long_box_wrap":
+        # Seat the 56mm-wide Oreo box snug in the palm/MCP crease (+0.006*fwd, NOT +0.020*fwd!) so
+        # ALL 4 fingers bend naturally ~45-75 deg OVER THE 90-DEG FAR CORNER instead of slapping straight!
         return dict(
             R_base=make_basis(a_diag, fwd_o, pn),
-            nom_c=pc + (dz * 0.5 + 0.018) * pn + 0.024 * fwd + 0.002 * rad,
-            w_def=(0.0, 2.0, 0.0, 0.40),
+            nom_c=pc + (dz * 0.5 + 0.011) * pn + 0.006 * fwd + 0.002 * rad,
+            w_def=(0.0, 6.0, 0.0, 0.78),
             active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(6, 70), (6, 86), (4, 52)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 54), (4, 48), (4, 44)],
-            splay_b=np.array([3.0, 0.8, -1.2, -4.0]),
-            opp_b=np.array([-30.0, -22.0]),
-            palm_target=2.5, palm_w=3.5, max_palm_gap=7.0, fc_target=-0.65,
-            off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=15.0,
+            f_bounds={fi: [(4, 74), (20, 92), (12, 64)] for fi in (2, 3, 4, 5)},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.0, 0.3, -0.8, -2.6]),
+            opp_b=np.array([-32.0, -24.0]),
+            palm_target=1.0, palm_w=5.5, max_palm_gap=4.0, fc_target=-0.80,
+            off_lo=[-0.024, -0.032, -0.035], off_hi=[0.032, 0.028, 0.035], w_roll_rng=15.0,
         )
 
     elif mode == "box_end_pinch":
@@ -913,32 +1012,37 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "bottle_upper_shoulder_pull":
-        # Real CCTV #05,#09,#19 & bottle_1L_2: Deep, natural power wrap gripping the UPPER SHOULDER/BODY transition!
-        # For heavy wide 1L jugs, lower shift slightly onto the upper body waist so fingers curl firmly around beveled
-        # side walls with palm solidly braced instead of straight fingers perched near the cap.
+        # Real CCTV #05,#09,#19 & bottle_1L_2: Deep, natural 4-finger power wrap gripping the tapered UPPER SHOULDER!
+        # Keep grip solidly on the broad shoulder cone (dz*0.125 on 1L, dz*0.18 on 500ml) so D2..D4 ALL wrap cleanly!
         r_mid = 0.25 * (dx + dy)
         is_large_jug = (max(dx, dy) > 0.095)
-        bot_z = (0.76 * rad + 0.54 * fwd - 0.36 * pn); bot_z /= np.linalg.norm(bot_z)
+        bot_z = (0.84 * rad + 0.52 * fwd - (0.12 if is_large_jug else 0.18) * pn); bot_z /= np.linalg.norm(bot_z)
         bot_x = np.cross(pn, bot_z); bot_x /= np.linalg.norm(bot_x)
         bot_y = np.cross(bot_z, bot_x)
-        shift_sh = max(0.024, dz * (0.15 if is_large_jug else 0.21))
+        if is_large_jug:
+            shift_sh = dz * 0.125
+            r_use = 0.043
+            R_use = make_basis(bot_y, -bot_x, bot_z) if (dx > dy * 1.15) else make_basis(bot_x, bot_y, bot_z)
+        else:
+            shift_sh = max(0.020, dz * 0.18)
+            r_use = r_mid
+            R_use = make_basis(bot_x, bot_y, bot_z)
         return dict(
-            R_base=make_basis(bot_x, bot_y, bot_z),
-            nom_c=pc + (r_mid + (0.010 if is_large_jug else 0.014)) * pn + 0.020 * fwd - shift_sh * bot_z,
-            w_def=(6.0, 7.0 if is_large_jug else 4.0, -4.0, 0.72),
-            active=[1, 2, 3, 4, 5],
+            R_base=R_use,
+            nom_c=pc + (r_use + 0.008) * pn + 0.008 * fwd - shift_sh * bot_z,
+            w_def=(6.0, 8.0 if is_large_jug else 7.0, -3.0, 0.80),
+            active=[1, 2, 3, 4],
             f_bounds={
-                2: [(12 if is_large_jug else 10, 76), (18 if is_large_jug else 12, 88), (10 if is_large_jug else 6, 62)],
-                3: [(12 if is_large_jug else 10, 78), (18 if is_large_jug else 12, 90), (10 if is_large_jug else 6, 64)],
-                4: [(10 if is_large_jug else 8, 76), (16 if is_large_jug else 10, 88), (8 if is_large_jug else 6, 62)],
-                5: [(8 if is_large_jug else 6, 72), (12 if is_large_jug else 8, 84), (6, 58)],
+                2: [(4, 74), (18, 92), (12, 64)],
+                3: [(4, 76), (18, 92), (12, 64)],
+                4: [(4, 74), (18, 90), (12, 62)],
             },
-            t_bounds=[(8 if is_large_jug else 6, 58), (10 if is_large_jug else 6, 50), (6 if is_large_jug else 4, 46)],
-            splay_b=np.array([5.5, 1.0, -2.0, -6.0]),
-            opp_b=np.array([-30.0, -24.0]),
-            palm_target=1.4, palm_w=4.2 if is_large_jug else 3.5,
-            max_palm_gap=5.5 if is_large_jug else 7.5, fc_target=-0.72 if is_large_jug else -0.65,
-            off_lo=[-0.025, -0.030, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=16.0,
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.6, 0.5, -1.0, -3.2]),
+            opp_b=np.array([-30.0, -28.0]),
+            palm_target=1.2, palm_w=5.0,
+            max_palm_gap=5.0, fc_target=-0.72 if is_large_jug else -0.74,
+            off_lo=[-0.024, -0.032, -0.028], off_hi=[0.034, 0.028, 0.028], w_roll_rng=18.0,
         )
 
     elif mode == "can_upper_body_grab":
@@ -962,71 +1066,84 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "box_diagonal_carry":
-        # Real CCTV #13,#14: Natural casual diagonal grab across upper corner/body of carton or Oreo box!
-        # Thumb firmly presses front/side face while index/middle/ring wrap cleanly over far edge; pinky cascades relaxed.
+        # Real CCTV #13,#14: Flush diagonal grab across the MIDDLE of carton or Oreo box!
+        # Centered axially and tucked slightly toward wrist (+0.003*fwd) so ALL 4 digits wrap cleanly around the corner!
         is_long_x = (dx > dz * 1.4)
         if is_long_x:
-            bx = (0.72 * rad + 0.62 * fwd - 0.30 * pn); bx /= np.linalg.norm(bx)
+            bx = (0.80 * rad + 0.58 * fwd - 0.08 * pn); bx /= np.linalg.norm(bx)
             bz = pn - bx * np.dot(pn, bx); bz /= np.linalg.norm(bz)
             by = np.cross(bz, bx)
             R_base = make_basis(bx, by, bz)
-            nom_c = pc + (dz * 0.5 + 0.014) * pn + 0.028 * fwd - 0.035 * bx
+            nom_c = pc + (dz * 0.5 + 0.009) * pn + 0.003 * fwd - 0.004 * bx
         else:
-            bz = (0.76 * rad + 0.56 * fwd - 0.32 * pn); bz /= np.linalg.norm(bz)
+            bz = (0.82 * rad + 0.56 * fwd - 0.08 * pn); bz /= np.linalg.norm(bz)
             by = pn - bz * np.dot(pn, bz); by /= np.linalg.norm(by)
             bx = np.cross(by, bz)
             R_base = make_basis(bx, by, bz)
-            nom_c = pc + (dy * 0.5 + 0.014) * pn + 0.026 * fwd - 0.026 * bz
+            fwd_shift = 0.003 if dx > 0.060 else 0.008
+            nom_c = pc + (dy * 0.5 + 0.009) * pn + fwd_shift * fwd
         return dict(
             R_base=R_base,
             nom_c=nom_c,
-            w_def=(8.0, 4.0, -2.0, 0.55),
+            w_def=(8.0, 6.0, -2.0, 0.72),
             active=[1, 2, 3, 4],
-            free_bounds={5: [(20, 58), (22, 64), (12, 42)]},
-            f_bounds={2: [(8, 72), (10, 86), (6, 56)], 3: [(8, 74), (10, 88), (6, 58)], 4: [(8, 72), (10, 86), (6, 56)]},
-            t_bounds=[(6, 56), (6, 48), (4, 44)],
-            splay_b=np.array([6.0, 1.0, -3.5, -8.5]),
-            opp_b=np.array([-28.0, -22.0]),
-            palm_target=1.8, palm_w=3.2, max_palm_gap=8.5, fc_target=-0.62,
-            off_lo=[-0.025, -0.030, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=16.0,
+            f_bounds={2: [(4, 74), (18, 92), (12, 64)], 3: [(4, 76), (18, 92), (12, 64)], 4: [(4, 74), (18, 90), (12, 62)]},
+            t_bounds=[(6, 62), (6, 56), (4, 52)],
+            splay_b=np.array([2.4, 0.4, -1.2, -3.5]),
+            opp_b=np.array([-30.0, -24.0]),
+            palm_target=1.0, palm_w=5.0, max_palm_gap=4.2, fc_target=-0.75,
+            off_lo=[-0.024, -0.036, -0.020], off_hi=[0.032, 0.028, 0.020], w_roll_rng=16.0,
         )
 
     elif mode == "pouch_thumb_face_grab":
-        # Real CCTV #15,#18,#22: Natural firm snack-bag grip — thumb presses flush onto the broad colorful FRONT face,
-        # while 4 curled fingers grip firmly behind the back of the pouch! Zero knife-edge floating credit-card look!
-        bag_up = (0.68 * rad + 0.62 * fwd - 0.38 * pn); bag_up /= np.linalg.norm(bag_up)
-        bag_thin = pn - bag_up * np.dot(pn, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        # Real CCTV (pose/1000585680 & 1000585894): True opposing side-flank grab on 魔法士 snack pouch!
+        # Orient bag_wide STRICTLY OUTWARD from palm (+pn/+fwd) so only the 34mm side flank sits between
+        # thumb (+bag_thin front face) and 4 curved fingers (-bag_thin back face), with ZERO palm collision!
+        bag_up = (0.58 * rad + 0.68 * fwd - 0.45 * pn); bag_up /= np.linalg.norm(bag_up)
+        p_bite = (0.64 * fwd - 0.48 * rad + 0.60 * pn)
+        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
         bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        if np.dot(bag_wide, 0.75 * pn + 0.65 * fwd) < 0:
+            bag_wide = -bag_wide
+            bag_thin = np.cross(bag_up, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
+        pinch_pt = pc + 0.036 * pn + 0.056 * fwd + 0.008 * rad
+        nom_c = pinch_pt + (0.30 * dx) * bag_wide - (0.06 * dz) * bag_up
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
-            nom_c=pc + (dy * 0.5 + 0.012) * pn + 0.036 * fwd + 0.010 * bag_wide - 0.018 * bag_up,
-            w_def=(4.0, 2.0, 0.0, 0.42),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(6, 68), (6, 48), (4, 34)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(6, 60), (6, 46), (4, 36)],
-            splay_b=np.array([6.0, 1.5, -2.5, -7.0]),
-            opp_b=np.array([-28.0, -18.0]),
-            palm_target=2.0, palm_w=2.8, max_palm_gap=10.0, fc_target=-0.68,
-            off_lo=[-0.028, -0.032, -0.038], off_hi=[0.035, 0.035, 0.038], w_roll_rng=16.0,
+            nom_c=nom_c,
+            w_def=(6.0, 2.0, 0.0, 0.35),
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(12, 62), (16, 48), (10, 34)] for fi in (2, 3, 4)},
+            t_bounds=[(8, 56), (8, 42), (6, 34)],
+            splay_b=np.array([4.5, 1.0, -2.0, -5.5]),
+            opp_b=np.array([-28.0, -16.0]),
+            palm_target=12.0, palm_w=0.6, max_palm_gap=32.0, fc_target=-0.85,
+            off_lo=[-0.028, -0.032, -0.032], off_hi=[0.032, 0.032, 0.032], w_roll_rng=16.0,
         )
 
     elif mode == "pouch_side_hold":
-        # Real CCTV pose/#22: Hand holds UPRIGHT snack pouch cleanly by its SIDE EDGE (for hand_orient='side_hold',
-        # where rad -> +Z UP and pn -> INWARD!), 4 fingers behind bag & thumb on front face!
-        bag_up = (0.90 * rad + 0.34 * fwd - 0.14 * pn); bag_up /= np.linalg.norm(bag_up)
-        bag_thin = pn - bag_up * np.dot(pn, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        # Real CCTV: Natural upright side-flank antipodal pinch (thumb on front face, 3 curved fingers on back face,
+        # bag extends cleanly outward along +bag_wide, broad colorful front label angled ~45 deg toward camera!).
+        bag_up = (0.86 * rad + 0.42 * fwd - 0.16 * pn); bag_up /= np.linalg.norm(bag_up)
+        p_bite = (0.72 * fwd - 0.36 * rad + 0.58 * pn)
+        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
         bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        if np.dot(bag_wide, 0.75 * pn + 0.65 * fwd) < 0:
+            bag_wide = -bag_wide
+            bag_thin = np.cross(bag_up, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
+        pinch_pt = pc + 0.036 * pn + 0.056 * fwd + 0.008 * rad
+        nom_c = pinch_pt + (0.30 * dx) * bag_wide
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
-            nom_c=pc + (dy * 0.5 + 0.018) * pn + 0.044 * fwd + 0.006 * rad,
-            w_def=(0.0, 2.0, 0.0, 0.28),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(4, 62), (4, 34), (2, 24)] for fi in (2, 3, 4, 5)},
-            t_bounds=[(4, 56), (4, 36), (2, 28)],
-            splay_b=np.array([4.0, 0.8, -1.5, -4.5]),
-            opp_b=np.array([-26.0, -16.0]),
-            palm_target=6.0, palm_w=1.5, max_palm_gap=18.0, fc_target=-0.60,
-            off_lo=[-0.028, -0.035, -0.040], off_hi=[0.035, 0.035, 0.040], w_roll_rng=14.0,
+            nom_c=nom_c,
+            w_def=(0.0, 2.0, 0.0, 0.30),
+            active=[1, 2, 3],
+            f_bounds={fi: [(12, 60), (16, 48), (10, 34)] for fi in (2, 3)},
+            t_bounds=[(8, 56), (8, 42), (6, 34)],
+            splay_b=np.array([4.0, 0.8, -1.8, -4.5]),
+            opp_b=np.array([-28.0, -16.0]),
+            palm_target=14.0, palm_w=0.6, max_palm_gap=36.0, fc_target=-0.85,
+            off_lo=[-0.028, -0.032, -0.035], off_hi=[0.032, 0.032, 0.035], w_roll_rng=14.0,
         )
 
     else:
@@ -1075,101 +1192,161 @@ def simulate_mode(key, mode, instances, sdf_cache):
     splay_b = spec["splay_b"]; opp_b = spec["opp_b"]
     free_bounds = dict(spec.get("free_bounds", {}))
     for fi in set(spec["active"]) - active:
-        free_bounds[fi] = [(8, 32 + 3*fi), (10, 36 + 3*fi), (6, 22 + 2*fi)]
+        free_bounds[fi] = [(24, 62), (34, 72), (18, 46)]
 
+    is_power_wrap = GC.power_palm_wrap(key, mode)
+    splay_lim = 5.5 if (is_power_wrap and mode != "bucket_full_body_hug") else 9.0
+    rot_lim = 24.0 if mode in ("large_bottle_shoulder", "box_side_wrap", "box_diagonal_carry", "bottle_upper_shoulder_pull") else 18.0
     lo = np.array(
-        spec["off_lo"] + [-16.0, -16.0, -16.0]
-        + [w_def[0] - spec["w_roll_rng"], w_def[1] - 12.0, w_def[2] - 10.0, 0.05]
-        + [-9.0] * 4 + [-54.0, -54.0]
+        spec["off_lo"] + [-rot_lim, -rot_lim, -rot_lim]
+        + [w_def[0] - spec["w_roll_rng"], w_def[1] - 12.0, w_def[2] - 10.0, 0.10]
+        + [-splay_lim] * 4 + [-54.0, -54.0]
     )
     hi = np.array(
-        spec["off_hi"] + [16.0, 16.0, 16.0]
-        + [w_def[0] + spec["w_roll_rng"], w_def[1] + 12.0, w_def[2] + 10.0, 1.15]
-        + [9.0] * 4 + [6.0, 18.0]
+        spec["off_hi"] + [rot_lim, rot_lim, rot_lim]
+        + [w_def[0] + spec["w_roll_rng"], w_def[1] + 12.0, w_def[2] + 10.0, 1.25]
+        + [splay_lim] * 4 + [6.0, 18.0]
     )
 
     center_wrap = GC.center_wrap(key, mode)
 
-    def run_sim(p, target_gap_mm=0.50, fast=True, verbose=False):
+    def run_sim(p, target_gap_mm=0.22, fast=True, verbose=False):
         q_w, pm_w, Sm_w = build_wrist_state(p)
         R_d = np.array(Euler((math.radians(p[3]), math.radians(p[4]), math.radians(p[5])), "XYZ").to_matrix(), dtype=np.float64)
         Rmat = R_base @ R_d
         Cpos = nom_c + p[0] * pn_n + p[1] * fwd_n + p[2] * rad_n
 
         if center_wrap:
-            # The palm centre alone is biased toward the wrist. Use the knuckle
-            # line as the axial reference and let the solver slide along it.
+            # The palm centre alone is biased toward the wrist. Use the active-finger
+            # knuckle centroid (+14mm along rad when D5 is free) so D2..D4 straddle the exact middle!
             pc, _, pn, fwd, rad = hand_frame_from_pm(pm_w)
-            target = pc + 0.050 * fwd + 0.035 * pn + (0.012 if len(active) == 3 else 0.0) * rad
-            Cpos += Rmat[:, 2] * ((target - Cpos) @ Rmat[:, 2] + p[2] * 0.32)
+            rad_bias = 0.018 if len(active) == 3 else (0.014 if len(active) == 4 else 0.0)
+            target = pc + 0.050 * fwd + 0.035 * pn + rad_bias * rad
+            Cpos += Rmat[:, 2] * ((target - Cpos) @ Rmat[:, 2] + p[2] * 0.35)
 
-        P_palm = skin_subset(Sm_w, PALM_FAST_ROWS if fast else PALM_ALL_ROWS)
-        sd_palm = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_palm)
-        palm_min = float(sd_palm.min()); palm_p10 = float(np.percentile(sd_palm, 10))
+        p_rows = PALM_UNION_FAST if fast else PALM_UNION_ALL
+        m_palmar = MASK_PALMAR_FAST if fast else MASK_PALMAR_ALL
+        m_mcp = MASK_MCP_FAST if fast else MASK_MCP_ALL
+        m_web = MASK_WEB_FAST if fast else MASK_WEB_ALL
+        P_palm = skin_subset(Sm_w, p_rows)
+        sd_palm_all = query_sdf_mm(bvh, aabb, c_loc, Cpos, Rmat, P_palm)
+        palm_min_all = float(sd_palm_all.min())
+        sd_palmar = sd_palm_all[m_palmar]
+        sd_mcp = sd_palm_all[m_mcp]
+        sd_web = sd_palm_all[m_web]
+        palm_min = float(sd_palmar.min())
+        palm_p10 = float(np.percentile(sd_palmar, 10))
+        mcp_top3 = float(np.sort(sd_mcp)[:3].mean())
+        web_top3 = float(np.sort(sd_web)[:3].mean())
 
         cost = 0.0
-        if palm_min < 0.0:
-            cost += 70.0 * (palm_min ** 2) + 90.0 * (-palm_min)
-        cost += spec["palm_w"] * max(0.0, palm_p10 - spec["palm_target"]) ** 2
-        if palm_p10 > spec["max_palm_gap"]:
-            cost += 10.0 * (palm_p10 - spec["max_palm_gap"]) ** 2
+        # Coarse LBS mesh must stay >= -0.05mm so Subsurf(2) + DQ volume bulge lands cleanly at -0.25..0.0mm!
+        if palm_min_all < -0.05:
+            pen = -palm_min_all - 0.05
+            cost += 900.0 * (pen ** 2) + 500.0 * pen
+        if is_power_wrap:
+            # Seat product across all 3 palmar zones (palm + upper MCP knuckle line + 虎口 web) using top-3 tangent contact!
+            cost += 14.0 * max(0.0, palm_min - 0.3) ** 2
+            cost += 8.5 * max(0.0, palm_p10 - 1.2) ** 2
+            cost += 11.0 * max(0.0, mcp_top3 - 0.7) ** 2
+            cost += 12.0 * max(0.0, web_top3 - 0.8) ** 2
+        else:
+            cost += spec["palm_w"] * max(0.0, palm_p10 - spec["palm_target"]) ** 2
+            if palm_p10 > spec["max_palm_gap"]:
+                cost += 10.0 * (palm_p10 - spec["max_palm_gap"]) ** 2
 
         q_full = dict(q_w)
         hits = {}
-        tip_gaps = {}; digit_mins = {}; digit_nors = {}; digit_angs = {}
+        tip_gaps = {}; digit_mins = {}; digit_nors = {}; digit_angs = {}; digit_phs = {}
 
-        # Close all 4 fingers (active fingers aim for contact; free fingers relax smoothly & stop before colliding!)
+        # Close all 4 fingers (active fingers close sequentially proximal->middle->distal;
+        # free fingers anchor smoothly to their radial neighbor in a relaxed collision-free cascade!)
         for k, fi in enumerate([2, 3, 4, 5]):
             splay = float(splay_b[k] + p[10 + k])
             is_act = (fi in active)
-            jb = spec["f_bounds"][fi] if is_act else free_bounds[fi]
-            gap_t = target_gap_mm if is_act else 2.2  # free fingers stay >= 2.2mm clear!
-            qd, tip_g, d_min, d_nor, angs, hits[fi] = close_digit(
-                fi, pm_w, bvh, aabb, c_loc, Cpos, Rmat, splay, jb, target_gap_mm=gap_t, fast=fast
+            if is_act:
+                jb = spec["f_bounds"][fi]
+                gap_t = target_gap_mm
+            else:
+                pm, pp, pd = digit_angs[fi - 1]
+                jb = [
+                    (max(12.0, min(42.0, pm - 4.0)), min(54.0, max(32.0, pm + 16.0))),
+                    (max(20.0, min(48.0, pp - 4.0)), min(58.0, max(38.0, pp + 14.0))),
+                    (max(12.0, min(30.0, pd - 2.0)), min(38.0, max(24.0, pd + 10.0))),
+                ]
+                gap_t = 2.2
+            qd, tip_g, d_min, d_nor, angs, hits[fi], ph_m = close_digit(
+                fi, pm_w, bvh, aabb, c_loc, Cpos, Rmat, splay, jb, target_gap_mm=gap_t, fast=fast,
+                power_wrap=(is_power_wrap and is_act)
             )
             q_full.update(qd)
-            tip_gaps[fi] = tip_g; digit_mins[fi] = d_min; digit_nors[fi] = d_nor; digit_angs[fi] = angs
+            tip_gaps[fi] = tip_g; digit_mins[fi] = d_min; digit_nors[fi] = d_nor; digit_angs[fi] = angs; digit_phs[fi] = ph_m
 
-        # Close thumb (fi=1, always active)
+        # Close thumb (fi=1, always active; zero-backoff proximal->distal wrap!)
         opp = (float(p[14]), float(p[15]))
-        qd_t, tip_gt, d_mint, d_nort, angs_t, hits[1] = close_digit(
-            1, pm_w, bvh, aabb, c_loc, Cpos, Rmat, opp, spec["t_bounds"], target_gap_mm=target_gap_mm, fast=fast
+        qd_t, tip_gt, d_mint, d_nort, angs_t, hits[1], ph_mt = close_digit(
+            1, pm_w, bvh, aabb, c_loc, Cpos, Rmat, opp, spec["t_bounds"], target_gap_mm=target_gap_mm, fast=fast,
+            power_wrap=is_power_wrap
         )
         q_full.update(qd_t)
-        tip_gaps[1] = tip_gt; digit_mins[1] = d_mint; digit_nors[1] = d_nort; digit_angs[1] = angs_t
+        tip_gaps[1] = tip_gt; digit_mins[1] = d_mint; digit_nors[1] = d_nort; digit_angs[1] = angs_t; digit_phs[1] = ph_mt
 
-        # Score ACTIVE digits for contact + ALL 5 digits for strict zero-clipping!
+        # Score ACTIVE digits for multi-phalanx flush contact + ALL 5 digits for strict zero-clipping!
         n_act_touch = 0
         for fi in [1, 2, 3, 4, 5]:
-            tg = tip_gaps[fi]; dm = digit_mins[fi]
+            tg = tip_gaps[fi]; dm = digit_mins[fi]; ph1, ph2, _ = digit_phs[fi]
             if fi in active:
-                w_fi = 65.0 if fi == 1 else 50.0
-                if tg > 1.0:
-                    cost += w_fi * 0.10 * ((tg - 1.0) ** 2) + w_fi * 0.75 * (tg - 1.0)
+                w_fi = 70.0 if fi == 1 else 55.0
+                if tg > 0.75:
+                    cost += w_fi * 0.12 * ((tg - 0.75) ** 2) + w_fi * 0.80 * (tg - 0.75)
                 else:
                     n_act_touch += 1
-            # Strict ZERO clipping for EVERY digit (active AND free!)
-            if dm < -0.2:
-                cost += 60.0 * ((-dm - 0.2) ** 2) + 50.0 * (-dm - 0.2)
+                if is_power_wrap:
+                    # On small diagonal cartons, ring finger (4) may sit past the lower corner; don't yank box out of 虎口
+                    w_ph = 0.25 if (mode == "box_diagonal_carry" and fi == 4 and tg > 3.5) else 1.0
+                    p1_tol = 1.6 if fi == 1 else 1.2
+                    p2_tol = 1.0
+                    if ph1 > p1_tol:
+                        cost += w_ph * (2.2 * ((ph1 - p1_tol) ** 2) + 3.8 * (ph1 - p1_tol))
+                    if ph2 > p2_tol:
+                        cost += w_ph * (3.0 * ((ph2 - p2_tol) ** 2) + 4.8 * (ph2 - p2_tol))
+            # Hard barrier against coarse-mesh penetration on EVERY digit (prevents trading knuckle burial for palm score!)
+            if dm < -0.08:
+                pen_d = -dm - 0.08
+                cost += 1100.0 * (pen_d ** 2) + 550.0 * pen_d
 
         if center_wrap:
             axial = np.array([(hits[i] - Cpos) @ Rmat[:, 2] / dims[2] for i in active])
-            cost += 900 * axial.mean() ** 2 + 4000 * np.square(np.maximum(0, abs(axial) - 0.4)).sum()
+            cost += 750 * axial.mean() ** 2 + 4000 * np.square(np.maximum(0, abs(axial) - 0.45)).sum()
 
         # Antipodal Force Closure between thumb(1) and ACTIVE non-thumb fingers!
         act_fingers = [fi for fi in (2, 3, 4, 5) if fi in active]
         f_nor_mean = np.mean([digit_nors[fi] for fi in act_fingers], axis=0)
         fn_len = np.linalg.norm(f_nor_mean)
         fc_dot = float(np.dot(digit_nors[1], f_nor_mean / max(1e-6, fn_len)))
-        cost += 90.0 * max(0.0, fc_dot - spec["fc_target"]) ** 2
+        cost += (125.0 if is_power_wrap else 90.0) * max(0.0, fc_dot - spec["fc_target"]) ** 2
 
-        # Favour a coordinated curl over flexing the MCP to its stop first.
+        # Favour natural smooth wrap curvature & inter-finger harmony across MCP, PIP, DIP!
+        pip_goal = 36.0 if (max(dims[0], dims[1]) > 0.088 or mode == "bucket_full_body_hug") else 46.0
         for fi in range(2, 6):
             mcp, pip, dip = digit_angs[fi]
-            cost += 0.025 * (dip - 0.60 * pip) ** 2
-            cost += 0.008 * (mcp - 0.85 * pip) ** 2
-            if fi > 2:
-                cost += 0.003 * (sum(digit_angs[fi]) - sum(digit_angs[fi-1]) - 4) ** 2
+            cost += 0.028 * (dip - 0.62 * pip) ** 2
+            if is_power_wrap and fi in active:
+                cost += 0.110 * max(0.0, pip_goal - pip) ** 2
+                cost += 0.045 * max(0.0, 22.0 - dip) ** 2
+                cost += 0.022 * (mcp - 0.72 * pip) ** 2
+            elif fi in active:
+                cost += 0.060 * max(0.0, 22.0 - pip) ** 2
+                cost += 0.018 * (mcp - 0.85 * pip) ** 2
+            if fi > 2 and (fi in active) and ((fi - 1) in active):
+                m0, p0, d0 = digit_angs[fi - 1]
+                cost += 0.065 * (mcp - m0) ** 2 + 0.110 * (pip - p0) ** 2 + 0.050 * (dip - d0) ** 2
+            elif fi > 2:
+                m0, p0, d0 = digit_angs[fi - 1]
+                cost += 0.015 * (pip - p0 - 6.0) ** 2
+        if is_power_wrap:
+            _, t_mcp, t_ip = digit_angs[1]
+            cost += 0.025 * max(0.0, 28.0 - (t_mcp + t_ip)) ** 2
 
         # Natural comfort regularization
         cost += 0.03 * float(np.sum(p[3:6] ** 2))
@@ -1177,22 +1354,26 @@ def simulate_mode(key, mode, instances, sdf_cache):
         cost += 0.05 * float(np.sum(p[10:14] ** 2))
 
         if verbose:
-            print(f"  cost={cost:.2f} active_touch={n_act_touch}/{len(active)} fc_dot={fc_dot:.2f} palm_min={palm_min:.1f}mm", flush=True)
-            print("  tips(mm):", {fi: round(tip_gaps[fi], 2) for fi in [1, 2, 3, 4, 5]},
-                  "mins(mm):", {fi: round(digit_mins[fi], 2) for fi in [1, 2, 3, 4, 5]}, flush=True)
+            print(
+                f"  cost={cost:.2f} active_touch={n_act_touch}/{len(active)} fc_dot={fc_dot:.2f} "
+                f"palm_min={palm_min:.2f} p10={palm_p10:.1f} mcp_top3={mcp_top3:.1f} web_top3={web_top3:.1f}mm",
+                flush=True,
+            )
+            print("  ph_mins(j1,j2,j3 mm):", {fi: [round(x, 2) for x in digit_phs[fi]] for fi in sorted(active)}, flush=True)
         return cost, q_full, Cpos, Rmat
 
     p0 = np.clip(p_nom, lo, hi)
     inits = [p0]
     offsets = [
-        (0.010, -0.008, 0.008, -6.0, -6.0),
-        (-0.006, 0.008, -0.008, 6.0, 6.0),
+        (0.010, -0.008, 0.006, -6.0, -6.0),
+        (-0.006, -0.012, -0.006, 6.0, 6.0),
+        (0.004, 0.008, 0.000, -10.0, 4.0),
     ]
-    if mode in ("box_end_pinch", "box_diagonal_carry", "box_side_wrap", "bottle_underhand_cradle", "bucket_full_body_hug",
-                "large_bottle_shoulder", "bottle_upper_shoulder_pull"):
-        # Explore both sides of the carton seam or wide bottle waist.
-        offsets.extend([(0.004, 0.012, 0.016, -12, 8), (0.010, 0.014, -0.015, 12, -12),
-                        (-0.002, -0.010, -0.016, -10, 5)])
+    if mode in ("cyl_side_wrap", "box_end_pinch", "box_diagonal_carry", "box_side_wrap", "long_box_wrap",
+                "bottle_underhand_cradle", "bucket_full_body_hug", "large_bottle_shoulder",
+                "bottle_upper_shoulder_pull", "pouch_thumb_face_grab", "pouch_side_hold", "pouch_flat_pinch"):
+        # Explore both sides of the carton seam, pouch flank, or wide bottle waist.
+        offsets.extend([(0.006, -0.018, 0.008, -12, 8), (0.010, 0.010, -0.010, 12, -12)])
     for dp in offsets:
         pi = p0.copy()
         pi[0] += dp[0]; pi[1] += dp[1]; pi[2] += dp[2]; pi[14] += dp[3]; pi[15] += dp[4]
@@ -1222,8 +1403,9 @@ def simulate_mode(key, mode, instances, sdf_cache):
         candidates.append((bc, bp))
 
     # The sparse LBS ranking can change under subdivision and DQ skinning.
+    # Leave +0.35mm coarse-LBS breathing room so Subsurf(2)+DQ bulge starts cleanly outside the product!
     for _, candidate in sorted(candidates, key=lambda item: item[0]):
-        cost, quats, center, rotation = run_sim(candidate, target_gap_mm=0.22, fast=False, verbose=True)
+        cost, quats, center, rotation = run_sim(candidate, target_gap_mm=0.35, fast=False, verbose=True)
         yield grip_record(mode, active, cost, quats, center, rotation, c_loc, dims)
 
 
@@ -1255,22 +1437,23 @@ def refine_grip(obj, surface, grip, base_pose):
     obj.matrix_world = C.product_matrix_from_grip(obj, grip)
     fit = GC.ContactFit(rig, bm, obj, "R", surface, pose["active_digits"])
     fit.center_wrap = GC.center_wrap(sku, grip["mode"])
+    fit.full_phalanx_wrap = GC.power_palm_wrap(sku, grip["mode"])
     if GC.heavy_palm_wrap(sku, grip["mode"]):
         fit.palm_support = True
-        fit.max_palm_gap = 4.5
-        fit.min_opposition = -0.35
-    else:
-        fit.palm_support = grip["mode"] == "box_diagonal_carry" and len(fit.active) == 3
-    audit = fit.solve(refine=True)
-    # A diagonal carry (or tight small-carton wrap) may rest on the palm with the ring finger unloaded.
-    # Re-solve with 3 load-bearing pads + palm contact so the palm seats firmly within 1.0mm.
-    if (grip["mode"] in ("box_diagonal_carry", "box_side_wrap") and audit["reason"] == "pad_gap"
-            and audit["palm_min_mm"] <= 4.5):
-        fit.active = [1, 2, 3]
-        pose["active_digits"] = fit.active
+        fit.max_palm_gap = 2.4
+        fit.min_opposition = -0.10 if grip["mode"] == "bottle_underhand_cradle" else -0.35
+    elif GC.power_palm_wrap(sku, grip["mode"]):
         fit.palm_support = True
-        fit.max_palm_gap = GC.MAX_PAD_GAP
-        audit = fit.solve(iterations=8, refine=False)
+        fit.max_palm_gap = 2.2
+        fit.min_opposition = -0.18 if grip["mode"] == "bottle_underhand_cradle" else -0.30
+    elif grip["mode"].startswith("pouch_"):
+        fit.palm_support = False
+        fit.min_opposition = -0.45
+    else:
+        fit.palm_support = False
+    audit = fit.solve(iterations=18, refine=True)
+    # Never silently drop D2 (index) or D4 (ring) from a power wrap into a clenched fist / isolated hook!
+    # If this candidate cannot satisfy full anatomical contact, reject it so the next multi-start candidate runs.
     print(f"  [DQ] {sku} {grip['mode']} {audit}", flush=True)
     if audit["reason"] != "ok":
         return None

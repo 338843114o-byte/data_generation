@@ -437,11 +437,12 @@ def solve_arm_ik_to_wrist(
             # fingers visibly clamp the product from below/side while product sits above the hand!
             t_palm = (Vector((0.0, 0.0, 0.64)) + inward_fa * 0.77).normalized()
         elif hand_orient == "side_hold":
-            # Palm facing INWARD perpendicular to forearm -> thumb points straight UP (+Z) (pose/#02,#06,#10,#22,#24)!
-            t_palm = (inward_fa * 0.96 + Vector((0.0, 0.0, -0.05))).normalized()
+            # Firm inward side-hold with slight natural downward tilt -> thumb up-forward, fingers wrap tightly!
+            t_palm = (inward_fa * 0.96 + Vector((0.0, 0.0, -0.22))).normalized()
         else:
-            # Overhand: palm DOWN (-Z) & gently inward/forward -> back of hand faces top CCTV camera (pose/#00,#01,#07,#27)!
-            t_palm = (Vector((0.0, 0.0, -0.94)) + inward_fa * 0.24).normalized()
+            # Real-CCTV oblique overhand (pose/#00,#01,#07,#14,#27): palm angled ~46 deg down-inward so top CCTV sees
+            # BOTH tightly clenched knuckles/fingers on top AND the full colorful product label!
+            t_palm = (Vector((0.0, 0.0, -0.72)) + inward_fa * 0.69).normalized()
 
         p_cur = palm_cur - fa_axis * palm_cur.dot(fa_axis)
         p_des = t_palm - fa_axis * t_palm.dot(fa_axis)
@@ -464,10 +465,10 @@ def solve_arm_ik_to_wrist(
         pb_la2.rotation_quaternion = (pb_la2.rotation_quaternion @ dq).normalized()
 
     # Pure anatomical 2-DOF wrist delta ONLY (ry=0 strictly: NEVER apply 3D world rotation to wrist, which twists carpal Y-axis!)
-    # Biomechanical load-bearing tenodesis: heavier items (e.g. 1L jug = 1.05kg) induce mild wrist extension
-    # (+5.5 deg) to lock finger flexor tendons plus subtle gravity ulnar yield (+4.5 deg in side_hold).
-    eff_ext = float(wrist_ext_delta_deg) + (5.5 * w_load if hand_orient in ("side_hold", "underhand") else 2.2 * w_load)
-    eff_ulnar = float(wrist_ulnar_delta_deg) + (4.5 * w_load if hand_orient == "side_hold" else 1.4 * w_load)
+    # Biomechanical load-bearing tenodesis: heavier items (e.g. 1L jug = 1.05kg) induce firm wrist extension
+    # (+7.0 deg) to lock finger flexor tendons plus perceptible gravity ulnar yield (+5.5 deg in side_hold).
+    eff_ext = float(wrist_ext_delta_deg) + (7.0 * w_load if hand_orient in ("side_hold", "underhand") else 4.0 * w_load)
+    eff_ulnar = float(wrist_ulnar_delta_deg) + (5.5 * w_load if hand_orient == "side_hold" else 2.4 * w_load)
     if abs(eff_ext) > 1e-3 or abs(eff_ulnar) > 1e-3:
         pb = rig.pose.bones[wr]
         dq = Euler((math.radians(-eff_ext), 0.0, math.radians(eff_ulnar * sgn)), "XYZ").to_quaternion()

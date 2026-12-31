@@ -242,7 +242,7 @@ if ENGINE == "CYCLES":
     CYCLES_BACKEND = SR.configure_cycles_optix(sc, samples=SAMPLES, adaptive_threshold=ADAPTIVE_THRESHOLD)
     print(f"Configured Cycles ({CYCLES_BACKEND}), samples={SAMPLES} + OpenImageDenoise (RGB_ALBEDO_NORMAL/ACCURATE) + AgX")
 else:
-    SR.apply_agx_color_management(sc, exposure=-0.45)
+    SR.apply_agx_color_management(sc, exposure=-0.30)
     print(f"Configured EEVEE, samples={SAMPLES} + AgX")
 
 CCTV_COMP_READY = SR.setup_cctv_compositor_phase3(sc, fog_glow=True, dispersion=0.0035) if CCTV_OPTICS_ENABLED else False
@@ -627,8 +627,8 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
                 if obj_z_w.z < min_upright:
                     return False, f"gravity_pendulum_neck:{obj_z_w.z:.2f}<{min_upright:.2f}"
             elif mode_name in ("bottle_upper_shoulder_pull", "large_bottle_shoulder"):
-                # Fixes rgb_0010.png horizontal 600ml cantilevering: upper-shoulder grip must hang noticeably downward under gravity!
-                min_upright = 0.44 if mass_kg >= 0.45 else 0.15
+                # Fixes horizontal cantilevering while allowing natural oblique overhand shoulder grabs on 1L bottles
+                min_upright = 0.34 if mass_kg >= 0.45 else 0.15
                 if obj_z_w.z < min_upright:
                     return False, f"gravity_pendulum_shoulder:{obj_z_w.z:.2f}<{min_upright:.2f}"
             if obj_z_w.z < -0.20:
@@ -743,7 +743,8 @@ def randomize_hdri(rng, strength_mult=1.0):
         return {}
     hp = rng.choice(HDRI_FILES)
     rot_deg = rng.uniform(0.0, 360.0)
-    strength = rng.uniform(0.55, 1.15) * float(strength_mult)
+    # Balanced ambient HDRI fill (0.40..0.72) so dark floors stay readable while directional cooler LEDs carve sharp finger shadows!
+    strength = rng.uniform(0.40, 0.72) * float(strength_mult)
     if sc.world is None:
         sc.world = bpy.data.worlds.new("World")
     w = sc.world
@@ -1051,23 +1052,20 @@ def _sku_packaging_group(sku):
 #   - Pouches (魔法士)         : ~65% side/face grip + ~35% top-edge flat pinch (ts15_pouch #2/#6/#11)
 #   - Cup Noodles (康师傅桶面)  : 100% side/underhand body hug + two-handed support (pose/1000153993)
 MODE_VALID_ORIENTS = {
-    # True opposing-clamp oblique underhand & side-hold modes
+    # True opposing-clamp oblique overhand, tight side-hold & optional underhand modes
     "bottle_underhand_cradle":   ["underhand"],
-    "bottle_upper_shoulder_pull": ["side_hold"],             # Heavy/std bottle upper-shoulder hang: ONLY side_hold so bottle hangs down under gravity!
-    "large_bottle_shoulder":     ["side_hold"],              # 1L jug shoulder wrap: ONLY side_hold!
-    "pouch_thumb_face_grab":     ["side_hold", "underhand"],
+    "bottle_upper_shoulder_pull": ["overhand", "side_hold"],
+    "large_bottle_shoulder":     ["overhand", "side_hold"],
+    "pouch_thumb_face_grab":     ["overhand", "side_hold", "underhand"],
     "pouch_side_hold":           ["side_hold", "underhand"],
-    "pouch_flat_pinch":          ["overhand"],               # Real ts15_pouch #6/#11 top-edge pinch!
-    # Cup noodle: ONLY side-wall / oblique-underhand hug (lid stays upright & untouched, like pose/1000153993!)
-    "bucket_full_body_hug":      ["side_hold", "underhand"],
-    # Milk cartons / Tea boxes / Oreo boxes: mid/side-wall wrap (~70%) + clean 3-finger top-end pinch (~30% on 250ml cartons!)
-    "box_diagonal_carry":        ["side_hold", "underhand"],
-    "box_side_wrap":             ["side_hold", "underhand"],
-    "box_end_pinch":             ["overhand", "side_hold"],  # Real ts15_carton #2/#7 top-end 3-finger pinch (250ml cartons ONLY!)
+    "pouch_flat_pinch":          ["overhand"],
+    "bucket_full_body_hug":      ["overhand", "side_hold", "underhand"],
+    "box_diagonal_carry":        ["overhand", "side_hold", "underhand"],
+    "box_side_wrap":             ["overhand", "side_hold", "underhand"],
+    "box_end_pinch":             ["overhand", "side_hold"],
     "long_box_wrap":             ["overhand", "side_hold", "underhand"],
-    # Cylindrical body wraps (cans & bottles): cans strictly side_hold/underhand; 500ml bottles also allow mid-body overhand (pose/1000153928!)
     "cyl_side_wrap":             ["overhand", "side_hold", "underhand"],
-    "cyl_precision_3finger":     ["side_hold", "underhand"],
+    "cyl_precision_3finger":     ["overhand", "side_hold", "underhand"],
     "bottle_horiz_mid":          ["overhand", "underhand"],
 }
 
@@ -1103,72 +1101,68 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None, retry=Fa
         return rng.choices(ms, weights=ws, k=1)[0]
 
     if pkg == "can":
-        # Real pose_can #0..#3 & ts15_pouch #8/#10: ~85% mid-cylinder wrap (cyl_side_wrap), ~15% 3-finger pinch, 0% top-lid claw!
-        # For short 87.5mm 东鹏特饮, mix mid-wrap (60%) + 3-finger side pinch (40%) so tiny can stays clearly visible & natural.
+        # Real CCTV pose/#04,#06,#08,#10: predominantly oblique overhand & firm side_hold mid-cylinder wrap (no limp waiter-tray underhand!)
         if sku == "东鹏特饮":
             pairs = [
-                ("cyl_side_wrap", "side_hold", 0.35),
-                ("cyl_side_wrap", "underhand", 0.25),
-                ("cyl_precision_3finger", "side_hold", 0.22),
-                ("cyl_precision_3finger", "underhand", 0.18),
+                ("cyl_side_wrap", "overhand", 0.38),
+                ("cyl_side_wrap", "side_hold", 0.27),
+                ("cyl_precision_3finger", "overhand", 0.20),
+                ("cyl_precision_3finger", "side_hold", 0.15),
             ]
         else:
             pairs = [
-                ("cyl_side_wrap", "side_hold", 0.55),
-                ("cyl_side_wrap", "underhand", 0.30),
-                ("cyl_precision_3finger", "side_hold", 0.10),
-                ("cyl_precision_3finger", "underhand", 0.05),
+                ("cyl_side_wrap", "overhand", 0.52),
+                ("cyl_side_wrap", "side_hold", 0.33),
+                ("cyl_precision_3finger", "overhand", 0.09),
+                ("cyl_precision_3finger", "side_hold", 0.06),
             ]
     elif sku in ("王老吉", "酸酸乳原味", "酸酸乳草莓", "酸酸乳蓝莓"):
-        # Real ts15_carton #0..#11 & pose_carton #0/#2: ~70% mid/side-wall hold + ~30% top-end pinch (box_end_pinch)!
+        # Real CCTV pose/#14 & ts15_carton: tight overhand & firm side wrap (eliminate limp palm-up underhand!)
         pairs = [
-            ("box_side_wrap", "side_hold", 0.28),
-            ("box_side_wrap", "underhand", 0.14),
-            ("box_diagonal_carry", "side_hold", 0.18),
-            ("box_diagonal_carry", "underhand", 0.10),
-            ("box_end_pinch", "overhand", 0.18),
-            ("box_end_pinch", "side_hold", 0.12),
+            ("box_side_wrap", "overhand", 0.36),
+            ("box_side_wrap", "side_hold", 0.22),
+            ("box_diagonal_carry", "overhand", 0.22),
+            ("box_diagonal_carry", "side_hold", 0.10),
+            ("box_end_pinch", "overhand", 0.10),
         ]
     elif sku in ("奥利奥原味", "奥利奥草莓"):
-        # Real biscuit boxes (ts15_noodle_or_box #1/#11): middle/side-body hold
+        # Real biscuit boxes: firm overhand & side middle wrap
         pairs = [
+            ("long_box_wrap", "overhand", 0.44),
             ("long_box_wrap", "side_hold", 0.28),
-            ("long_box_wrap", "overhand", 0.20),
-            ("long_box_wrap", "underhand", 0.17),
-            ("box_diagonal_carry", "side_hold", 0.20),
-            ("box_diagonal_carry", "underhand", 0.15),
+            ("box_diagonal_carry", "overhand", 0.18),
+            ("box_diagonal_carry", "side_hold", 0.10),
         ]
     elif pkg == "bucket":
-        # Real cup noodle (pose/1000153993): side/underhand curved body hug (paper lid untouched)
+        # Real cup noodle: firm overhand / side-hold curved body hug
         pairs = [
-            ("bucket_full_body_hug", "side_hold", 0.45),
-            ("bucket_full_body_hug", "underhand", 0.55),
+            ("bucket_full_body_hug", "overhand", 0.65),
+            ("bucket_full_body_hug", "side_hold", 0.35),
         ]
     elif pkg == "pouch":
-        # Real snack pouches (ts15_pouch #2/#3/#6/#11 & pose_bottle #14/#15): ~65% side/face hold + ~35% top-edge flat pinch
+        # Real snack pouches: balanced natural mix of side-flank face grab, upper-third pinch, and side hold
         pairs = [
-            ("pouch_thumb_face_grab", "side_hold", 0.22),
-            ("pouch_thumb_face_grab", "underhand", 0.20),
-            ("pouch_side_hold", "side_hold", 0.13),
-            ("pouch_side_hold", "underhand", 0.10),
-            ("pouch_flat_pinch", "overhand", 0.35),
+            ("pouch_thumb_face_grab", "overhand", 0.34),
+            ("pouch_thumb_face_grab", "side_hold", 0.16),
+            ("pouch_flat_pinch", "overhand", 0.30),
+            ("pouch_side_hold", "side_hold", 0.20),
         ]
     elif sku == "冰红茶":
-        # Real 1L jugs (ts15_jug_1L #0..#11): ~55% side_hold shoulder hang + ~45% underhand cradle
+        # Real 1L jugs: 100% natural single-hand overhand & side_hold shoulder wrap (no two-hand cradling, no limp underhand!)
         pairs = [
-            ("large_bottle_shoulder", "side_hold", 0.35),
-            ("bottle_upper_shoulder_pull", "side_hold", 0.20),
-            ("bottle_underhand_cradle", "underhand", 0.45),
+            ("large_bottle_shoulder", "overhand", 0.42),
+            ("large_bottle_shoulder", "side_hold", 0.26),
+            ("bottle_upper_shoulder_pull", "overhand", 0.22),
+            ("bottle_upper_shoulder_pull", "side_hold", 0.10),
         ]
     else:
-        # Real 500-600ml bottles (pose_bottle #0..#21): ~65% mid-body wrap/cradle + ~35% side_hold shoulder hang
+        # Real 500-600ml bottles (pose/#01,#07,#27): dominant oblique overhand wrap + tight side_hold
         pairs = [
-            ("cyl_side_wrap", "side_hold", 0.24),
-            ("cyl_side_wrap", "overhand", 0.14),
-            ("cyl_side_wrap", "underhand", 0.10),
-            ("bottle_underhand_cradle", "underhand", 0.12),
-            ("bottle_horiz_mid", "overhand", 0.08),
-            ("bottle_upper_shoulder_pull", "side_hold", 0.32),
+            ("bottle_horiz_mid", "overhand", 0.26),
+            ("cyl_side_wrap", "overhand", 0.26),
+            ("bottle_upper_shoulder_pull", "overhand", 0.18),
+            ("bottle_upper_shoulder_pull", "side_hold", 0.16),
+            ("cyl_side_wrap", "side_hold", 0.14),
         ]
 
     mode_name, hand_orient = _pick_weighted(pairs)
@@ -1833,13 +1827,21 @@ def main():
                 modifier.levels = SUBSURF_RENDER
         fit = GC.ContactFit(rig, bm, obj, grasp_side, GC.ProductSurface(obj), active)
         fit.center_wrap = GC.center_wrap(sku, mode_name)
+        fit.full_phalanx_wrap = GC.power_palm_wrap(sku, mode_name)
         if GC.heavy_palm_wrap(sku, mode_name):
             fit.palm_support = True
-            fit.max_palm_gap = 5.2
+            fit.max_palm_gap = 2.4
+            fit.min_opposition = -0.10 if mode_name == "bottle_underhand_cradle" else -0.35
+        elif GC.power_palm_wrap(sku, mode_name):
+            fit.palm_support = True
+            fit.max_palm_gap = 2.2
+            fit.min_opposition = -0.18 if mode_name == "bottle_underhand_cradle" else -0.30
+        elif mode_name.startswith("pouch_"):
+            fit.palm_support = False
             fit.min_opposition = -0.35
         else:
-            fit.palm_support = mode_name in ("box_diagonal_carry", "box_side_wrap") and len(active) == 3
-        audit = fit.solve(refine="pad_mm" not in g.get("dq_audit", {}))
+            fit.palm_support = False
+        audit = fit.solve(refine=True)
         if audit["reason"] != "ok":
             retries.append(mode_name + ":" + audit["reason"])
             print(f"[RETRY] {sku}/{mode_name} {audit}", flush=True)
@@ -1864,8 +1866,8 @@ def main():
                 print(f"[POUCH DEFORM] {sku}/{mode_name}/{grasp_side} {audit}", flush=True)
 
         two_handed_used = False
-        bulky_skus = {"康师傅桶面", "冰红茶", "魔法士", "奥利奥原味", "奥利奥草莓"}
-        eff_two_hand_prob = min(0.65, TWO_HAND_PROB * 1.6) if sku in bulky_skus else TWO_HAND_PROB
+        bulky_skus = {"康师傅桶面"}
+        eff_two_hand_prob = min(0.35, TWO_HAND_PROB) if sku in bulky_skus else 0.0
         if (phone_state is None) and eff_two_hand_prob > 0.0 and _sku_packaging_group(sku) != "can" and w_actual.y < -0.38 and rng.random() < eff_two_hand_prob:
             two_handed_used = try_apply_two_handed_assist(rig, obj, grasp_side, rng, fit)
 

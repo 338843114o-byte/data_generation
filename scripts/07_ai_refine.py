@@ -148,6 +148,7 @@ def parse_args():
     ap.add_argument("--osd", action="store_true", help="Overlay authentic subtle CCTV timestamp + CAM01/AI CAM OSD watermark")
     ap.add_argument("--limit", type=int, default=0, help="Optional max number of samples to process (0=all)")
     ap.add_argument("--ids", default="", help="Optional comma-separated sample IDs (e.g. 0,1,4)")
+    ap.add_argument("--report-out", default="", help="Optional custom output path for refine_report.json (for multi-GPU sharding)")
     ap.add_argument("--save-masks", action="store_true", help="Save edit/protect/zone/canny maps into _ai_masks/")
     ap.add_argument("--compare", action="store_true", help="Save side-by-side audit strips into ai_compare/")
     return ap.parse_args()
@@ -1443,7 +1444,7 @@ def main():
             f"exact_err={metrics['lock_exact_err_vs_harm']:.4f} ({time.time()-t0:.2f}s)"
         )
 
-    rep_path = os.path.join(out_dir, "refine_report.json")
+    rep_path = args.report_out if args.report_out else os.path.join(out_dir, "refine_report.json")
     with open(rep_path, "w", encoding="utf-8") as f:
         json.dump(
             {

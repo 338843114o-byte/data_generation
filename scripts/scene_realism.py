@@ -53,7 +53,7 @@ def configure_cycles_optix(scene, samples=64, adaptive_threshold=0.02):
     scene.cycles.transparent_max_bounces = 8
     scene.cycles.sample_clamp_indirect = 10.0
 
-    apply_agx_color_management(scene, exposure=-0.45)
+    apply_agx_color_management(scene, exposure=-0.28)
     return chosen
 
 
@@ -297,17 +297,17 @@ def tune_cabinet_lights_phase1():
             continue
         L = o.data
         if o.name.startswith("灯带补光"):
-            L.energy = 8.2   # authentic real-cooler exposure (previously 17.0 caused showroom whiteout!)
-            L.size = 0.028
+            L.energy = 11.8  # crisp directional cooler LED key light (gives real top-down finger & knuckle shadows!)
+            L.size = 0.024
             L.size_y = 0.92
             if hasattr(L, "spread"):
-                L.spread = math.radians(68.0)  # tighter recessed LED beam so deep shelves fall into cool shadow
-            L.color = (0.88, 0.945, 1.0)
+                L.spread = math.radians(56.0)  # tighter overhead beam for authentic real-CCTV contrast
+            L.color = (0.89, 0.95, 1.0)
             tuned += 1
         elif o.name == "FantaFill":
-            L.energy = 1.4   # minimal soft bounce (keeps interior depth & contrast instead of flat wash)
+            L.energy = 0.7   # keep fill minimal so fingers & knuckles retain strong 3D shadow contrast
             if hasattr(L, "spread"):
-                L.spread = math.radians(95.0)
+                L.spread = math.radians(85.0)
             tuned += 1
     # Realistic frosted polycarbonate SMD LED strip (controlled 1.8 -> 4.2 brightness, zero milky glare blowout!)
     em_mat = bpy.data.materials.get("柜内灯带")
@@ -335,7 +335,7 @@ def tune_cabinet_lights_phase1():
         nt_em.links.new(wave.outputs["Fac"], mr_em.inputs["Value"])
         nt_em.links.new(mr_em.outputs["Result"], em_node.inputs["Strength"])
         nt_em.links.new(em_node.outputs["Emission"], out_em.inputs["Surface"])
-    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (energy=8.2, 68 deg beam, controlled frosted SMD LED strip).")
+    print(f"[Phase 1] Tuned {tuned} cabinet LED lights (energy=11.8, 56 deg beam, FantaFill=0.7, crisp overhead contrast).")
 
 
 def _build_slotted_pilaster_rail_material():
@@ -1582,44 +1582,53 @@ def randomize_store_environment(rng, enable_props=False):
 # Phase 2.1: East Asian Hand Skin (RANDOM_WALK_SKIN + AO Creases + Mottling + Lunula Nails)
 # ---------------------------------------------------------------------------
 def _enrich_bsdf_skin_base_color(nt, bsdf):
-    """Inject realistic East Asian CCTV skin tone, dual-scale contact/anatomical AO,
+    """Inject realistic East Asian CCTV skin tone, self-only anatomical AO creases,
     subcutaneous mottling/pigmentation/veins, spatially varying matte-satin roughness,
     and 1080p-visible multi-scale epidermal micro-bump (fixes smooth glossy CG plastic skin!)."""
-    if nt.nodes.get("_Phase2_SkinAO") is not None:
+    existing_ao = nt.nodes.get("_Phase2_SkinAO")
+    if existing_ao is not None:
+        existing_ao.only_local = True
+        existing_ao.inputs["Distance"].default_value = 0.011
+        existing_broad = nt.nodes.get("_Phase2_SkinAOBroad")
+        if existing_broad is not None:
+            existing_broad.only_local = True
+            existing_broad.inputs["Distance"].default_value = 0.036
         return
     bc_inp = bsdf.inputs.get("Base Color")
     if not bc_inp or not bc_inp.is_linked:
         return
     src_socket = bc_inp.links[0].from_socket
 
-    # 0. Calibrate overly pale/pinkish MPFB2 diffuse toward real convenience-store CCTV East Asian skin
+    # 0. Calibrate overly pale/pinkish MPFB2 diffuse toward natural East Asian CCTV skin
     hsv_tone = nt.nodes.new("ShaderNodeHueSaturation")
     hsv_tone.name = "_Phase2_SkinToneCalib"
-    hsv_tone.inputs["Hue"].default_value = 0.505       # gentle warm olive-yellow shift off bubblegum pink
-    hsv_tone.inputs["Saturation"].default_value = 0.89
-    hsv_tone.inputs["Value"].default_value = 0.83      # ground luminance so bright female hands don't blow out under cool LED
+    hsv_tone.inputs["Hue"].default_value = 0.504
+    hsv_tone.inputs["Saturation"].default_value = 0.94
+    hsv_tone.inputs["Value"].default_value = 0.82
     nt.links.new(src_socket, hsv_tone.inputs["Color"])
     base_col_sock = hsv_tone.outputs["Color"]
 
-    # 1a. Tight contact AO (1.4cm) -> deep warm brownish-red contact creases where pads press products & finger webs
+    # 1a. Self-only finger-web & crease AO (only_local=True -> NEVER paints artificial black borders against products!)
     ao_tight = nt.nodes.new("ShaderNodeAmbientOcclusion")
     ao_tight.name = "_Phase2_SkinAO"
     ao_tight.samples = 16
-    ao_tight.inputs["Distance"].default_value = 0.014
+    ao_tight.only_local = True
+    ao_tight.inputs["Distance"].default_value = 0.011
 
     hsv_crease = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv_crease.inputs["Hue"].default_value = 0.482
-    hsv_crease.inputs["Saturation"].default_value = 1.35
-    hsv_crease.inputs["Value"].default_value = 0.44
+    hsv_crease.inputs["Hue"].default_value = 0.484
+    hsv_crease.inputs["Saturation"].default_value = 1.28
+    hsv_crease.inputs["Value"].default_value = 0.54
 
     mix_ao = nt.nodes.new("ShaderNodeMix")
     mix_ao.data_type = "RGBA"
 
-    # 1b. Broad sculptural AO (4.8cm) -> subtle palm-cup, knuckle & tendon-valley 3D depth under overhead light
+    # 1b. Self-only broad sculptural AO (only_local=True -> natural palm-cup & tendon depth without contact halos)
     ao_broad = nt.nodes.new("ShaderNodeAmbientOcclusion")
     ao_broad.name = "_Phase2_SkinAOBroad"
     ao_broad.samples = 16
-    ao_broad.inputs["Distance"].default_value = 0.048
+    ao_broad.only_local = True
+    ao_broad.inputs["Distance"].default_value = 0.036
 
     hsv_broad = nt.nodes.new("ShaderNodeHueSaturation")
     hsv_broad.inputs["Hue"].default_value = 0.495
@@ -1885,6 +1894,12 @@ def upgrade_character_skin_and_nails_phase2(basemesh, engine="CYCLES"):
                         _enrich_bsdf_skin_base_color(gnt, inner)
                 upgraded_groups.add(gnt.name)
     print(f"[Phase 2] Upgraded MPFB2 skin (matte-satin RANDOM_WALK_SKIN + dual AO + real roughness map) & decoupled nails on {basemesh.name}.")
+
+
+def ensure_product_contact_ao(obj):
+    """Disabled artificial product albedo AO (previously painted an unnatural 1.6cm dark border
+    between skin and packaging; Cycles ray-tracing handles real overhead contact shadows physically)."""
+    return 0
 
 
 # ---------------------------------------------------------------------------
