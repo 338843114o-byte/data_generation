@@ -40,12 +40,14 @@ def power_palm_wrap(sku, mode):
 def load_digits(mode, active):
     # Index (2) and middle (3) must always remain load-bearing; never drop D2 into a clenched fist
     # or drop D4 on a power wrap (which creates weird isolated ring-finger curling).
-    if mode in ("pouch_flat_pinch", "pouch_side_hold", "box_end_pinch", "cyl_precision_3finger"):
+    if mode in ("pouch_side_hold", "box_end_pinch", "cyl_precision_3finger"):
         return [1, 2, 3]
-    if mode in ("cyl_side_wrap", "box_side_wrap", "box_diagonal_carry", "pouch_thumb_face_grab",
-                "large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle"):
+    if mode in ("cyl_side_wrap", "box_side_wrap", "box_diagonal_carry",
+                "pouch_flat_pinch", "pouch_thumb_face_grab",
+                "large_bottle_shoulder", "bottle_upper_shoulder_pull", "bottle_underhand_cradle",
+                "bucket_full_body_hug"):
         return [1, 2, 3, 4]
-    if mode in ("bottle_horiz_mid", "long_box_wrap", "bucket_full_body_hug"):
+    if mode in ("bottle_horiz_mid", "long_box_wrap"):
         return [1, 2, 3, 4, 5]
     kept = sorted(set(active) | {1, 2})
     return kept
@@ -180,6 +182,7 @@ class ContactFit:
         self.full_phalanx_wrap = False
         self.max_palm_gap = MAX_PAD_GAP
         self.min_opposition = -0.1
+        self.max_thumb_height = None
         self.bones = [rig.pose.bones[f"finger{i}-{j}.{side}"] for i in DIGITS for j in range(1, 4)]
         self.topology = None
 
@@ -352,6 +355,8 @@ class ContactFit:
             reason = "palm_gap"
         elif len(self.active) >= 2 and 1 in self.active and opposition > self.min_opposition:
             reason = "no_opposition"
+        elif self.max_thumb_height is not None and 1 in heights and heights[1] > self.max_thumb_height:
+            reason = "thumb_on_top_end"
         elif self.center_wrap and (abs(np.mean(list(heights.values())) - center_target) > center_tol or
                                    any(h < 0.04 or h > 0.955 for h in heights.values())):
             reason = "end_contact"

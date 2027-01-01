@@ -671,24 +671,31 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "pouch_flat_pinch":
-        # Real CCTV (pose/1000585680 & 1000585894): Overhand upper-third antipodal pinch (~35mm below top crimp).
-        # Broad colorful front face tilts visibly toward overhead camera while thumb opposes 3 gently curved fingers!
-        bag_up = (-0.68 * pn + 0.46 * rad - 0.56 * fwd); bag_up /= np.linalg.norm(bag_up)
-        p_bite = (0.76 * fwd - 0.42 * rad + 0.50 * pn)
-        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        # Modeled 1:1 on real occluded_overlap_bag_seg (#02,#06,#07,#10,#13,#17):
+        # Overhand 4-finger flat wrap across the broad upper face of 魔法士 with thumb directly opposing
+        # on the opposite broad face across the thin 40mm pillow thickness (opp ~ -0.95..-1.00).
+        # bag_thin aligns with measured thumb-vs-f234 opposition vector (-0.67*rad + 0.50*fwd + 0.55*pn);
+        # bag_wide extends cleanly outward (+0.79*pn) so the near edge clears MCP knuckles by >35mm!
+        p_bite = (-0.67 * rad + 0.50 * fwd + 0.55 * pn)
+        bag_thin = p_bite / np.linalg.norm(p_bite)
+        u_ref = (0.70 * rad + 0.65 * fwd + 0.28 * pn)
+        bag_up = u_ref - bag_thin * np.dot(u_ref, bag_thin); bag_up /= np.linalg.norm(bag_up)
         bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
-        pinch_pt = pc + 0.030 * pn + 0.052 * fwd + 0.008 * rad
+        if np.dot(bag_wide, pn) < 0:
+            bag_wide = -bag_wide
+            bag_up = np.cross(bag_wide, bag_thin); bag_up /= np.linalg.norm(bag_up)
+        pinch_pt = pc + 0.044 * pn + 0.060 * fwd + 0.010 * rad
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
-            nom_c=pinch_pt - (0.30 * dz) * bag_up,
-            w_def=(18.0, -2.0, 4.0, 0.30),
-            active=[1, 2, 3],
-            f_bounds={fi: [(12, 62), (16, 48), (10, 34)] for fi in (2, 3)},
-            t_bounds=[(8, 56), (8, 42), (6, 34)],
-            splay_b=np.array([3.5, 0.8, -1.8, -4.5]),
+            nom_c=pinch_pt + (0.34 * dx) * bag_wide,
+            w_def=(6.0, 2.0, 0.0, 0.35),
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(14, 58), (18, 52), (10, 34)] for fi in (2, 3, 4)},
+            t_bounds=[(8, 54), (8, 44), (6, 34)],
+            splay_b=np.array([3.0, 0.8, -1.5, -4.0]),
             opp_b=np.array([-28.0, -16.0]),
-            palm_target=12.0, palm_w=0.8, max_palm_gap=28.0, fc_target=-0.82,
-            off_lo=[-0.028, -0.032, -0.035], off_hi=[0.032, 0.032, 0.035], w_roll_rng=18.0,
+            palm_target=10.0, palm_w=0.9, max_palm_gap=26.0, fc_target=-0.95,
+            off_lo=[-0.026, -0.028, -0.028], off_hi=[0.028, 0.028, 0.028], w_roll_rng=14.0,
         )
 
     elif mode == "box_side_wrap":
@@ -736,25 +743,27 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
             pinch_pt = pc + 0.056 * pn + 0.052 * fwd + 0.002 * rad
             nom_c = pinch_pt - (0.36 * dx) * bx  # place +X end right at pinch_pt!
         else:
-            # Tall milk carton (酸酸乳/王老吉): grab upper top-end with 3 fingers, carton hanging forward-down!
-            bz = (-0.75 * pn + 0.55 * rad - 0.36 * fwd); bz /= np.linalg.norm(bz)
-            by = fwd - bz * np.dot(fwd, bz); by /= np.linalg.norm(by)
-            bx = np.cross(by, bz)
+            # Tall milk carton (酸酸乳/王老吉): TRUE OPPOSING upper-third 3-finger pinch!
+            # Uses the proven -1.00 opposition face alignment (by ~ pn, bz tilted sideways-forward) shifted
+            # to the upper third (-0.18*dz*bz -> hr ~ 0.64-0.84, NEVER the flat top cap!) with fingertips
+            # pinching cleanly across opposite broad side walls (opp ~ -0.95..-1.00 on both male & female!).
+            bz = (0.80 * rad + 0.58 * fwd - 0.14 * pn); bz /= np.linalg.norm(bz)
+            by = pn - bz * np.dot(pn, bz); by /= np.linalg.norm(by)
+            bx = np.cross(by, bz); bx /= np.linalg.norm(bx)
             R_base = make_basis(bx, by, bz)
-            pinch_pt = pc + 0.036 * pn + 0.052 * fwd + 0.012 * rad
-            nom_c = pinch_pt - (0.32 * dz) * bz
+            nom_c = pc + (dy * 0.5 + 0.012) * pn + 0.008 * fwd + (0.14 * dz) * bz
         return dict(
             R_base=R_base,
             nom_c=nom_c,
-            w_def=(22.0, 6.0, 2.0, 0.30),
+            w_def=(8.0, 4.0, 0.0, 0.45),
             active=[1, 2, 3],
-            free_bounds={4: [(22, 52), (28, 58), (16, 34)], 5: [(32, 62), (34, 66), (18, 38)]},
-            f_bounds={2: [(-8, 62), (4, 64), (4, 44)], 3: [(-4, 64), (4, 66), (4, 46)]},
-            t_bounds=[(6, 56), (6, 46), (4, 40)],
-            splay_b=np.array([5.0, -2.0, -7.0, -11.0]),
-            opp_b=np.array([-30.0, -20.0]),
-            palm_target=18.0, palm_w=0.4, max_palm_gap=45.0, fc_target=-0.65,
-            off_lo=[-0.028, -0.035, -0.035], off_hi=[0.035, 0.035, 0.035], w_roll_rng=20.0,
+            free_bounds={4: [(20, 48), (24, 52), (14, 30)], 5: [(26, 56), (28, 56), (16, 34)]},
+            f_bounds={2: [(12, 68), (18, 72), (12, 50)], 3: [(12, 70), (18, 74), (12, 50)]},
+            t_bounds=[(8, 60), (8, 50), (6, 44)],
+            splay_b=np.array([3.5, -0.5, -4.0, -8.0]),
+            opp_b=np.array([-30.0, -22.0]),
+            palm_target=10.0, palm_w=0.9, max_palm_gap=24.0, fc_target=-0.95,
+            off_lo=[-0.024, -0.028, -0.028], off_hi=[0.028, 0.028, 0.028], w_roll_rng=16.0,
         )
 
     elif mode == "bucket_full_body_hug":
@@ -765,13 +774,14 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         cup_up = (0.86 * rad + 0.36 * fwd - 0.18 * pn); cup_up /= np.linalg.norm(cup_up)
         cup_x = np.cross(pn, cup_up); cup_x /= np.linalg.norm(cup_x)
         cup_y = np.cross(cup_up, cup_x)
-        # Tapered cup waist radius is ~5.2cm at 2cm below vertical center -> shift cup +2.0cm along +cup_up!
+        # Tapered cup waist radius is ~5.2cm at 2.6cm below vertical center -> shift cup +2.6cm along +cup_up
+        # so D2 stays cleanly below the overhanging top lid lip on both male & female hands!
         return dict(
             R_base=make_basis(cup_x, cup_y, cup_up),
-            nom_c=pc + 0.068 * pn + 0.028 * fwd + 0.018 * cup_up,
+            nom_c=pc + 0.068 * pn + 0.026 * fwd + 0.026 * cup_up,
             w_def=(0.0, 4.0, 0.0, 0.30),
-            active=[1, 2, 3, 4, 5],
-            f_bounds={fi: [(6, 56), (12, 72), (8, 52)] for fi in (2, 3, 4, 5)},
+            active=[1, 2, 3, 4],
+            f_bounds={fi: [(6, 56), (16, 72), (10, 52)] for fi in (2, 3, 4)},
             t_bounds=[(4, 50), (6, 46), (4, 44)],
             splay_b=np.array([16.0, 5.0, -5.0, -16.0]),
             opp_b=np.array([-18.0, -40.0]),
@@ -1096,54 +1106,62 @@ def get_mode_spec(mode, dims, pc, wc, pn, fwd, rad):
         )
 
     elif mode == "pouch_thumb_face_grab":
-        # Real CCTV (pose/1000585680 & 1000585894): True opposing side-flank grab on 魔法士 snack pouch!
-        # Orient bag_wide STRICTLY OUTWARD from palm (+pn/+fwd) so only the 34mm side flank sits between
-        # thumb (+bag_thin front face) and 4 curved fingers (-bag_thin back face), with ZERO palm collision!
-        bag_up = (0.58 * rad + 0.68 * fwd - 0.45 * pn); bag_up /= np.linalg.norm(bag_up)
-        p_bite = (0.64 * fwd - 0.48 * rad + 0.60 * pn)
-        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
+        # Modeled 1:1 on real occluded_overlap_bag_seg (#04,#05,#08,#11,#12,#14,#19):
+        # Built on pouch_flat_pinch's proven zero-collision opposing frame (bag_wide strictly +pn so
+        # ZERO +fwd thumb drift!), tilted slightly more toward -rad (-0.76*rad) and rotated +22 deg in
+        # the bag face plane so in side_hold (+rad UP toward CCTV) the THUMB sits flat on the broad
+        # colorful upper face while fingers 2-4 support directly underneath (opp ~ -0.90..-0.98)!
+        p_bite = (-0.76 * rad + 0.44 * fwd + 0.48 * pn)
+        bag_thin = p_bite / np.linalg.norm(p_bite)
+        u_ref = (0.58 * rad + 0.78 * fwd + 0.24 * pn)
+        bag_up = u_ref - bag_thin * np.dot(u_ref, bag_thin); bag_up /= np.linalg.norm(bag_up)
         bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
-        if np.dot(bag_wide, 0.75 * pn + 0.65 * fwd) < 0:
+        if np.dot(bag_wide, pn) < 0:
             bag_wide = -bag_wide
-            bag_thin = np.cross(bag_up, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
-        pinch_pt = pc + 0.036 * pn + 0.056 * fwd + 0.008 * rad
-        nom_c = pinch_pt + (0.30 * dx) * bag_wide - (0.06 * dz) * bag_up
+            bag_up = np.cross(bag_wide, bag_thin); bag_up /= np.linalg.norm(bag_up)
+        pinch_pt = pc + 0.044 * pn + 0.060 * fwd + 0.010 * rad
+        nom_c = pinch_pt + (0.34 * dx) * bag_wide - (0.06 * dz) * bag_up
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
             nom_c=nom_c,
-            w_def=(6.0, 2.0, 0.0, 0.35),
+            w_def=(4.0, 2.0, 0.0, 0.35),
             active=[1, 2, 3, 4],
-            f_bounds={fi: [(12, 62), (16, 48), (10, 34)] for fi in (2, 3, 4)},
-            t_bounds=[(8, 56), (8, 42), (6, 34)],
-            splay_b=np.array([4.5, 1.0, -2.0, -5.5]),
+            f_bounds={fi: [(14, 58), (18, 52), (10, 34)] for fi in (2, 3, 4)},
+            t_bounds=[(8, 54), (8, 44), (6, 34)],
+            splay_b=np.array([3.5, 0.8, -1.8, -4.5]),
             opp_b=np.array([-28.0, -16.0]),
-            palm_target=12.0, palm_w=0.6, max_palm_gap=32.0, fc_target=-0.85,
-            off_lo=[-0.028, -0.032, -0.032], off_hi=[0.032, 0.032, 0.032], w_roll_rng=16.0,
+            palm_target=10.0, palm_w=0.9, max_palm_gap=26.0, fc_target=-0.95,
+            off_lo=[-0.026, -0.028, -0.028], off_hi=[0.028, 0.028, 0.028], w_roll_rng=14.0,
         )
 
     elif mode == "pouch_side_hold":
-        # Real CCTV: Natural upright side-flank antipodal pinch (thumb on front face, 3 curved fingers on back face,
-        # bag extends cleanly outward along +bag_wide, broad colorful front label angled ~45 deg toward camera!).
-        bag_up = (0.86 * rad + 0.42 * fwd - 0.16 * pn); bag_up /= np.linalg.norm(bag_up)
-        p_bite = (0.72 * fwd - 0.36 * rad + 0.58 * pn)
-        bag_thin = p_bite - bag_up * np.dot(p_bite, bag_up); bag_thin /= np.linalg.norm(bag_thin)
-        bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
-        if np.dot(bag_wide, 0.75 * pn + 0.65 * fwd) < 0:
-            bag_wide = -bag_wide
-            bag_thin = np.cross(bag_up, bag_wide); bag_thin /= np.linalg.norm(bag_thin)
-        pinch_pt = pc + 0.036 * pn + 0.056 * fwd + 0.008 * rad
-        nom_c = pinch_pt + (0.30 * dx) * bag_wide
+        # Modeled 1:1 on real occluded_overlap_bag_seg (#00,#03,#09,#15,#16):
+        # Upper-edge / corner 3-finger antipodal pinch: exact 90-deg in-plane rotation of pouch_flat_pinch's
+        # proven zero-collision frame! Here -bag_up extends cleanly outward along +pn (ZERO +fwd thumb drift!)
+        # and bag_wide runs across the fingers so thumb & index/middle pinch ~30mm below the top crimp edge
+        # (hr ~ 0.72-0.86, opp ~ -0.90..-0.98) while the bag hangs naturally away from the hand!
+        p_bite = (-0.67 * rad + 0.50 * fwd + 0.55 * pn)
+        bag_thin = p_bite / np.linalg.norm(p_bite)
+        w_ref = (0.70 * rad + 0.65 * fwd + 0.28 * pn)
+        bag_wide = w_ref - bag_thin * np.dot(w_ref, bag_thin); bag_wide /= np.linalg.norm(bag_wide)
+        bag_up = np.cross(bag_wide, bag_thin); bag_up /= np.linalg.norm(bag_up)
+        # Ensure -bag_up (hanging bag body) points outward along +pn!
+        if np.dot(-bag_up, pn) < 0:
+            bag_up = -bag_up
+            bag_wide = np.cross(bag_thin, bag_up); bag_wide /= np.linalg.norm(bag_wide)
+        pinch_pt = pc + 0.044 * pn + 0.060 * fwd + 0.010 * rad
+        nom_c = pinch_pt - (0.34 * dz) * bag_up
         return dict(
             R_base=make_basis(bag_wide, bag_thin, bag_up),
             nom_c=nom_c,
-            w_def=(0.0, 2.0, 0.0, 0.30),
+            w_def=(10.0, 2.0, 2.0, 0.30),
             active=[1, 2, 3],
-            f_bounds={fi: [(12, 60), (16, 48), (10, 34)] for fi in (2, 3)},
-            t_bounds=[(8, 56), (8, 42), (6, 34)],
-            splay_b=np.array([4.0, 0.8, -1.8, -4.5]),
+            f_bounds={fi: [(14, 58), (18, 52), (10, 34)] for fi in (2, 3)},
+            t_bounds=[(8, 54), (8, 44), (6, 34)],
+            splay_b=np.array([3.5, 0.8, -1.8, -4.5]),
             opp_b=np.array([-28.0, -16.0]),
-            palm_target=14.0, palm_w=0.6, max_palm_gap=36.0, fc_target=-0.85,
-            off_lo=[-0.028, -0.032, -0.035], off_hi=[0.032, 0.032, 0.035], w_roll_rng=14.0,
+            palm_target=12.0, palm_w=0.8, max_palm_gap=28.0, fc_target=-0.95,
+            off_lo=[-0.026, -0.028, -0.030], off_hi=[0.028, 0.028, 0.030], w_roll_rng=15.0,
         )
 
     else:
@@ -1448,7 +1466,11 @@ def refine_grip(obj, surface, grip, base_pose):
         fit.min_opposition = -0.18 if grip["mode"] == "bottle_underhand_cradle" else -0.30
     elif grip["mode"].startswith("pouch_"):
         fit.palm_support = False
-        fit.min_opposition = -0.45
+        fit.min_opposition = -0.80
+    elif grip["mode"] == "box_end_pinch":
+        fit.palm_support = False
+        fit.min_opposition = -0.75
+        fit.max_thumb_height = 0.90
     else:
         fit.palm_support = False
     audit = fit.solve(iterations=18, refine=True)

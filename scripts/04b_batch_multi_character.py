@@ -83,6 +83,7 @@ def parse_args():
     ap.add_argument("--no-depth", action="store_true", help="Disable 16-bit ControlNet depth export")
     ap.add_argument("--keep-raw", action="store_true", help="Keep raw Workbench mask folders")
     ap.add_argument("--skus", default="", help="Optional comma-separated subset of SKU names")
+    ap.add_argument("--resume", action="store_true", help="Skip already-completed character parts whose _samples_raw_part_XX.json exists")
     return ap.parse_args()
 
 
@@ -143,6 +144,10 @@ def main():
 
         part_meta = os.path.join(args.out, f"_samples_raw_part_{ci:02d}.json")
         part_meta_paths.append(part_meta)
+        if args.resume and os.path.isfile(part_meta):
+            print(f"\n=== [{ci+1}/{len(chars)}] Resuming: skipping completed {c['id']} ({part_meta}) ===", flush=True)
+            cur_idx += k
+            continue
 
         synth_cfg = {
             "n": k,
@@ -175,7 +180,7 @@ def main():
 
         print(f"\n=== [{ci+1}/{len(chars)}] Rendering {k} samples with {c['id']} (start_idx={cur_idx}, GPU={args.gpu_id or 'default'}) ===", flush=True)
         subprocess.run(
-            [blender_exe, "-b", blend_path, "--python", GEN_SCRIPT],
+            [blender_exe, "-b", blend_path, "--python-exit-code", "1", "--python", GEN_SCRIPT],
             env=env,
             check=True,
         )
@@ -190,7 +195,6 @@ def main():
             merged = dict(part)
             merged["meta"] = dict(part["meta"])
         all_samples.extend(part["samples"])
-        os.remove(p)
 
     all_samples.sort(key=lambda s: s["sample_id"])
     for c, k in zip(chars, counts):
@@ -206,6 +210,9 @@ def main():
         json.dump(merged, f, ensure_ascii=False, indent=1)
     with open(os.path.join(args.out, "run_config.json"), "w", encoding="utf-8") as f:
         json.dump(merged["meta"], f, ensure_ascii=False, indent=1)
+    for p in part_meta_paths:
+        if os.path.isfile(p):
+            os.remove(p)
 
     post_cmd = [sys.executable, POST_SCRIPT, args.out, "--min-vis", str(args.min_vis)]
     if args.mirror_prob > 0.0:

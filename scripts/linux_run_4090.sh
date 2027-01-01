@@ -110,6 +110,9 @@ run_gpu_worker() {
   if [ "$SINGLE_BASE" = "1" ]; then
     extra_flags+=(--single-base)
   fi
+  if [ "${RESUME:-0}" = "1" ]; then
+    extra_flags+=(--resume)
+  fi
 
   check_gpu_vram "$gid" "$MIN_BLENDER_VRAM_MIB" "Blender Cycles" || return 1
   echo "[GPU ${gid}] Starting Blender ${ENGINE} batch (N=${N}, seed=${seed}) -> ${out_dir}"

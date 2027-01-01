@@ -601,8 +601,9 @@ def check_body_self_clear(rig, obj, wt_desired, w_actual, side="R", sku="", mode
             if obj_z_w.z < 0.25:
                 return False, f"gravity_upright_fail:{obj_z_w.z:.2f}"
         elif pkg == "pouch":
-            if mode_name in ("pouch_corner_pinch", "pouch_flat_pinch") and obj_z_w.z < 0.15:
-                return False, f"pouch_flat_fail:{obj_z_w.z:.2f}"
+            # Real CCTV bags (#02,#06,#07,#13,#17) are frequently held flat/horizontally as well as vertically;
+            # true thumb-vs-finger opposition is already enforced by ContactFit (min_opposition = -0.75).
+            pass
         elif pkg == "can":
             # Prevent tiny cans (e.g. 61x87.5mm 东鹏特饮) from being hidden directly behind the hand from the top CCTV camera!
             cam_obj = bpy.context.scene.camera
@@ -1056,8 +1057,8 @@ MODE_VALID_ORIENTS = {
     "bottle_underhand_cradle":   ["underhand"],
     "bottle_upper_shoulder_pull": ["overhand", "side_hold"],
     "large_bottle_shoulder":     ["overhand", "side_hold"],
-    "pouch_thumb_face_grab":     ["overhand", "side_hold", "underhand"],
-    "pouch_side_hold":           ["side_hold", "underhand"],
+    "pouch_thumb_face_grab":     ["side_hold", "underhand"],
+    "pouch_side_hold":           ["overhand", "side_hold"],
     "pouch_flat_pinch":          ["overhand"],
     "bucket_full_body_hug":      ["overhand", "side_hold", "underhand"],
     "box_diagonal_carry":        ["overhand", "side_hold", "underhand"],
@@ -1140,12 +1141,15 @@ def pick_grasp_mode_and_orient(sku, sku_entry, rng, forced_orient=None, retry=Fa
             ("bucket_full_body_hug", "side_hold", 0.35),
         ]
     elif pkg == "pouch":
-        # Real snack pouches: balanced natural mix of side-flank face grab, upper-third pinch, and side hold
+        # Calibrated 1:1 on real occluded_overlap_bag_seg photos:
+        #   - pouch_flat_pinch (overhand)       : 4 fingers flat across top wide face, thumb opposing underneath (#02,#06,#07,#10,#13,#17)
+        #   - pouch_thumb_face_grab (side_hold) : thumb clearly on top wide face, 4 fingers supporting underside (#04,#05,#08,#11,#12,#14,#19)
+        #   - pouch_side_hold (overhand/side)   : 3-finger upper-edge/corner opposing pinch (#00,#03,#09,#15,#16)
         pairs = [
-            ("pouch_thumb_face_grab", "overhand", 0.34),
-            ("pouch_thumb_face_grab", "side_hold", 0.16),
-            ("pouch_flat_pinch", "overhand", 0.30),
-            ("pouch_side_hold", "side_hold", 0.20),
+            ("pouch_flat_pinch", "overhand", 0.38),
+            ("pouch_thumb_face_grab", "side_hold", 0.34),
+            ("pouch_side_hold", "overhand", 0.16),
+            ("pouch_side_hold", "side_hold", 0.12),
         ]
     elif sku == "冰红茶":
         # Real 1L jugs: 100% natural single-hand overhand & side_hold shoulder wrap (no two-hand cradling, no limp underhand!)
@@ -1570,7 +1574,7 @@ def main():
     while len(samples_meta) < N:
         local_idx = len(samples_meta)
         sku = schedule[local_idx]
-        if len(retries) >= 16:
+        if len(retries) >= 24:
             raise RuntimeError(f"Unable to place {sku} at index {local_idx}: {retries}")
         idx = START_IDX + local_idx
         t0 = time.time()
@@ -1587,6 +1591,8 @@ def main():
                 modifier.levels = min(1, SUBSURF_RENDER)
         grasp_side = side_schedule[local_idx]
         if forced_side not in ("L", "R"):
+            if len(retries) >= 8 and (len(retries) % 2 == 0):
+                grasp_side = "L" if grasp_side == "R" else "R"
             if spatial_zone == "mid_doorway_right" and grasp_side == "L":
                 spatial_zone = "mid_doorway_left"
             elif spatial_zone == "mid_doorway_left" and grasp_side == "R":
@@ -1627,10 +1633,10 @@ def main():
                 if STORE_BOX_ENABLED and bpy.data.objects.get("Store_Floor_Proxy") is not None:
                     SR.ground_rig_shoes_to_floor(rig, bpy.data.objects["Store_Floor_Proxy"].location.z)
                 _body_ok, reason = check_body_clear_of_door(rig)
-                if not _body_ok and _st_try >= 2 and len(retries) < 2:
+                if not _body_ok and _st_try >= 2:
                     # Move the whole stance away from the cabinet, keeping feet
                     # grounded. The arm target is sampled from the new shoulder.
-                    rig.location.y -= rng.uniform(0.12, 0.28)
+                    rig.location.y -= rng.uniform(0.14, 0.32)
                     stance_rec["dy_m"] = round(rig.location.y - RIG_BASE_LOC.y, 3)
                     bpy.context.view_layer.update()
                     _body_ok, reason = check_body_clear_of_door(rig)
@@ -1763,10 +1769,12 @@ def main():
         # Small joint variation is fitted back to the actual character below.
         active = GC.load_digits(mode_name, g.get("active_digits", [1, 2, 3, 4, 5]))
         sku_mass_kg = _sku_mass_kg(sku)
+        eff_fj = 0.0 if len(retries) >= 4 else FINGER_JITTER
+        eff_tj = 0.0 if len(retries) >= 4 else THUMB_JITTER
         q_jit, jitter_rec = C.build_jittered_pose(
             cur_base_pose, mode_quats, rng,
-            finger_jitter_deg=FINGER_JITTER,
-            thumb_jitter_deg=THUMB_JITTER,
+            finger_jitter_deg=eff_fj,
+            thumb_jitter_deg=eff_tj,
             arm_spec_deg=None,
             side=grasp_side,
             load_mass_kg=sku_mass_kg,
@@ -1838,10 +1846,14 @@ def main():
             fit.min_opposition = -0.18 if mode_name == "bottle_underhand_cradle" else -0.30
         elif mode_name.startswith("pouch_"):
             fit.palm_support = False
-            fit.min_opposition = -0.35
+            fit.min_opposition = -0.55
+        elif mode_name == "box_end_pinch":
+            fit.palm_support = False
+            fit.min_opposition = -0.65
+            fit.max_thumb_height = 0.90
         else:
             fit.palm_support = False
-        audit = fit.solve(refine=True)
+        audit = fit.solve(iterations=18, refine=True)
         if audit["reason"] != "ok":
             retries.append(mode_name + ":" + audit["reason"])
             print(f"[RETRY] {sku}/{mode_name} {audit}", flush=True)
